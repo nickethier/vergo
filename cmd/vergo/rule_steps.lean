@@ -116,39 +116,66 @@ def Rules.join? (r : Rules) (e : Expr) : TacticM (Option Simp.Result) := do
       return some { expr := short, proof? := some (mkAppN (mkConst (if yes then ``skip_yes else ``skip_no) u) #[α, c, d, a, b, h]) }
   return none
 
-/-- The part of `e` that runs first, and what waits for its result. -/
-partial def focus (e : Expr) : Expr × (Expr → Expr) :=
-  if e.getAppFn.constName? == some `Vergo.Outcome.bind && e.getAppNumArgs == 4 then
-    let (x, rest) := focus (e.getArg! 2)
-    (x, fun x => mkAppN e.getAppFn (e.getAppArgs.set! 2 (rest x)))
-  else (e, id)
+/-- Whether a function with a result of this type is code that can panic or loop. -/
+def isOutcome (type : Expr) : Bool := match type.getAppFn.constName? with
+  | some n => n == `Vergo.Outcome || n == `Vergo.Run || n.getString! == "Step"
+  | none => false
 
-/-- Give the value `v` of the first step `x` to the `bind` that waits for it. -/
-partial def goOn (e x v : Expr) : Expr :=
-  if e.getArg! 2 == x then (mkApp (e.getArg! 3) v).headBeta
-  else mkAppN e.getAppFn (e.getAppArgs.set! 2 (goOn (e.getArg! 2) x v))
+/-- The part of `e` that runs first, what waits for its result, and where that is
+in `e`. -/
+structure Focus where
+  first : Expr
+  waiting : Option Expr := none
+  fill : Expr → Expr := id
+  around : Expr → Expr := id
+
+partial def focus (e : Expr) : MetaM Focus := do
+  let some name := e.getAppFn.constName? | return { first := e }
+  let last := name.getString!
+  let args := e.getAppArgs
+  let place ← if let some info ← getMatcherInfo? name then
+      pure (if info.numDiscrs == 1 && args.size > info.numParams + 1 then some (info.numParams + 1) else none)
+    else if name == `Vergo.Outcome.bind || name == `Vergo.Outcome.bindOr || name == `Vergo.Run.bind then
+      args.findIdxM? fun a => return !(← isType a)
+    else if last.startsWith "ran" && (last.drop 3).isNat then pure (some (args.size - 1))
+    else pure none
+  let some i := place | return { first := e }
+  let inside ← focus args[i]!
+  let put (x : Expr) := mkAppN e.getAppFn (args.set! i x)
+  return { first := inside.first, waiting := inside.waiting <|> some e, fill := put ∘ inside.fill
+           around := if inside.waiting.isSome then put ∘ inside.around else id }
 
 inductive Next where
   | go (g : MVarId)
   | split (g : MVarId) (c : Expr)
   | finish (g : MVarId)
 
-def unfoldOnce (e : Expr) : MetaM (Option Expr) := do
+/-- The body of a function for these arguments. That of a loop is one pass. -/
+def unfoldOnce (e : Expr) : MetaM (Option Simp.Result) := do
+  let some name := e.getAppFn.constName? | return none
+  if name.getString! == "run" then
+    for eqn in (← getEqnsFor? name).getD #[] do
+      let h ← mkConstWithFreshMVarLevels eqn
+      let (xs, _, type) ← forallMetaTelescope (← inferType h)
+      let some (_, l, r) := type.eq? | continue
+      if ← isDefEq l e then
+        return some { expr := (← instantiateMVars r).headBeta, proof? := ← mkExpectedTypeHint (← instantiateMVars (mkAppN h xs)) (← mkEq e (← instantiateMVars r)) }
+    return none
   let some body ← delta? e | return none
-  return some body.headBeta
+  return some { expr := body.headBeta }
 
 /-- One step of the code on the left of the goal. -/
 def Rules.step (r : Rules) (g : MVarId) : TacticM Next := g.withContext do
   let target ← instantiateMVars (← g.getType)
   let some (type, lhs, rhs) := target.eq? | return .finish g
-  let (x, fill) := focus lhs
+  let at_ ← focus lhs
+  let x := at_.first
   let replace (new : Simp.Result) : MetaM MVarId := do
-    let to ← mkEq (fill new.expr) rhs
+    let to ← mkEq (at_.fill new.expr) rhs
     match new.proof? with
     | none => g.replaceTargetDefEq to
     | some h =>
-      let α ← inferType x
-      let f := mkLambda `x .default α (mkApp3 target.getAppFn type (fill (.bvar 0)) rhs)
+      let f := mkLambda `x .default (← inferType x) (mkApp3 target.getAppFn type (at_.fill (.bvar 0)) rhs)
       g.replaceTargetEq to (← mkExpectedTypeHint (← mkCongrArg f h) (← mkEq target to))
   if x.isAppOfArity ``ite 5 then
     match ← r.decide? (x.getArg! 1) with
@@ -157,20 +184,29 @@ def Rules.step (r : Rules) (g : MVarId) : TacticM Next := g.withContext do
       if let some new ← r.join? x then return .go (← replace new)
       return .split g ((firstIf? c).elim c (·.getArg! 1))
   let some name := x.getAppFn.constName? | return .finish g
-  if name == `Vergo.Outcome.done then
-    let v ← r.eval x.appArg!
-    let same ← mkCongrArg x.appFn! (← v.getProof)
-    if x == lhs then return .finish (← replace { expr := mkApp x.appFn! v.expr, proof? := same })
-    if v.expr != x.appArg! then return .go (← replace { expr := mkApp x.appFn! v.expr, proof? := same })
-    -- The innermost `bind` that waits for the value.
-    return .go (← g.replaceTargetDefEq (← mkEq (goOn lhs x v.expr) rhs))
-  if name == `Vergo.Outcome.panic then return .finish g
-  if r.code.contains name then
+  let own ← inferType x
+  let arguments : MetaM Simp.Result := do
     -- Go computes the arguments before it calls a function.
     let mut new : Simp.Result := { expr := x.getAppFn }
-    for a in x.getAppArgs do new ← Simp.mkCongr new (← r.eval a)
+    for a in x.getAppArgs do new ← Simp.mkCongr new (← if ← isType a then pure { expr := a } else r.eval a)
+    return new
+  if isOutcome own && (← getEnv).isConstructor name then
+    let new ← arguments
+    if x == lhs then
+      if name.getString! != "done" then
+        if let some h ← prove? (mkConst ``False) then
+          g.assign (← mkFalseElim target h)
+          return .go (← mkFreshExprMVar (mkConst ``True)).mvarId!
+        throwError "does not return"
+      return .finish (← replace new)
+    if new.expr != x then return .go (← replace new)
+    let some waiting := at_.waiting | return .finish g
+    let body ← if (← getMatcherInfo? waiting.getAppFn.constName!).isSome then pure waiting else pure ((← delta? waiting).getD waiting).headBeta
+    return .go (← g.replaceTargetDefEq (← mkEq (at_.around (← whnfCore body)) rhs))
+  if r.code.contains name || isOutcome own then
+    let new ← arguments
     let some body ← unfoldOnce new.expr | return .finish g
-    return .go (← replace { new with expr := body, proof? := ← new.proof?.mapM fun h => do mkExpectedTypeHint h (← mkEq x body) })
+    return .go (← replace (← new.mkEqTrans body))
   if type.isConstOf ``Bool && x == lhs then
     let v ← r.eval x
     if v.expr.isAppOfArity ``ite 5 && v.expr != x then return .go (← replace v)
@@ -196,6 +232,9 @@ def knownCase (g : MVarId) : TacticM (List MVarId) := g.withContext do
 
 partial def Rules.run (r : Rules) (g : MVarId) (steps : Nat) : TacticM (List MVarId) := do
   if steps == 0 then throwError "too many steps"
+  if (← g.getType).isConstOf ``True then
+    g.assign (mkConst ``True.intro)
+    return []
   checkSystem "steps"
   match ← r.step g with
   | .go g => r.run g (steps - 1)
@@ -222,11 +261,14 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
         let some n ← observing? (realizeGlobalConstNoOverload x) | pure none
         let some (.defnInfo info) := env.find? n | pure none
         let out ← forallTelescope info.type fun _ t => return t
-        pure (if out.getAppFn.constName? == some `Vergo.Outcome then some n else none)
+        pure (if isOutcome out then some n else none)
       | _ => pure none
     match steps with
     | some n => code := code.insert n
     | none => values := values.push l
+  if (← getMainTarget).isAppOf ``Exists then
+    -- More passes than a loop with a constant limit usually has.
+    evalTactic (← `(tactic| refine ⟨12, ?_⟩))
   -- The rule itself is a step even if it only returns a bool.
   if let some (_, lhs, _) := (← instantiateMVars (← getMainTarget)).eq? then
     if let some n := lhs.getAppFn.constName? then code := code.insert n
