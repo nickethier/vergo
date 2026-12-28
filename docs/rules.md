@@ -148,7 +148,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 | `unproved` | There is no failing input so far, and no proof either. The reason says whether more time could help. |
 | `blocked` | Vergo cannot model the rule or something it calls, so it did not look for a proof. `vergo rules` says the same without Lean. |
 
-You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, shifts by an unknown number of bits, constant tables, the order of strings, [searches in a string](modules.md#search-a-string), and calls to other functions. They also know what `Len`, `TrailingZeros` and `OnesCount` of `math/bits` return for 32 and 64 bits. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
+You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, shifts by an unknown number of bits, constant tables, the order of strings, [searches in a string](modules.md#search-a-string), and calls to other functions. They also know what `Len`, `TrailingZeros` and `OnesCount` of `math/bits` return for 32 and 64 bits, and `Mul64`. A test such as `c/b != a` for a product `c := a * b` tells them whether it fits. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **Each result appears when it is ready**, so the order can differ between runs. While you wait, a line on standard error says which rules are still running.
@@ -551,7 +551,7 @@ func RuleBytesDiffer(h uint64, a, b byte) bool {
 }
 ```
 
-The proof undoes the steps from the last one to the first. It can undo an exclusive or, a sum, a product with an odd constant, a rotation and `x ^= x >> 33`. Two states with two different bytes can have the same hash, so a rule that says otherwise is false. Loops over a whole text are not covered.
+The proof undoes the steps from the last one to the first. It can undo an exclusive or, a sum, a product with an odd constant, a rotation, `x ^= x >> 33` and `x += x << 10`. Two states with two different bytes can have the same hash, so a rule that says otherwise is false. Loops over a whole text are not covered.
 
 ### Rules about times
 
@@ -563,13 +563,23 @@ func RuleNotExpiredAtOnce(user string, now time.Time, ttl time.Duration) bool {
 }
 ```
 
+Lists of times work like other lists, as an input, in a field and as a result:
+
+```go
+func InOrder(runs []time.Time) bool { return slices.IsSortedFunc(runs, time.Time.Compare) }
+
+func RuleInOrder(runs []time.Time, i int) bool {
+	return !InOrder(runs) || i < 1 || i >= len(runs) || !runs[i].Before(runs[i-1])
+}
+```
+
 Go's times have a few surprises, and Vergo includes them:
 
 - `t.Add(d).After(t)` is false for a positive `d` if `t` is close to the last time that Go can store. Limit the input, as in `t.Unix() < 0 || t.Unix() > 1<<40`.
-- A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`.
+- A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`. For the same reason, a rule that compares two times of a sorted list stays `unproved` unless they are next to each other.
 - `==` also compares the locations, which Vergo does not model. Use `Equal`.
 
-The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both.
+The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both, and [Milestone 128](milestones/milestone-128.md) is about lists of times.
 
 ### Rules that say too little
 
@@ -587,7 +597,7 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 - A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice, or a copy that `append([]int(nil), xs...)` makes, with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. Methods such as `func (t *Tags) Add(tag string)` can change a slice too ([details](milestones/milestone-67.md)). A method can change an element of a slice in a field, as in `s.words[i>>6] |= bit` ([details](milestones/milestone-95.md)). An argument that is not in a struct can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
 - A rule can use code that reads [a table](modules.md#read-a-table) such as `var grants = map[Role][]string{...}`, [copies a map or sorts its keys](modules.md#copy-a-map-and-sort-its-keys). It stays `unproved` when a loop fills the map whose keys are sorted, and when two different loops go through the same table.
 - A rule can use your [generic functions and types](modules.md#generic-functions-and-types), `slices.Contains`, `slices.Index`, `slices.Equal` and `slices.Clone`. The rule itself cannot be generic: write one for each type that matters.
-- A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess. A rule that can loop over the same map twice is `blocked`, because Go can change the order in between.
+- A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when a loop calls a function that panics for some arguments, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess. A rule that can loop over the same map twice is `blocked`, because Go can change the order in between.
 - A rule can call code that [loops over an iterator](modules.md#loop-over-an-iterator) or [passes functions](modules.md#pass-a-function), also inside structs. Vergo proves such a rule about as well as one about the same code with ordinary loops. Many rules about `strings.SplitSeq`, and about loops over a map that a loop filled, stay `unproved`.
 - A rule can compare, add, subtract, multiply and divide [floating-point numbers](milestones/milestone-72.md), and convert between them and integers. The report states the assumption that Go rounds each result to the nearest value. `math.Round`, `math.Floor`, `math.Ceil` and `math.Trunc` work too ([details](milestones/milestone-108.md#rounding)). A conversion to an integer type that cannot hold the number counts as a panic, because Go returns an unpredictable value. The rule stays `unproved` when the proof needs a fact about a floating-point sum in a loop. A NaN or an infinity makes many rules false, so say which inputs the rule is about, as in `!(price >= 0 && price < 1e9) || ...`.
 - A rule can use `path.Clean`, `path.Join` and their relatives, also from `path/filepath` ([details](milestones/milestone-108.md#paths)). About `time.ParseDuration`, Vergo knows that it never panics, that the duration is 0 if there is an error, and what a constant such as `"1h30m"` stands for ([details](milestones/milestone-108.md#durations)).

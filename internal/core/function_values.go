@@ -80,6 +80,9 @@ func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
 		if sel.Kind() == types.MethodVal {
 			return u.method(x, sel)
 		}
+		if lit := u.expression(x, sel); lit != nil {
+			return u.literal(lit, held)
+		}
 		if known := u.functionField(x); known != nil && !known.list {
 			return known.elements[0]
 		}
@@ -145,6 +148,66 @@ func (u *copyUnit) index(e ast.Expr) (int64, bool) {
 		return u.length(e)
 	}
 	return 0, false
+}
+
+// expression returns the function literal that T.M stands for, as in
+//
+//	slices.SortFunc(times, time.Time.Compare)
+//
+// where it is func(t, u time.Time) int { return t.Compare(u) }.
+func (u *copyUnit) expression(x *ast.SelectorExpr, sel *types.Selection) *ast.FuncLit {
+	if sel.Kind() != types.MethodExpr {
+		return nil
+	}
+	if lit := u.src.expressions[x]; lit != nil {
+		return lit
+	}
+	m := sel.Obj().(*types.Func)
+	sig := sel.Type().(*types.Signature)
+	if len(sel.Index()) != 1 || sig.Variadic() || sig.Results().Len() == 0 || genericReceiver(m) || types.IsInterface(sel.Recv()) {
+		return nil
+	}
+	info, pos := u.src.info, x.Pos()
+	typed := func(t types.Type) *ast.Ident {
+		id := &ast.Ident{NamePos: pos, Name: "_"}
+		info.Types[id] = types.TypeAndValue{Type: t}
+		return id
+	}
+	params, results := &ast.FieldList{Opening: pos, Closing: pos}, &ast.FieldList{Opening: pos, Closing: pos}
+	for v := range sig.Results().Variables() {
+		results.List = append(results.List, &ast.Field{Type: typed(v.Type())})
+	}
+	var declared []*types.Var
+	var names []ast.Expr
+	for i := range sig.Params().Len() {
+		v := types.NewParam(pos, u.pkg.pkg, fmt.Sprintf("x%d", i), sig.Params().At(i).Type())
+		def, use := &ast.Ident{NamePos: pos, Name: v.Name()}, &ast.Ident{NamePos: pos, Name: v.Name()}
+		info.Defs[def], info.Uses[use] = v, v
+		info.Types[use] = types.TypeAndValue{Type: v.Type()}
+		declared = append(declared, v)
+		names = append(names, use)
+		params.List = append(params.List, &ast.Field{Names: []*ast.Ident{def}, Type: typed(v.Type())})
+	}
+	name := &ast.Ident{NamePos: pos, Name: m.Name()}
+	info.Uses[name] = m
+	method := &ast.SelectorExpr{X: names[0], Sel: name}
+	info.Selections[method] = types.NewMethodSet(sel.Recv()).Lookup(m.Pkg(), m.Name())
+	info.Types[method] = types.TypeAndValue{Type: m.Signature()}
+	call := &ast.CallExpr{Fun: method, Lparen: pos, Args: names[1:], Rparen: pos}
+	info.Types[call] = types.TypeAndValue{Type: sig.Results()}
+	if sig.Results().Len() == 1 {
+		info.Types[call] = types.TypeAndValue{Type: sig.Results().At(0).Type()}
+	}
+	lit := &ast.FuncLit{
+		Type: &ast.FuncType{Func: pos, Params: params, Results: results},
+		Body: &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{&ast.ReturnStmt{Return: pos, Results: []ast.Expr{call}}}, Rbrace: x.End() - 1},
+	}
+	info.Types[lit] = types.TypeAndValue{Type: types.NewSignatureType(nil, nil, nil, types.NewTuple(declared...), sig.Results(), false)}
+	if u.src.expressions == nil {
+		u.src.expressions = map[*ast.SelectorExpr]*ast.FuncLit{}
+	}
+	u.src.expressions[x] = lit
+	return lit
 }
 
 // method returns x.M as a value. Go evaluates x when it makes the value, and

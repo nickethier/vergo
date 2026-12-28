@@ -1069,6 +1069,88 @@ rune -> int(@)
 []byte -> string(@)
 _ = <&*scanner>.next()
 
+== cursors
+# Structs that calls change next to an error or a list that they keep.
+*cursor => newCursor(<[]byte>)
+*cursor => &cursor{data: <[]byte>, pos: <int>&1}
+*sink => &sink{}
+*sink => &sink{buf: make([]byte, 1, 9)}
+*sink => newSink(<[]byte>)
+int => <&*cursor>.one()
+int => <&*cursor>.pos
+int => <&*cursor>.mark()
+int => bytesOf(<&*cursor>.take(<int>&3))
+int => bytesOf(<&*sink>.view())
+int => <&*sink>.size()
+*cursor -> @.pos
+*cursor -> @.one()
+*cursor -> count(@.err != nil)
+*cursor -> int(@.tag[1])
+*sink -> string(@.buf)
+*sink -> @.size()
+<+*cursor> := <*cursor>
+<+*sink> := <*sink>
+<+[]byte> := <&*cursor>.take(<int>&3)
+<+[]byte> := <&*sink>.buf
+<+[]byte> := <&*sink>.view()
+<+[]byte> := <&*sink>.flush()
+<+[]byte> := append(<&*sink>.buf, 7)
+<+int>, <+int> := <&*cursor>.one(), <3>.one()
+<+int> := <&*cursor>.one()*5 + <2>.one()
+<&*sink>.add(<byte>)
+<&*sink>.add(byte(<&*cursor>.one()))
+<&*sink>.all(<[]byte>)
+<&*sink>.all(<&*cursor>.take(2))
+<&*sink>.from(<&*cursor>)
+<&*sink>.buf = append(<1>.buf, <byte>)
+<&*sink>.buf = <[]byte>
+<&*sink>.buf = <1>.buf[:len(<1>.buf)/2]
+<&*sink>.buf[0] = <byte>
+<&*cursor>.err = nil
+<&*cursor>.pos = 0
+<&*cursor>.mark()
+if <&*cursor>.one() > 2 { ... } else { ... }
+if <-[]byte> := <&*cursor>.take(2); <1> == nil { ... } else { <&int> += int(<1>[1]); ... }
+for <&*cursor>.err == nil { <&*sink>.add(byte(<1>.one())); ... }
+for range 3 { <&*sink>.add(<byte>); ... }
+for <#int> := range 3 { <-*sink> := &sink{}; <2>.add(byte(<1>)); ...; <&int> += <2>.size() }
+
+== buffers
+*bytes.Reader => bytes.NewReader(<[]byte>)
+[]byte => limited(<&*bytes.Reader>, <int>)
+[]byte => make([]byte, <int>&3)
+int => bytesOf(<[]byte>)
+*bytes.Reader -> @.Len()
+error -> count(@ == io.EOF)*2 + count(@ == io.ErrUnexpectedEOF)
+*packed -> int(@.A) + int(@.B[1])*3 + count(@.C)
+[]byte -> string(@)
+<+*bytes.Reader> := <*bytes.Reader>
+<+[]byte> := make([]byte, <int>&3)
+<+[]byte> := []byte{1, 2, 3, 4}
+<+int>, <+error> := io.ReadFull(<&*bytes.Reader>, <&[]byte>)
+<+int>, <+error> := io.ReadFull(<&*bytes.Reader>, <&[]byte>[1:])
+<+int>, <+error> := <&*bytes.Reader>.Read(<&[]byte>)
+<+error> := fillFrom(<&*bytes.Reader>, <&[]byte>)
+<+error> := fillFrom(io.LimitReader(<&*bytes.Reader>, 2), <&[]byte>[:len(<3>)/2])
+<+[]byte> := limited(<&*bytes.Reader>, <int>)
+<+[]byte>, <+error> := io.ReadAll(io.LimitReader(<&*bytes.Reader>, 2))
+<+int> := copy(<&[]byte>, <&[]byte>)
+copy(<&[]byte>[1:], <1>)
+flip(<&[]byte>)
+flip(<&[]byte>[:len(<1>)/2])
+<&[]byte>[<int>&3] = <byte>
+binary.LittleEndian.PutUint16(<&[]byte>, uint16(<int>))
+<+uint16>, <+error> := uint16(3), error(nil); <2> = binary.Read(<&*bytes.Reader>, binary.LittleEndian, &<1>)
+<+*packed>, <+error> := unpack(<&*bytes.Reader>); if <2> != nil { <1> = &packed{A: 9} }
+if <-*packed>, <-error> := unpack(<&*bytes.Reader>); <2> == nil { <&int> += int(<1>.A) + int(<1>.B[0]); ... }
+if <-error> := fillFrom(<&*bytes.Reader>, <&[]byte>); <1> != nil { ... } else { ... }
+for range 3 { if fillFrom(<&*bytes.Reader>, <&[]byte>) != nil { break }; ... }
+for <&*bytes.Reader>.Len() > 0 { <-[]byte> := make([]byte, 2); io.ReadFull(<1>, <2>); <&int> = <&int>*3 + int(<2>[1]) }
+uint16 -> int(@)
+byte -> int(@)
+byte => byte(<int>)
+[]byte => []byte(<string>)
+
 == clients
 *client => newClient(<source>, <int>)
 *client => &client{src: <source>, seen: map[string]point{"a": <point>}, n: <int>}

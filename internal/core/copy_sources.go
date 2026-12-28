@@ -28,6 +28,9 @@ type sourceTable struct {
 	sorts     *types.Package                 // see sorts.go
 	readers   map[*types.Package]*types.Func // see readFunction
 	sets      map[string]*types.Func         // see setFunction
+	hands     map[*types.Func]bool           // see handsOver
+	looks     map[types.Object]bool          // see looksAt
+	changes   map[types.Object]bool          // see changesPointer
 }
 
 type packageSource struct {
@@ -36,6 +39,9 @@ type packageSource struct {
 	decls  map[*types.Func]*ast.FuncDecl
 	files  map[*ast.FuncDecl]*ast.File
 	writes map[ast.Node]*variableUses // by declaration
+	// expressions has a function literal for each method expression, such as
+	// time.Time.Compare, that stands for a function value.
+	expressions map[*ast.SelectorExpr]*ast.FuncLit
 	// temporary is set for a package that ownedRoot made for one root.
 	temporary bool
 	choice    *functionChoice // for a function that has no source, see function_tables.go

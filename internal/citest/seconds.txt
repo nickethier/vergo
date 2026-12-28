@@ -284,6 +284,7 @@ vergo TestChangingObjectRules 36
 vergo TestChoosePivotCLI 25
 vergo TestChoosePivotSourceMutation 28
 vergo TestCollectedListRules 615
+vergo TestCollectedRules 140
 vergo TestComposedCLI 8
 vergo TestConformCLI 10
 vergo TestConformErrorResults 21
@@ -304,6 +305,7 @@ vergo TestConformance/m111_url 200
 vergo TestConformance/m116_iterators 200
 vergo TestConformance/m119_readers 87
 vergo TestConformance/m11_composition 218
+vergo TestConformance/m126_parsers 95
 vergo TestConformance/m127_functions 80
 vergo TestConformance/m127_library 200
 vergo TestConformance/m127_maps 60

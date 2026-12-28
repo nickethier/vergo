@@ -212,6 +212,9 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 		if q, other := g.ownedRoot(f); q != nil && other == nil {
 			return q, nil
 		}
+		if q, other := g.handedRoot(f); q != nil && other == nil {
+			return q, nil
+		}
 	}
 	return p, err
 }
@@ -1003,9 +1006,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if isCloneStand(f) {
 		p.Erased |= erasedMapClone
 	}
-	if isReadStand(f) {
-		p.Erased |= erasedReadAll
-	}
+	p.Erased |= readTrust(f)
 	if isSetStand(f) {
 		p.Erased |= erasedSets
 	}

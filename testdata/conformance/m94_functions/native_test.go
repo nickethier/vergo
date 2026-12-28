@@ -103,6 +103,7 @@ func TestNativeFunctions(t *testing.T) {
 			show("Has", func() []any { return one(Has(xs, n)) }, xs, n)
 			show("Discarded", func() []any { return one(Discarded(xs, n)) }, xs, n)
 			show("Above", func() []any { return one(Above(xs, n)) }, xs, n)
+			show("Even", func() []any { return one(Even(xs, n)) }, xs, n)
 			show("Find", func() []any { return one(Find(xs, n)) }, xs, n)
 			show("Pick", func() []any { return one(Pick(xs, n)) }, xs, n)
 			show("Stepped", func() []any { return one(Stepped(xs, n)) }, xs, n)
