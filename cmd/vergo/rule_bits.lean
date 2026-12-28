@@ -1582,6 +1582,91 @@ def inverse (c w : Nat) : Nat := Id.run do
   for _ in [0:w.log2 + 1] do d := d * (2 - c * d) % m
   return d.toNat
 
+/-- A constant can come first, as in `(x ^ 61) ^ (x >> 16)`. -/
+theorem mix_constant {x y z z' c m : Nat} (h : (x ^^^ c ^^^ z) % m = (y ^^^ c ^^^ z') % m) : (x ^^^ z ^^^ c) % m = (y ^^^ z' ^^^ c) % m := by
+  have swap (u v : Nat) : u ^^^ v ^^^ c = u ^^^ c ^^^ v := by rw [Nat.xor_assoc, Nat.xor_comm v c, ← Nat.xor_assoc]
+  rwa [swap x z, swap y z']
+
+theorem mix_any {x y : Nat} (m : Nat) (h : x % 0 = y % 0) : x % m = y % m := by rw [mix_end h]
+theorem mix_word {w a b : Nat} (h : BitVec.ofNat w a = BitVec.ofNat w b) : a % 2 ^ w = b % 2 ^ w := by
+  simpa using congrArg BitVec.toNat h
+
+/- What an operation on words does to the numbers that they stand for. The rules
+in Lean's library hold by definition, and simp uses that. The kernel then checks
+them by counting down from the size of a word. -/
+theorem count_ofNat (w x : Nat) : (BitVec.ofNat w x).toNat = x % 2 ^ w := by rw [BitVec.toNat_ofNat]
+theorem count_sub (x y : BitVec w) : (x - y).toNat = (2 ^ w - y.toNat + x.toNat) % 2 ^ w := by rw [BitVec.toNat_sub]
+theorem count_not (x : BitVec w) : (~~~x).toNat = 2 ^ w - 1 - x.toNat := by rw [BitVec.toNat_not]
+theorem count_add (x y : BitVec w) : (x + y).toNat = (x.toNat + y.toNat) % 2 ^ w := by rw [BitVec.toNat_add]
+theorem count_mul (x y : BitVec w) : (x * y).toNat = (x.toNat * y.toNat) % 2 ^ w := by rw [BitVec.toNat_mul]
+theorem count_shift (x : BitVec w) (k : Nat) : (x <<< k).toNat = (x.toNat * 2 ^ k) % 2 ^ w := by rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+
+def literal? (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit?
+
+/-- A shift count, which the model can limit to the size of the word. -/
+def shiftCount? (k : Expr) : Option Nat := match k.getAppFnArgs with
+  | (``Min.min, #[_, _, a, b]) => return min (← literal? a) (← literal? b)
+  | _ => literal? k
+
+/-- `e`, a number or a word that counts modulo `2 ^ w`, as `c * x + d` for some
+number `x`, such as `~k + k<<15`. -/
+partial def linearIn? (w : Nat) (e : Expr) : Option (Nat × Option Expr × Nat) :=
+  let m := 2 ^ w
+  let times (k : Nat) (e : Expr) := do
+    let (c, x, d) ← linearIn? w e
+    return (c * k % m, x, d * k % m)
+  let sum (p q : Nat × Option Expr × Nat) := do
+    let ((c, x, d), (c', x', d')) := (p, q)
+    if let (some x, some x') := (x, x') then unless x == x' do none
+    return ((c + c') % m, x <|> x', (d + d') % m)
+  let known := match e.getAppFnArgs with
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]) => do sum (← linearIn? w a) (← linearIn? w b)
+    | (``HSub.hSub, #[α, _, _, _, a, b]) => if α.isConstOf ``Nat then none else do sum (← linearIn? w a) (← times (m - 1) b)
+    | (``Complement.complement, #[_, _, a]) => do sum (← times (m - 1) a) (0, none, m - 1)
+    | (``HMod.hMod, #[_, _, _, _, a, n]) => do
+      let n ← literal? n
+      if n != 0 && n % m == 0 then linearIn? w a else none
+    | (``HShiftLeft.hShiftLeft, #[_, _, _, _, a, k]) => do
+      let k ← shiftCount? k
+      if k < w then times (2 ^ k) a else none
+    | (``HMul.hMul, #[_, _, _, _, a, b]) => match linearIn? w a, linearIn? w b with
+      | some (_, none, k), _ => times k b
+      | _, some (_, none, k) => times k a
+      | _, _ => none
+    | (``BitVec.toNat, #[_, v]) => match linearIn? w v with
+      | some (1, some x, 0) => if x == v then none else some (1, some x, 0)
+      | known => known
+    | (``BitVec.ofNat, #[n, a]) => if literal? n == some w then linearIn? w a else none
+    | _ => none
+  match literal? e with
+  | some n => some (0, none, n % m)
+  | none => known <|> some (1, some e, 0)
+
+/-- From `h : a % m = b % m`, where both sides count the same odd multiple of a
+number, the same equation between these numbers times that multiple. -/
+def sameMultiple? (w : Nat) (a b h : Expr) : TacticM (Option Expr) := do
+  let (some (c, some x, d), some (c', some y, d')) := (linearIn? w a, linearIn? w b) | return none
+  unless c == c' && d == d' && c % 2 == 1 && x != a && y != b do return none
+  let m := mkNatLit (2 ^ w)
+  -- Only numbers have a place in the equation between whole numbers.
+  unless (← inferType x).isConstOf ``Nat && (← inferType y).isConstOf ``Nat do return none
+  let mod (e : Expr) : MetaM Expr := mkAppM ``HMod.hMod #[e, m]
+  let whole (x : Expr) : MetaM Expr := do mod (← mkAppM ``HAdd.hAdd #[← mkAppM ``HMul.hMul #[x, mkNatLit c], mkNatLit d])
+  -- One side at a time, for any number in place of `x`, which can be a long term.
+  let count (a x : Expr) : TacticM (Option Expr) := do
+    let fact ← withLocalDeclD `x (mkConst ``Nat) fun u => do
+      mkForallFVars #[u] (← mkEq (← mod (a.replace fun e => if e == x then some u else none)) (← whole u))
+    let g ← withLCtx {} {} <| mkFreshExprSyntheticOpaqueMVar fact
+    let rest ← try Tactic.run g.mvarId! (evalTactic (← `(tactic| (
+        intro x
+        (try simp only [Nat.min_def, Nat.reduceLeDiff, ↓reduceIte, count_ofNat, count_sub, count_not, count_add, count_mul,
+          count_shift, Nat.shiftLeft_eq, Nat.reducePow, Nat.reduceSub, Nat.reduceMod])
+        omega)))) catch _ => return none
+    unless rest.isEmpty do return none
+    return some (mkApp (← instantiateMVars g) x)
+  let (some left, some right) := (← count a x, ← count b y) | return none
+  return some (← mkAppM ``mix_add #[← mkEqTrans (← mkEqSymm left) (← mkEqTrans h right)])
+
 /-- Undo the steps in `h : a % m = b % m` and return the equation that is left. -/
 partial def unmix (h : Expr) : TacticM Expr := do
   let some (_, l, r) := (← instantiateMVars (← inferType h)).eq? | return h
@@ -1611,7 +1696,10 @@ partial def unmix (h : Expr) : TacticM Expr := do
   | (``HAdd.hAdd, #[_, _, _, _, x, z]), (``HAdd.hAdd, #[_, _, _, _, x', z']) =>
     if z == z' then unmix (← mkAppM ``mix_add #[h])
     else if x == x' then unmix (← mkAppM ``mix_add' #[h])
-    else return h
+    else if n == 0 then return h
+    else match ← sameMultiple? w a b h with
+      | some h => unmix h
+      | none => return h
   | (``HMul.hMul, #[_, _, _, _, x, z]), (``HMul.hMul, #[_, _, _, _, x', z']) =>
     let (c, rule) := if z == z' then (z.nat?, ``mix_mul) else if x == x' then (x.nat?, ``mix_mul') else (none, ``mix_mul)
     let some c := c | return h
@@ -1624,6 +1712,9 @@ partial def unmix (h : Expr) : TacticM Expr := do
     let shifted (x z : Expr) : Option Expr := match z.getAppFnArgs with
       | (``HShiftRight.hShiftRight, #[_, _, _, _, y, k]) => if y == x then some k else none
       | _ => none
+    if let ((``HXor.hXor, #[_, _, _, _, y, c]), (``HXor.hXor, #[_, _, _, _, y', c'])) := (x.getAppFnArgs, x'.getAppFnArgs) then
+      if c == c' && (literal? c).isSome && (shifted y z).isSome && (shifted y' z').isSome then
+        return ← unmix (← mkAppM ``mix_constant #[h])
     let mut found := none
     for (x, z, x', z', rule) in [(x, z, x', z', ``mix_shift), (z, x, z', x', ``mix_shift')] do
       if let (some k, some k') := (shifted x z, shifted x' z') then if k == k' then found := some (k, rule)
@@ -1635,6 +1726,13 @@ partial def unmix (h : Expr) : TacticM Expr := do
     if z == z' then unmix (← if n == 0 then mkAppM ``mix_xor_zero #[h] else do plain (← mkAppM ``mix_xor #[← power]))
     else if x == x' then unmix (← if n == 0 then mkAppM ``mix_xor_zero' #[h] else do plain (← mkAppM ``mix_xor' #[← power]))
     else return h
+  | (``BitVec.toNat, #[v, _]), (``BitVec.toNat, #[v', _]) =>
+    let (some v, some v') := (v.nat?, v'.nat?) | return h
+    unless n == 0 && v == v' do return h
+    let m := mkNatLit (2 ^ v)
+    let some h' ← sameMultiple? v a b (← mkExpectedTypeHint (← mkAppM ``mix_any #[m, h])
+      (← mkEq (← mkAppM ``HMod.hMod #[a, m]) (← mkAppM ``HMod.hMod #[b, m]))) | return h
+    unmix h'
   | _, _ => return h
 
 /-- Undo the steps in `h : a = b`, where `a` and `b` are words. -/
@@ -1642,6 +1740,11 @@ partial def unmixWords (h : Expr) : TacticM Expr := do
   let some (α, a, b) := (← instantiateMVars (← inferType h)).eq? | return h
   let some w := (α.getArg! 0).nat? | return h
   match a.getAppFnArgs, b.getAppFnArgs with
+  | (``BitVec.ofNat, #[_, x]), (``BitVec.ofNat, #[_, y]) =>
+    let m := mkNatLit (2 ^ w)
+    let start ← mkExpectedTypeHint (← mkAppM ``mix_word #[h]) (← mkEq (← mkAppM ``HMod.hMod #[x, m]) (← mkAppM ``HMod.hMod #[y, m]))
+    let left ← unmix start
+    return if left == start then h else left
   | (``HAdd.hAdd, #[_, _, _, _, x, z]), (``HAdd.hAdd, #[_, _, _, _, x', z']) =>
     if z == z' then unmixWords (← mkAppM ``word_add #[h])
     else if x == x' then unmixWords (← mkAppM ``word_add' #[h])
@@ -1730,9 +1833,13 @@ macro "plain_steps" : tactic => `(tactic| simp only [BitVec.toNat_eq, BitVec.toN
   BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.ofNat_eq_ofNat,
   BitVec.toNat_ofInt, Int.cast_ofNat_Int, Nat.reducePow, Nat.reduceMod, Nat.reduceLT, ↓reduceIte] at *)
 
-/-- Prove that a hash differs: if it did not, the inputs would be equal. -/
+/-- Prove that a hash differs: if it did not, the inputs would be equal. A rule
+can also say that hashes are equal exactly if the inputs are. -/
 macro "mixed" : tactic => `(tactic| (
-  intro same
+  first
+  | intro same
+  | (rw [decide_eq_decide]; refine ⟨fun same => by rw [same], fun same => ?_⟩)
+  (try simp only [BitVec.toInt_inj] at same)
   (try unmix)
   (try plain_steps)
   (try join_parts)

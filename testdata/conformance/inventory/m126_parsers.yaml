@@ -1,0 +1,5 @@
+size: {challenges: [accepts-short]}
+head: {challenges: [reads-nothing]}
+point: {challenges: [swaps-order]}
+sum: {challenges: [forgets-error]}
+join: {challenges: [loses-length]}

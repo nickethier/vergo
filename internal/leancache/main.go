@@ -6,8 +6,8 @@
 // Command citest installs it as "lean" in front of the real one. It uses three
 // directories in VERGO_LEANCACHE_DIR:
 //
-//   - main has the results of a run on the main branch,
-//   - earlier has the results of an earlier run on the same pull request, and
+//   - main has the results of the last run on the main branch, for a pull request,
+//   - earlier has the results of an earlier run on the same pull request or on main, and
 //   - new receives the results of this run that are not in main.
 //
 // A result is found by a digest of everything Lean reads: its version, the

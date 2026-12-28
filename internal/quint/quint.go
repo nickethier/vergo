@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -539,6 +540,13 @@ func (r *Runner) command(ctx context.Context, dir string, args ...string) (*exec
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if len(args) > 0 && args[0] == "verify" {
+		port, err := freePort()
+		if err != nil {
+			return nil, fmt.Errorf("find a port for Apalache: %w", err)
+		}
+		args = slices.Insert(slices.Clone(args), 1, "--server-endpoint=localhost:"+strconv.Itoa(port))
+	}
 	// Bin comes from trusted runner configuration, not from the spec or its options.
 	cmd := exec.CommandContext(ctx, r.Bin, args...)
 	if r.Home != "" {
@@ -565,6 +573,18 @@ func (r *Runner) command(ctx context.Context, dir string, args ...string) (*exec
 		}
 	}
 	return cmd, nil
+}
+
+// freePort finds a port for the server that Quint starts to check a model. On
+// Quint's default port, a check could connect to the server of another check,
+// which stops when that one ends.
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", ":0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
 func (r *Runner) run(ctx context.Context, dir string, args ...string) (commandOutput, error) {

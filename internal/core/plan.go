@@ -599,7 +599,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
 		}
 		if (isCollection(t) || isList(t) || isMap(t)) && (caller.Min != callee.Min || caller.Max != callee.Max ||
-			!reflect.DeepEqual(caller.Element, callee.Element)) {
+			!sameElements(caller, callee)) {
 			return fail(fmt.Sprintf("%s %d has inconsistent collection domain for %s", position, i+1, t))
 		}
 		if caller.LeanType != callee.LeanType {
@@ -623,6 +623,26 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		}
 	}
 	return nil
+}
+
+// sameElements compares what two collections hold. Only a rule says that its
+// times are valid. The functions that it calls take any time, valid or not.
+func sameElements(a, b RenderValue) bool {
+	return reflect.DeepEqual(anyTimes(a).Element, anyTimes(b).Element)
+}
+
+// anyTimes returns a copy of v that does not say which times are valid.
+func anyTimes(v RenderValue) RenderValue {
+	v.Valid = ""
+	if v.Element != nil {
+		element := anyTimes(*v.Element)
+		v.Element = &element
+	}
+	v.Fields = slices.Clone(v.Fields)
+	for i := range v.Fields {
+		v.Fields[i].Value = anyTimes(v.Fields[i].Value)
+	}
+	return v
 }
 
 const MemoryOutcomeAdapter = "memory-outcome"

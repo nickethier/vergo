@@ -273,14 +273,46 @@ func Pair(data []byte) (uint16, error) {
 
 Vergo accepts `Pair` if it can show that nothing else has the pointer in the field. It then models the field as if it held the struct itself. The field can also have a type such as `*bytes.Reader` or a pointer to your own struct, as in a parser with a lexer.
 
-- The pointer has to come from a new struct, such as `bytes.NewReader(data)`, and go directly into the field or the constructor. Vergo rejects a function that uses the reader again after the decoder got it, copies the decoder, or gives one reader to two decoders.
+- The pointer has to come from a new struct, such as `bytes.NewReader(data)`. Vergo rejects a function that copies the decoder or gives one reader to two decoders.
 - One function cannot use decoders with readers of two types, such as `*bytes.Reader` and `*strings.Reader`. Two functions can.
 - `Decoder.Byte` on its own has no known reader. Write the rule about a function that makes the decoder, such as `Pair`.
-- Reading into a buffer, as `r.Read(buf)`, `io.ReadFull` and `binary.Read` do, has no model yet.
 
 `io.ReadAll` works with a `bytes.Reader` or a `strings.Reader`. Vergo does not translate it. It assumes that `io.ReadAll` returns all bytes that the reader has left and no error, and the report says so. [A proof about Go's code](../stdlib/README.md#reading-everything) supports this.
 
 [Milestone 119](milestones/milestone-119.md) has examples and proofs.
+
+## Parsers of binary messages
+
+A parser changes things that belong to its caller: the position of a reader, a buffer, or the error that a cursor keeps. Vergo follows such changes through calls:
+
+```go
+func readSize(r io.Reader) (uint32, error) {
+	var b [4]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0, fmt.Errorf("size: %w", err)
+	}
+	return binary.BigEndian.Uint32(b[:]), nil
+}
+```
+
+| Code | Support |
+|---|---|
+| `r.Read(buf)`, `io.ReadFull(r, buf)` | Yes, for a reader of bytes in memory |
+| `io.LimitReader(r, n)`, also with `io.ReadAll` | Yes, for such a reader |
+| `binary.Read(r, order, &x)` | Yes, if `x` is a number, a Boolean, or a struct of them. Not for a slice |
+| `r.(io.ByteReader)` | Yes, if Vergo knows the type of the reader |
+| A helper that writes to its slice argument, `copy`, `binary.BigEndian.PutUint16(b[2:], n)` | Yes, if the function that calls it made the slice |
+| A method that appends to a slice in its struct | Yes |
+| `binary.Write`, `bufio.Reader` | No |
+
+A reader of bytes in memory is a `*bytes.Reader`, a `*strings.Reader`, an `*io.LimitedReader` of one, or a struct of yours whose `Read` method only calls one of these.
+
+- The rule has to call a function that takes the bytes, such as `Parse(data []byte)`. Vergo does not know the reader of `readSize` on its own.
+- Each struct and each buffer that a call changes needs one name at a time. Vergo rejects `both(&c, &c)`, and a call that fills a buffer while another slice still uses its memory.
+- `io.ReadAll` with a limit and `binary.Read` for a struct are assumptions that reports name.
+- Vergo accepts functions with many reads one after the other, but often cannot prove a rule about them in time. Write rules about the parts first.
+
+[Milestone 126](milestones/milestone-126.md) has examples and proofs.
 
 ## Pointer methods on an element of a slice
 
@@ -746,7 +778,7 @@ A function can write to a local `strings.Builder`, also in a loop, with `WriteSt
 
 ### Pass a function
 
-Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it, and write to a map that the function made. It cannot change a named result, or a variable from the header of a loop or `if`.
+Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, a method named by its type such as `slices.IsSortedFunc(runs, time.Time.Compare)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it, and write to a map that the function made. It cannot change a named result, or a variable from the header of a loop or `if`.
 
 The function can come from another one that keeps a count or changes its argument first:
 

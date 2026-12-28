@@ -886,3 +886,78 @@ func full(bs []box, n int) []box {
 	}
 	return out
 }
+
+// cursor reads bytes in order and keeps its first error.
+type cursor struct {
+	data []byte
+	pos  int
+	err  error
+	tag  [3]byte
+}
+
+func newCursor(b []byte) *cursor { return &cursor{data: b} }
+func (c *cursor) take(n int) []byte {
+	if c.err != nil || n < 0 || n > len(c.data)-c.pos {
+		if c.err == nil {
+			c.err = errOdd
+		}
+		return nil
+	}
+	b := c.data[c.pos : c.pos+n]
+	c.pos += n
+	return b
+}
+func (c *cursor) one() int {
+	b := c.take(1)
+	if b == nil {
+		return -1
+	}
+	return int(b[0])
+}
+func (c *cursor) into(b []byte) int { return copy(b, c.take(len(b))) }
+func (c *cursor) mark() int         { return c.into(c.tag[1:]) }
+
+// sink collects bytes.
+type sink struct {
+	buf []byte
+	n   int
+}
+
+func newSink(b []byte) *sink   { return &sink{buf: b} }
+func (s *sink) add(b byte)     { s.buf = append(s.buf, b); s.n++ }
+func (s *sink) all(b []byte)   { for _, x := range b { s.add(x) } }
+func (s *sink) view() []byte   { return s.buf }
+func (s *sink) flush() []byte  { b := s.buf; s.buf = nil; return b }
+func (s *sink) from(c *cursor) { s.all(c.take(2)) }
+func (s sink) size() int       { return len(s.buf)*3 + s.n }
+
+type packed struct {
+	A uint16
+	B [2]int8
+	C bool
+}
+
+func fillFrom(r io.Reader, b []byte) error { _, err := io.ReadFull(r, b); return err }
+func limited(r io.Reader, n int) []byte {
+	b, _ := io.ReadAll(io.LimitReader(r, int64(n)))
+	return b
+}
+func unpack(r io.Reader) (*packed, error) {
+	var p packed
+	if err := binary.Read(r, binary.BigEndian, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+func flip(b []byte) {
+	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+}
+func bytesOf(b []byte) int {
+	n := 0
+	for _, x := range b {
+		n = n*3 + int(x)
+	}
+	return n
+}

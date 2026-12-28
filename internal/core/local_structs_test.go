@@ -111,7 +111,6 @@ func TestLocalStructUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Deferred":  "unsupported local storage",
 		"Either":    "unsupported local storage",
-		"Field":     "address of a field in a local struct",
 		"Kept":      "address of a local struct is stored",
 		"Unordered": "Go does not order a field read",
 	} {

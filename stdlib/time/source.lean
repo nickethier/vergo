@@ -304,50 +304,27 @@ theorem both (t u : T) : (((t.«f_wall» &&& u.«f_wall») &&& 92233720368547758
     rw [Nat.testBit_eq_decide_div_mod_eq]; simp; omega
   rw [k, Nat.testBit_and, Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]; simp; omega
 
-theorem order (t u : T) (h : Valid t) (k : Valid u) :
-    (total t < total u ↔ second t < second u ∨ second t = second u ∧ nanosecond t < nanosecond u) ∧
-    (total t = total u ↔ second t = second u ∧ nanosecond t = nanosecond u) := by
-  have a := h.1; have b := k.1
-  have c : 0 ≤ nanosecond t := by unfold nanosecond; omega
-  have d : 0 ≤ nanosecond u := by unfold nanosecond; omega
-  rw [total_eq, total_eq]; omega
-/-- What the source compares for two valid times. -/
-
-theorem gap_order (t u : T) (h : Valid t) (k : Valid u) :
-    (¬ (mono t ∧ mono u) → ((gap t u < 0 ↔ second t < second u ∨ second t = second u ∧ nanosecond t < nanosecond u) ∧
-      (0 < gap t u ↔ second u < second t ∨ second t = second u ∧ nanosecond u < nanosecond t) ∧
-      (gap t u = 0 ↔ second t = second u ∧ nanosecond t = nanosecond u))) ∧
-    (mono t ∧ mono u → gap t u = t.«f_ext» - u.«f_ext») := by
-  have a := h.1; have b := k.1
-  have c : 0 ≤ nanosecond t := by unfold nanosecond; omega
-  have d : 0 ≤ nanosecond u := by unfold nanosecond; omega
-  constructor
-  · intro m; unfold gap; rw [if_neg m, total_eq, total_eq]; omega
-  · intro m; unfold gap; exact if_pos m
-
-theorem raw_before (t u : T) (h : Valid t) (k : Valid u) : Callee5.implementation t u = before t u := by
-  have ⟨o, o'⟩ := gap_order t u h k
-  unfold Callee5.implementation before; simp only [hide_eq]
+theorem raw_before (t u : T) : Callee5.implementation t u = before t u := by
+  unfold Callee5.implementation before Vergo.Time.compare order; simp only [hide_eq]
   rw [show Callee5.Callee0.implementation t = second t from raw_sec t, show Callee5.Callee0.implementation u = second u from raw_sec u,
     show Callee5.Callee1.implementation t = nanosecond t from raw_nsec t, show Callee5.Callee1.implementation u = nanosecond u from raw_nsec u]
-  simp only [both, eq_true (And.intro h k), if_true]
+  simp only [both]
   by_cases m : mono t ∧ mono u
-  · rw [if_pos m, o' m]; exact decide_eq_decide.mpr (by omega)
-  · rw [if_neg m]; have o := o m
-    repeat' split
-    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not]; omega
+  · simp only [if_pos m]; repeat' split
+    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not] at *; first | omega | (simp_all; done) | (simp_all; omega) | (trace_state; omega)
+  · simp only [if_neg m]; repeat' split
+    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not] at *; first | omega | (simp_all; done) | (simp_all; omega) | (trace_state; omega)
 
-theorem raw_equal (t u : T) (h : Valid t) (k : Valid u) : Callee4.implementation t u = equal t u := by
-  have ⟨o, o'⟩ := gap_order t u h k
-  unfold Callee4.implementation equal; simp only [hide_eq]
+theorem raw_equal (t u : T) : Callee4.implementation t u = equal t u := by
+  unfold Callee4.implementation equal Vergo.Time.compare order; simp only [hide_eq]
   rw [show Callee4.Callee0.implementation t = second t from raw_sec t, show Callee4.Callee0.implementation u = second u from raw_sec u,
     show Callee4.Callee1.implementation t = nanosecond t from raw_nsec t, show Callee4.Callee1.implementation u = nanosecond u from raw_nsec u]
-  simp only [both, eq_true (And.intro h k), if_true]
+  simp only [both]
   by_cases m : mono t ∧ mono u
-  · rw [if_pos m, o' m]; exact decide_eq_decide.mpr (by omega)
-  · rw [if_neg m]; have o := o m
-    repeat' split
-    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not]; omega
+  · simp only [if_pos m]; repeat' split
+    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not] at *; first | omega | (simp_all; done) | (simp_all; omega) | (trace_state; omega)
+  · simp only [if_neg m]; repeat' split
+    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not] at *; first | omega | (simp_all; done) | (simp_all; omega) | (trace_state; omega)
 
 theorem raw_subMono (t u : Int) (h : InRange t) (k : InRange u) : Callee0.implementation t u =
     if t - u < -9223372036854775808 then -9223372036854775808 else if 9223372036854775807 < t - u then 9223372036854775807 else t - u := by
@@ -381,9 +358,7 @@ theorem raw_sub (t u : T) (h : Valid t) (k : Valid u) : implementation t u = sub
       intro x y; rw [← y] at x; exact x r
     generalize (BitVec.ofInt 64 (total t - total u)).toInt = g at *
     have ⟨v, spec⟩ := add_spec u g k r
-    rw [raw_add u g k r, raw_equal _ _ v h, raw_before t u h k]
-    unfold equal before; simp only [hide_eq]
-    simp only [eq_true (And.intro v h), eq_true (And.intro h k), if_true]
+    rw [raw_add u g k r, raw_equal, raw_before, equal_gap v h, before_gap h k]
     have t1 := total_range h; have t2 := total_range k
     have ma : ¬ (mono (add u g) ∧ mono t) := fun x => m ⟨x.2, by rcases spec with y | y; exact y.1; exact absurd x.1 y.2.1⟩
     rw [show gap (add u g) t = total (add u g) - total t from if_neg ma, show gap t u = total t - total u from if_neg m]
@@ -400,32 +375,29 @@ theorem raw_sub (t u : T) (h : Valid t) (k : Valid u) : implementation t u = sub
       all_goals omega
 
 end Source.Sub
-open Source.Sub (T raw_sec raw_nsec raw_strip both gap_order wrap_id flag)
+open Source.Sub (T raw_sec raw_nsec raw_strip both wrap_id flag)
 
-theorem Source.After.proved (t u : T) (h : Valid t) (k : Valid u) : Source.After.implementation t u = after t u := by
-  have ⟨o, o'⟩ := gap_order t u h k
-  unfold Source.After.implementation after; simp only [hide_eq]
+theorem Source.After.proved (t u : T) : Source.After.implementation t u = after t u := by
+  unfold Source.After.implementation after Vergo.Time.compare order; simp only [hide_eq]
   rw [show Callee0.implementation t = second t from raw_sec t, show Callee0.implementation u = second u from raw_sec u,
     show Callee1.implementation t = nanosecond t from raw_nsec t, show Callee1.implementation u = nanosecond u from raw_nsec u]
-  simp only [both, eq_true (And.intro h k), if_true]
+  simp only [both]
   by_cases m : mono t ∧ mono u
-  · rw [if_pos m, o' m]; exact decide_eq_decide.mpr (by omega)
-  · rw [if_neg m]; have o := o m
-    repeat' split
-    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not]; omega
+  · simp only [if_pos m]; repeat' split
+    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not] at *; first | omega | (simp_all; done) | (simp_all; omega) | (trace_state; omega)
+  · simp only [if_neg m]; repeat' split
+    all_goals simp only [decide_eq_decide, Bool.true_eq, Bool.false_eq, decide_eq_true_eq, decide_eq_false_iff_not] at *; first | omega | (simp_all; done) | (simp_all; omega) | (trace_state; omega)
 
-theorem Source.Compare.proved (t u : T) (h : Valid t) (k : Valid u) : Source.Compare.implementation t u = Vergo.Time.compare t u := by
-  have ⟨o, o'⟩ := gap_order t u h k
-  unfold Source.Compare.implementation Vergo.Time.compare; simp only [hide_eq]
+theorem Source.Compare.proved (t u : T) : Source.Compare.implementation t u = Vergo.Time.compare t u := by
+  unfold Source.Compare.implementation Vergo.Time.compare order; simp only [hide_eq]
   rw [show Callee0.implementation t = second t from raw_sec t, show Callee0.implementation u = second u from raw_sec u,
     show Callee1.implementation t = nanosecond t from raw_nsec t, show Callee1.implementation u = nanosecond u from raw_nsec u]
-  simp only [both, eq_true (And.intro h k), if_true]
+  simp only [both]
   by_cases m : mono t ∧ mono u
-  · rw [if_pos m, o' m]; repeat' split
-    all_goals omega
-  · rw [if_neg m]; have o := o m
-    repeat' split
-    all_goals omega
+  · simp only [if_pos m]; repeat' split
+    all_goals first | rfl | omega
+  · simp only [if_neg m]; repeat' split
+    all_goals first | rfl | omega
 
 theorem Source.IsZero.proved (t : T) (h : Valid t) : Source.IsZero.implementation t = isZero t := by
   unfold Source.IsZero.implementation isZero; simp only [hide_eq]; rw [if_pos h]
@@ -528,11 +500,11 @@ theorem Source.FromMilli.proved (msec : Int) (h : InRange msec) : Source.FromMil
 theorem Source.Add.proved (t : T) (d : Int) (h : Valid t) (k : InRange d) :
     Source.Sub.Callee3.implementation t d = add t d := Source.Sub.raw_add t d h k
 
-theorem Source.Before.proved (t u : T) (h : Valid t) (k : Valid u) :
-    Source.Sub.Callee5.implementation t u = before t u := Source.Sub.raw_before t u h k
+theorem Source.Before.proved (t u : T) :
+    Source.Sub.Callee5.implementation t u = before t u := Source.Sub.raw_before t u
 
-theorem Source.Equal.proved (t u : T) (h : Valid t) (k : Valid u) :
-    Source.Sub.Callee4.implementation t u = equal t u := Source.Sub.raw_equal t u h k
+theorem Source.Equal.proved (t u : T) :
+    Source.Sub.Callee4.implementation t u = equal t u := Source.Sub.raw_equal t u
 
 theorem Source.Sub.proved (t u : T) (h : Valid t) (k : Valid u) :
     Source.Sub.implementation t u = sub t u := Source.Sub.raw_sub t u h k
