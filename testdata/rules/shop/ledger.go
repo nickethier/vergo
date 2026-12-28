@@ -108,8 +108,8 @@ func Slot(n uint16) string {
 	return string(name[:])
 }
 
-// Total returns a line of a receipt.
-func Total(cents int64) string {
+// TotalLine returns a line of a receipt.
+func TotalLine(cents int64) string {
 	var line [32]byte
 	out := append(line[:0], "total "...)
 	return string(strconv.AppendInt(out, cents, 10))

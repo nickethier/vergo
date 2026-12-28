@@ -1371,6 +1371,8 @@ for _, <-int> := range <[]int> { if len(<&[]box>) < 4 { <2> = append(<2>, box{N:
 <&[]string>[0] = <string>
 <+box> := box{Xs: <[]int>, N: max(<int>, 1)}
 lift(&<&[]box>[0], <int>)
+if e := &<&[]box>[<int>&1]; e.push(<int>) > <int> { e.N = <int>; <1>[1].N++; ... }
+for i := range <&[]box> { e := &<1>[i]; e.push(<int>); e.N += i; ... }
 var <+[4]byte> [4]byte
 <+[]byte> := append(new([4]byte)[:0], <string>...)
 <+[]byte> := append(<&[4]byte>[:0], <string>...)

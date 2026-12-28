@@ -60,7 +60,7 @@ func RuleHiddenCard(card string) bool { return strings.HasPrefix(HideCard(card),
 
 func RuleSlotLength(n uint16) bool { return len(Slot(n)) == 4 }
 
-func RuleTotalStart(cents int64) bool { return strings.HasPrefix(Total(cents), "total ") }
+func RuleTotalStart(cents int64) bool { return strings.HasPrefix(TotalLine(cents), "total ") }
 
 func RuleVisitCounted(day uint) bool {
 	var v Visits

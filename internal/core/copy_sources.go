@@ -117,6 +117,11 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		switch x := n.(type) {
 		case *ast.ValueSpec:
 			reveals = reveals || x.Type != nil && hidesPointer(src.info.TypeOf(x.Type)) && slices.ContainsFunc(x.Values, func(e ast.Expr) bool { return structPointer(src.info.TypeOf(e)) != nil })
+		case *ast.AssignStmt:
+			if !parts {
+				v, _, _ := src.elementPointer(decl, x)
+				parts = v != nil
+			}
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
 		case *ast.RangeStmt:

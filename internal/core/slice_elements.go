@@ -93,6 +93,11 @@ func (u *copyUnit) elementSlices() map[types.Object]token.Pos {
 	}
 	_, body := u.source()
 	ast.Inspect(body, func(n ast.Node) bool {
+		if x, ok := n.(*ast.AssignStmt); ok {
+			if v, root, path := u.src.elementPointer(u.decl, x); v != nil {
+				add(root, path)
+			}
+		}
 		if c, ok := n.(*ast.CallExpr); ok {
 			if x, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok {
 				add(partMethod(info, x))

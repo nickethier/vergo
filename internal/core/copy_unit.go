@@ -237,6 +237,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 	if out, ok := u.revealStmt(s); ok {
 		return out
 	}
+	if out, ok := u.keepsElement(s); ok {
+		return out
+	}
 	if out, ok := u.textStmt(s); ok {
 		return out
 	}
