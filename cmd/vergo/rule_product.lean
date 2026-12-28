@@ -86,7 +86,7 @@ elab "product_facts" : tactic => do
 macro "products" : tactic => `(tactic| (
   (repeat' split_if) <;>
   (try simp (discharger := omega) only [Nat.mod_eq_of_lt] at *) <;>
-  (try simp (discharger := omega) only [true_eq_decide_iff, false_eq_decide_iff, decide_eq_true_eq, decide_eq_false_iff_not, Decidable.not_not, fits_right, fits_left, ne_eq] at *) <;>
+  (try simp (discharger := omega) only [true_eq_decide_iff, false_eq_decide_iff, decide_eq_true_eq, decide_eq_false_iff_not, Decidable.not_not, fits_right, fits_left, Nat.mul_div_cancel, Nat.mul_div_cancel_left, not_true_eq_false, ne_eq] at *) <;>
   (try product_facts) <;> omega))
 
 /-- Say in the model what the function `n` returns, if it is bits.Mul64, and

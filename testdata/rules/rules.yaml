@@ -64,6 +64,7 @@ rules:
   - {name: RuleCodesAtMostAll, topic: iterators}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleCountAbove, topic: functions as values}
+  - {name: RuleCountNeedsData, topic: byte readers}
   - {name: RuleCountsInOrder, topic: slices and loops}
   - {name: RuleCoveredNotMore, topic: interfaces}
   - {name: RuleCoveredNotNegative, topic: interfaces, false: a gift card can have a negative balance}
@@ -140,6 +141,7 @@ rules:
   - {name: RuleHoldTimePositive, topic: standard library parsing}
   - {name: RuleHoldTimeReads, topic: standard library parsing}
   - {name: RuleInStockMeansAll, topic: slices and loops}
+  - {name: RuleIndexFieldsNotEmpty, topic: slices and loops}
   - {name: RuleInsistNever, topic: unknown dependencies}
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
   - {name: RuleInvoiceDistinct, topic: strings}
@@ -168,6 +170,9 @@ rules:
   - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
+  - {name: RuleLockerCloseTwice, topic: objects with a lock or a map}
+  - {name: RuleLockerFreedByClose, topic: objects with a lock or a map, false: a closed locker still counts for its hall}
+  - {name: RuleLockerOneMember, topic: objects with a lock or a map}
   - {name: RuleLostInRange, topic: errors as values}
   - {name: RuleLostSkipsDelivered, topic: errors as values}
   - {name: RuleLotNumber, topic: shifts and bit masks}
@@ -176,6 +181,7 @@ rules:
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
   - {name: RuleMedianIsAPrice, topic: sorting}
+  - {name: RuleMissingCountMarked, topic: byte readers}
   - {name: RuleMissingNotInStock, topic: maps that a function builds}
   - {name: RuleMissingNotRetried, topic: errors as values}
   - {name: RuleMustWarehouse, topic: panics}
@@ -230,6 +236,9 @@ rules:
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePostageByWeight, topic: functions as values, false: a price below one cent counts as one}
   - {name: RulePostageOfTwo, topic: functions as values}
+  - {name: RulePosterDiscountAsGiven, topic: functions as values, false: a discount is kept between 0 and 100}
+  - {name: RulePosterKeepsOptions, topic: functions as values}
+  - {name: RulePosterLineFits, topic: strings}
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
   - {name: RulePreferencesKeepDefault, topic: tables and map helpers}
   - {name: RulePreferencesKeepUser, topic: tables and map helpers}
@@ -246,6 +255,8 @@ rules:
   - {name: RulePromotionNotMore, topic: interfaces}
   - {name: RulePutCount, topic: lists and recursion}
   - {name: RulePutHolds, topic: lists and recursion}
+  - {name: RuleQueryWordsNotShort, topic: slices and loops, false: a word can have one letter}
+  - {name: RuleQueryWordsUseful, topic: slices and loops}
   - {name: RuleQueueDefault, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}
   - {name: RuleQuoteInRange, topic: unknown dependencies}
@@ -318,6 +329,7 @@ rules:
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
   - {name: RuleShelfShortens, topic: slices and loops}
+  - {name: RuleShelfSlotsDiffer, topic: shifts and bit masks}
   - {name: RuleShelfStartsWithName, topic: text built in pieces}
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
   - {name: RuleShortCode, topic: structs in fields}
