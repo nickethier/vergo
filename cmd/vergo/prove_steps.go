@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 //go:embed rule_steps.lean
@@ -12,13 +13,26 @@ var ruleSteps string
 // stepsModule runs the code of a rule call by call.
 var stepsModule = newLibrary("RuleSteps", &ruleSteps, arithmeticModule)
 
+//go:embed rule_ends.lean
+var ruleEnds string
+
+var endsModules sync.Map // from *proofLibrary to *proofLibrary
+
+// endsModule goes on after a loop with any result of it. The library loop proves
+// that the loop ends.
+func endsModule(loop *proofLibrary) *proofLibrary {
+	m, _ := endsModules.LoadOrStore(loop, newLibrary("RuleEnds", &ruleEnds, stepsModule, loop))
+	return m.(*proofLibrary)
+}
+
 // unfolding finds the step of a proof that unfolds all functions of a model.
 var unfolding = regexp.MustCompile(`(?m)^  try simp only \[(.*)\]$`)
 
 // withSteps adds an attempt to a proof, before all others. It takes a second or
 // two if it fails, and then the rest of the proof has as many steps as without it.
-// With loops it only follows a few passes, so it proves rules about loops that a
-// constant limits.
+// With loops it first follows a few passes, which proves rules about loops that a
+// constant limits. In code that reads messages, it then goes past each loop with
+// any result of it.
 func withSteps(model, contract, proof string, library libraries, loops bool) (string, libraries) {
 	if strings.Contains(contract, "def ruleHolds") {
 		return proof, library
@@ -27,7 +41,11 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 	result := caseResult(model, contract)
 	if loops {
 		values, result = modelDefinitions(model), "Step.done.injEq"
-		proof = strings.Replace(proof, "\n  first\n", "\n  first\n    | run_steps ["+strings.Join(values, ", ")+"]\n", 1)
+		steps := "    | run_steps [" + strings.Join(values, ", ") + "]\n"
+		if readsMessages(model) {
+			steps += "    | run_past_loops [" + strings.Join(values, ", ") + "]\n"
+		}
+		proof = strings.Replace(proof, "\n  first\n", "\n  first\n"+steps, 1)
 	} else {
 		names := unfolding.FindStringSubmatch(proof)
 		if names == nil {
@@ -45,8 +63,19 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
   (try simp only [` + result + `, reduceCtorEq, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]) <;> first
   | contradiction | omega | ((repeat' split_if) <;> first | omega | settle)))
 `
-	proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport RuleSteps\n", 1)
-	return beforeTheorem(proof, last), append(library[:len(library):len(library)], stepsModule)
+	module, name := stepsModule, "RuleSteps"
+	if loops && readsMessages(model) {
+		module, name = endsModule(library[0]), "RuleEnds"
+	}
+	proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport "+name+"\n", 1)
+	return beforeTheorem(proof, last), append(library[:len(library):len(library)], module)
+}
+
+// readsMessages reports whether a model reads binary messages, through a reader or
+// with a byte order. Rules about these are often true for any results of the loops
+// in between. Elsewhere this is rare, and trying it takes a few seconds.
+func readsMessages(model string) bool {
+	return strings.Contains(model, "GoRecords.«Reader") || strings.Contains(model, "Endian»")
 }
 
 // provedTheorem finds the theorem of a proof, with the names that it opens.

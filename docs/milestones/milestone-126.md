@@ -82,7 +82,7 @@ Compiled Go is compared with both.
 | Stream | A reader from outside |
 | Reverse | A function that changes a slice of its caller, on its own |
 
-`binary.Write` has no model yet either. Vergo runs a rule about a parser [step by step](milestone-123.md), and it knows the lengths of lists that are put together from bytes and that a number survives being written as bytes and read again. This does not reach through a loop whose number of passes comes from the message. A long parser with such a loop is often accepted but not proved within the time limit.
+`binary.Write` has no model yet either. Vergo runs a rule about a parser [step by step](milestone-123.md), and it knows the lengths of lists that are put together from bytes and that a number survives being written as bytes and read again. It goes past a loop, such as one that calculates a checksum, with any result of it. It does not know yet how far a call has read the message. A rule about a long parser that needs this is often accepted but not proved within the time limit.
 
 ## Effect on the benchmarks
 

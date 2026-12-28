@@ -156,14 +156,15 @@ def number? (p : Expr) : MetaM (Option Expr) := do
       let x := w.getAppArgs[1]!
       let n := w.getAppArgs[0]!
       let t ← inferType w
-      let body := goal.replace fun e => if e == w then some (.fvar ⟨`word⟩) else none
       let isNat := w.isAppOf ``BitVec.toNat
       let low ← if isNat then mkAppM ``BitVec.isLt #[x] else mkAppM ``int_bounds #[x]
-      let size := (← getNatValue? n).getD 0
-      let v := Expr.fvar ⟨`word⟩
-      let bound ← if isNat then mkLt v (mkNatLit (2 ^ size)) else
-        pure (mkAnd (← mkLe (mkIntLit (-(2 ^ (size - 1) : Nat))) v) (← mkLt v (mkIntLit (2 ^ (size - 1) : Nat))))
-      goal := .forallE `word t (Expr.forallE `size (bound.abstract #[v]) ((body.liftLooseBVars 0 0).abstract #[v] |>.liftLooseBVars 0 1) .default) .default
+      let some size ← getNatValue? n | continue
+      if size == 0 then continue
+      let inside := goal
+      goal ← withLocalDeclD `word t fun v => do
+        let bound ← if isNat then mkLt v (mkNatLit (2 ^ size)) else
+          pure (mkAnd (← mkLe (mkIntLit (-(2 ^ (size - 1) : Nat))) v) (← mkLt v (mkIntLit (2 ^ (size - 1) : Nat))))
+        mkForallFVars #[v] (← mkArrow bound (inside.replace fun e => if e == w then some v else none))
       args := args ++ #[low, w]
     let g ← mkFreshExprSyntheticOpaqueMVar goal
     let (_, g') ← g.mvarId!.intros
@@ -465,13 +466,13 @@ def lemmasOf (call : TSyntax `tactic) : Array (TSyntax ``Lean.Parser.Tactic.simp
   | `(tactic| simp only [$lemmas,*]) => lemmas.getElems.map (⟨·.raw⟩)
   | _ => #[]
 
-/-- Run the rule with these definitions, and prove it. -/
-elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
+/-- The code that the steps go through, the lemmas for values, and those for bytes. -/
+def prepare (lemmas : Array Syntax) : TacticM (NameSet × Array (TSyntax ``Lean.Parser.Tactic.simpLemma) × Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := do
   let env ← getEnv
   let mut code : NameSet := {}
   let mut values : Array (TSyntax ``Lean.Parser.Tactic.simpLemma) := #[]
-  for l in lemmas.getElems do
-    let steps ← match l with
+  for l in lemmas do
+    let steps ← match (⟨l⟩ : TSyntax ``Lean.Parser.Tactic.simpLemma) with
       | `(Lean.Parser.Tactic.simpLemma| $x:ident) => do
         let some n ← observing? (realizeGlobalConstNoOverload x) | pure none
         let some (.defnInfo info) := env.find? n | pure none
@@ -480,13 +481,7 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
       | _ => pure none
     match steps with
     | some n => code := code.insert n
-    | none => values := values.push l
-  if (← getMainTarget).isAppOf ``Exists then
-    -- More passes than a loop with a constant limit usually has.
-    evalTactic (← `(tactic| refine ⟨12, ?_⟩))
-  -- The rule itself is a step even if it only returns a bool.
-  if let some (_, lhs, _) := (← instantiateMVars (← getMainTarget)).eq? then
-    if let some n := lhs.getAppFn.constName? then code := code.insert n
+    | none => values := values.push ⟨l⟩
   values := values ++ lemmasOf (← `(tactic| simp only [
     has_cons', has_filter', has_nil', get_cons, get_union, get_filter, get_nil, eq_self, ↓reduceIte, ne_eq,
     not_true_eq_false, not_false_eq_true, decide_true, decide_false, decide_eq_true_eq, Bool.not_true,
@@ -510,24 +505,39 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
     List.nil_append, List.append_nil, List.getElem?_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
     List.length_eq_zero_iff, List.isEmpty_iff, Int.toNat_zero, Int.toNat_natCast, Int.natCast_add,
     Int.natCast_zero, Int.sub_zero, Nat.sub_zero, List.getElem?_take, List.getElem?_drop, List.reduceReplicate]))
-  let attempt (lemmas : Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) (limit : Nat) (largest : Option Nat := none) : TacticM Unit := do
-    let { ctx, simprocs, .. } ← mkSimpContext (← `(tactic| simp only [$lemmas,*])) (eraseLocal := false)
-    let g ← getMainGoal
-    let saved ← saveState
-    let used ← IO.getNumHeartbeats
-    -- Lean checks the lemmas that tactics add in the background. If it refused one
-    -- there after this attempt has failed, the whole proof would fail.
-    try
-      withOptions (Elab.async.set · false) <| withCurrHeartbeats <| tryCatchRuntimeEx
-        (withTheReader Core.Context ({ · with maxHeartbeats := limit * 1000 }) do
-          setGoals (← Rules.run { ctx, procs := simprocs, code, largest } g 4000))
-        (fun _ => throwError "no proof")
-      Tactic.done
-    catch e =>
-      saved.restore
-      -- The next attempts have as many steps as without this one.
-      IO.setNumHeartbeats used
-      throw e
-  try attempt values 100000 catch _ => attempt (values ++ aboutBytes) 20000 (some 2000000)
+  return (code, values, aboutBytes)
+
+/-- Try `search` with these lemmas. If it fails, nothing changes. -/
+def attempt (code : NameSet) (lemmas : Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) (limit : Nat) (largest : Option Nat := none)
+    (search : Rules → MVarId → TacticM (List MVarId) := fun r g => r.run g 4000) : TacticM Unit := do
+  let { ctx, simprocs, .. } ← mkSimpContext (← `(tactic| simp only [$lemmas,*])) (eraseLocal := false)
+  let g ← getMainGoal
+  let saved ← saveState
+  let used ← IO.getNumHeartbeats
+  -- Lean checks the lemmas that tactics add in the background. If it refused one
+  -- there after this attempt has failed, the whole proof would fail.
+  try
+    withOptions (Elab.async.set · false) <| withCurrHeartbeats <| tryCatchRuntimeEx
+      (withTheReader Core.Context ({ · with maxHeartbeats := limit * 1000 }) do
+        setGoals (← search { ctx, procs := simprocs, code, largest } g))
+      (fun _ => throwError "no proof")
+    Tactic.done
+  catch e =>
+    saved.restore
+    -- The next attempts have as many steps as without this one.
+    IO.setNumHeartbeats used
+    throw e
+
+/-- Run the rule with these definitions, and prove it. -/
+elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
+  let (code, values, aboutBytes) ← prepare lemmas.getElems
+  if (← getMainTarget).isAppOf ``Exists then
+    -- More passes than a loop with a constant limit usually has.
+    evalTactic (← `(tactic| refine ⟨12, ?_⟩))
+  -- The rule itself is a step even if it only returns a bool.
+  let mut code := code
+  if let some (_, lhs, _) := (← instantiateMVars (← getMainTarget)).eq? then
+    if let some n := lhs.getAppFn.constName? then code := code.insert n
+  try attempt code values 100000 catch _ => attempt code (values ++ aboutBytes) 20000 (some 2000000)
 
 end RuleSteps
