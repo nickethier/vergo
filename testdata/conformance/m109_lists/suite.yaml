@@ -3,12 +3,11 @@ name: m109_lists
 features: [type.pointer, type.struct, func.recursion]
 packages:
   - path: example.org/vergo/conformance/m109
-    candidates: [Node.Has, Node.Len, Tree.Contains, Tree.Insert, Tree.Size, Append, Fact, GCD, Push, Reverse, Sum]
+    candidates: [Append, ByCall, Fact, GCD, Node.Has, Node.Len, Push, Reverse, Sum, Tree.Contains, Tree.Insert, Tree.Size]
     blockers:
       - {selector: Dir.Count, code: unsupported_operation, feature: type.slice}
       - {selector: AppendHere, code: unsupported_operation, feature: type.struct}
       - {selector: Build, code: unsupported_operation, feature: type.struct}
-      - {selector: ByCall, code: unsupported_operation, feature: expr.composite_literal}
       - {selector: Choices, code: unsupported_operation, feature: func.recursion}
       - {selector: Cycle, code: unsupported_operation, feature: type.struct}
       - {selector: Drain, code: unsupported_extraction, feature: stmt.for}

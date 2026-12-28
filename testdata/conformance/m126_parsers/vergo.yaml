@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: size
+    package: example.org/vergo/conformance/m126
+    func: Size
+    contract: verify/Size.lean
+    proof: verify/SizeProof.lean
+  - name: head
+    package: example.org/vergo/conformance/m126
+    func: Head
+    contract: verify/Head.lean
+    proof: verify/HeadProof.lean
+  - name: point
+    package: example.org/vergo/conformance/m126
+    func: Read
+    contract: verify/Point.lean
+    proof: verify/PointProof.lean
+  - name: sum
+    package: example.org/vergo/conformance/m126
+    func: Sum
+    contract: verify/Sum.lean
+    proof: verify/SumProof.lean
+  - name: join
+    package: example.org/vergo/conformance/m126
+    func: Join
+    contract: verify/Join.lean
+    proof: verify/JoinProof.lean

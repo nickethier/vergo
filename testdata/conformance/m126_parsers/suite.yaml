@@ -1,0 +1,56 @@
+name: m126_parsers
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.interface, type.pointer, type.error, func.method, func.variadic]
+packages:
+  - path: example.org/vergo/conformance/m126
+    candidates: [Head, Join, Read, Records, Size, Sum, Swapped]
+    blockers:
+      - {selector: Alias, code: unsupported_callee, feature: func.call}
+      - {selector: Buffered, code: unsupported_callee, feature: func.call}
+      - {selector: List, code: unsupported_callee, feature: func.call}
+      - {selector: Order, code: unsupported_callee, feature: func.method}
+      - {selector: Reverse, code: unsupported_callee, feature: func.call}
+      - {selector: Stream, code: unsupported_callee, feature: func.call}
+      - {selector: Twice, code: unsupported_extraction, feature: builtin.append_copy}
+      - {selector: Unknown, code: unsupported_callee, feature: func.call}
+challenges:
+  - name: accepts-short
+    package: example.org/vergo/conformance/m126
+    target: size
+    func: Size
+    file: probes.go
+    old: "return 0, ErrShort"
+    new: "return 0, nil"
+    witness: "_, _, err := Size(nil); return err != nil"
+  - name: reads-all
+    package: example.org/vergo/conformance/m126
+    target: head
+    func: Head
+    file: probes.go
+    old: "io.LimitReader(bytes.NewReader(data), int64(n))"
+    new: "io.LimitReader(bytes.NewReader(data), int64(n)+1)"
+    witness: "b, _ := Head([]byte{1, 2}, 1); return len(b) == 1"
+  - name: swaps-order
+    package: example.org/vergo/conformance/m126
+    target: point
+    func: Read
+    file: probes.go
+    old: "binary.LittleEndian, &p"
+    new: "binary.BigEndian, &p"
+    witness: "p, _ := Read([]byte{1, 2, 3}); return p.X == 513"
+  - name: forgets-error
+    package: example.org/vergo/conformance/m126
+    target: sum
+    func: Sum
+    file: probes.go
+    old: "return a + b, c.Err"
+    new: "return a + b, nil"
+    witness: "_, err := Sum(nil); return err != nil"
+  - name: loses-length
+    package: example.org/vergo/conformance/m126
+    target: join
+    func: Join
+    file: probes.go
+    old: "\tw.add(byte(len(b)))\n"
+    new: ""
+    witness: "return len(Join(nil, nil)) == 2"
