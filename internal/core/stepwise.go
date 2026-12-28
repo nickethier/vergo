@@ -46,19 +46,21 @@ func (p *Program) needsStepwise() bool {
 	}) || slices.ContainsFunc(p.Callees, (*Program).needsStepwise)
 }
 
-// repeatsCalls reports whether many calls get the result of a function that calls
+// repeatsCalls reports whether many functions get the result of one that calls
 // others, as when a rule builds a struct with options and then reads each field
 // through a method. Comparing each of them at once takes too many steps, even if
 // no call is nested deeply.
 func (p *Program) repeatsCalls() bool {
-	n := 0
+	// By number, because a program that was stored and read again has a copy of an
+	// expression for each use.
+	readers := map[int]bool{}
 	visitExpressions(p, func(e *Expr) bool {
 		if e.Op == "call" && e.ID >= 0 && slices.ContainsFunc(e.Args, func(a *Expr) bool { return a.Op == "call" && a.ID >= 0 && len(p.Callees[a.ID].Callees) > 0 }) {
-			n++
+			readers[e.ID] = true
 		}
 		return false
 	})
-	return n > 6
+	return len(readers) > 5
 }
 
 // largeLiteral reports a constant that can exhaust the kernel's stack. The
