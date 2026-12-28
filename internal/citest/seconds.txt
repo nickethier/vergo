@@ -525,5 +525,6 @@ vergo TestVerifyRules 81
 vergo TestVerifyVariableRules 86
 vergo TestVerifyVariadicRules 125
 vergo TestWholeNumberRules 130
+vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207

@@ -132,7 +132,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 | `unproved` | There is no failing input so far, and no proof either. The reason says whether more time could help. |
 | `blocked` | Vergo cannot model the rule or something it calls, so it did not look for a proof. `vergo rules` says the same without Lean. |
 
-You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, shifts by an unknown number of bits, constant tables, the order of strings, [searches in a string](modules.md#search-a-string), and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
+You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, shifts by an unknown number of bits, constant tables, the order of strings, [searches in a string](modules.md#search-a-string), and calls to other functions. They also know what `Len`, `TrailingZeros` and `OnesCount` of `math/bits` return for 32 and 64 bits. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **Each result appears when it is ready**, so the order can differ between runs. While you wait, a line on standard error says which rules are still running.

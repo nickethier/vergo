@@ -361,7 +361,8 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 		// time for the second attempt, which assumes that.
 		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 400000\n", 1)
 	}
-	return withLinkedTypes(model, proof, library)
+	proof, library = withLinkedTypes(model, proof, library)
+	return withWords(p, model, contract, proof, library)
 }
 
 // proveModel looks for a proof of a rule with the given model. If short is set,

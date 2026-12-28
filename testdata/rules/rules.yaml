@@ -3,6 +3,7 @@
 # Vergo. False explains why a rule does not hold for every input: the benchmark
 # fails if Vergo proves one of these, or finds a failing input for any other rule.
 rules:
+  - {name: RuleAddUsedExact, topic: shifts and bit masks}
   - {name: RuleAddressEndsWithHost, topic: functions as values}
   - {name: RuleAdminOpens, topic: generic types}
   - {name: RuleAdvanceOneStage, topic: tables and map helpers}
@@ -61,6 +62,10 @@ rules:
   - {name: RuleCountsInOrder, topic: slices and loops}
   - {name: RuleCoveredNotMore, topic: interfaces}
   - {name: RuleCoveredNotNegative, topic: interfaces, false: a gift card can have a negative balance}
+  - {name: RuleCrateAlwaysFits, topic: shifts and bit masks, false: no crate holds more than 1<<63 items}
+  - {name: RuleCrateFits, topic: shifts and bit masks}
+  - {name: RuleCrateIsPowerOfTwo, topic: shifts and bit masks}
+  - {name: RuleCrateNotTooLarge, topic: shifts and bit masks}
   - {name: RuleDebugIsOptIn, topic: map arguments}
   - {name: RuleDedupeShortens, topic: slices and loops}
   - {name: RuleDefaultPort, topic: map arguments}
@@ -334,6 +339,7 @@ rules:
   - {name: RuleTierRateGrows, topic: choices and tables}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleTrailLast, topic: slices and loops}
+  - {name: RuleTrayCountReadsBack, topic: shifts and bit masks}
   - {name: RuleTrendCountsAll, topic: structs in loops}
   - {name: RuleTripLastOptionWins, topic: structs with fields that have no model}
   - {name: RuleTripStopsInRange, topic: structs with fields that have no model}
