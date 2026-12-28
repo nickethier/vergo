@@ -193,6 +193,8 @@ func (u *copyUnit) part(root *ast.Ident, path []partStep) *structPart {
 		owner = u.address(root, types.NewPointer(v.Type()))
 	case u.refs[v] != nil:
 		return nil
+	case u.pointees[v] != nil:
+		owner = u.addressOf(u.pointees[v], root.Pos())
 	default:
 		p := u.variable(v)
 		owner = capture{typ: p.Type(), stable: !u.uses.shared[v], from: p, expr: func() ast.Expr { return u.c.use(p, root.Pos()) }}

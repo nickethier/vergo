@@ -12,16 +12,6 @@ func Mixed(n int) int {
 	return next()*10 + n
 }
 
-func numbers(from int) func() int {
-	return func() int { from++; return from }
-}
-
-// Numbers gets a function that counts its calls.
-func Numbers(n int) int {
-	next := numbers(n)
-	return next() + next()*10
-}
-
 // Chosen decides which function to call.
 func Chosen(up bool, x int) int {
 	f := offset(1)
@@ -34,17 +24,6 @@ func Chosen(up bool, x int) int {
 // Unknown gets a function from its caller. Its model is that of a call to code
 // from outside.
 func Unknown(f func(int) int, x int) int { return apply(f, x) }
-
-type job struct {
-	run func(int) int
-	at  int
-}
-
-// Kept puts a function in a struct.
-func Kept(x int) int {
-	j := job{run: offset(1), at: x}
-	return j.run(j.at)
-}
 
 // Recursive makes a literal that calls itself.
 func Recursive(n int) int {

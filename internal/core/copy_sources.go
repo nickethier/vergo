@@ -81,7 +81,7 @@ type copyReason struct {
 	locks     bool // It takes a lock, see locks.go.
 	reserves  bool // It moves a slice to larger memory, see reserved_capacity.go.
 	reveals   bool // It passes a pointer to a struct as an interface, see revealed.go.
-	generic   bool // It is generic or calls a generic function, see generic_copies.go.
+	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
 }
 
 // needsCopy reports whether there is a reason to copy f. Generic functions are
@@ -111,6 +111,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			reveals = reveals || x.Type != nil && hidesPointer(src.info.TypeOf(x.Type)) && slices.ContainsFunc(x.Values, func(e ast.Expr) bool { return structPointer(src.info.TypeOf(e)) != nil })
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
+		case *ast.RangeStmt:
+			found = found || isFunctionType(src.info.TypeOf(x.X))
+			generic = generic || ownMapLoop(src.info, x, decl.Body)
 		case *ast.DeferStmt:
 			if lit, ok := ast.Unparen(x.Call.Fun).(*ast.FuncLit); ok {
 				called[lit] = true
@@ -134,7 +137,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				called[s.Sel] = true
 			}
 			if g := staticFunction(src.info, fun); g != nil {
-				takes := slices.ContainsFunc(tupleTypes(g.Signature().Params()), holdsFunctions)
+				takes := takesFunctions(g.Signature())
 				found = found || takes
 				generic = generic || copiedGeneric(g) || sorterOf(g) != ""
 				_, isLock, _ := lockMethod(g)
@@ -192,36 +195,7 @@ func isFunctionType(t types.Type) bool {
 		return false
 	}
 	_, ok := t.Underlying().(*types.Signature)
-	return ok || isFunctionBox(t)
-}
-
-// isFunctionBox is true for a declared struct with one field, which is a
-// function, as in type Option struct{ apply func(*Server) }. Such a struct is as
-// good as the function in it.
-func isFunctionBox(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-	if _, ok := types.Unalias(t).(*types.Named); !ok {
-		return false
-	}
-	st, ok := t.Underlying().(*types.Struct)
-	if !ok || st.NumFields() != 1 {
-		return false
-	}
-	_, ok = st.Field(0).Type().Underlying().(*types.Signature)
 	return ok
-}
-
-// unboxed returns the struct whose function e selects, or e itself.
-func unboxed(info *types.Info, e ast.Expr) ast.Expr {
-	e = ast.Unparen(e)
-	if x, ok := e.(*ast.SelectorExpr); ok {
-		if sel := info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal && len(sel.Index()) == 1 && isFunctionBox(info.TypeOf(x.X)) {
-			return ast.Unparen(x.X)
-		}
-	}
-	return e
 }
 
 // isFunctionList is true for a type such as []Option.
@@ -231,6 +205,14 @@ func isFunctionList(t types.Type) bool {
 	}
 	s, ok := t.Underlying().(*types.Slice)
 	return ok && isFunctionType(s.Elem())
+}
+
+// takesFunctions reports whether a parameter is a function, or holds functions
+// in a list or in the fields of structs.
+func takesFunctions(sig *types.Signature) bool {
+	return slices.ContainsFunc(tupleTypes(sig.Params()), func(t types.Type) bool {
+		return holdsFunctions(t) || isFunctionStruct(t) || isStructList(t)
+	})
 }
 
 func holdsFunctions(t types.Type) bool { return isFunctionType(t) || isFunctionList(t) }

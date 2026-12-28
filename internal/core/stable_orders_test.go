@@ -337,9 +337,9 @@ func Five() uint8 {
 func Deep() uint8 {
 	m := map[uint8]uint8{1: 0, 2: 0, 3: 0, 4: 0}
 	var s uint8
-	for k := range m { s += k }
-	for k := range m { s *= k }
-	for k := range m { s ^= k }
+	for k := range m { s = s*3 + k }
+	for k := range m { s = s*5 + k }
+	for k := range m { s = s*7 + k }
 	return s
 }
 func Two() uint8 {

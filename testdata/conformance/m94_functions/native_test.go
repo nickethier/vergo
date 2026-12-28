@@ -72,6 +72,8 @@ func TestNativeFunctions(t *testing.T) {
 			show("Valid", func() []any { return one(Valid(s, n)) }, s, n)
 		}
 		show("Again", func() []any { return one(Again(n)) }, n)
+		show("Numbers", func() []any { return one(Numbers(n)) }, n)
+		show("Kept", func() []any { return one(Kept(n)) }, n)
 		show("Counted", func() []any { return one(Counted(n)) }, n)
 		show("Hidden", func() []any { return one(Hidden(true, n)) }, true, n)
 		show("Hidden", func() []any { return one(Hidden(false, n)) }, false, n)

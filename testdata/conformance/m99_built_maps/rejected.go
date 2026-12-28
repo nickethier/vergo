@@ -221,15 +221,6 @@ func Lazy(keys []string) map[string]int {
 
 // A closure writes to the map, or replaces the variable.
 
-func Captured(keys []string) int {
-	m := map[string]int{}
-	add := func(key string) { m[key]++ }
-	for _, key := range keys {
-		add(key)
-	}
-	return len(m)
-}
-
 func Deferred(key string) (m map[string]int) {
 	m = map[string]int{}
 	defer func() { m[key] = 1 }()

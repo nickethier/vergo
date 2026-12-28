@@ -33,6 +33,10 @@ func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
 	if v := u.comparisons[e]; v != nil {
 		return v
 	}
+	if v := u.found[e]; v != nil {
+		delete(u.found, e)
+		return v
+	}
 	info := u.src.info
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -59,21 +63,7 @@ func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
 		return u.instance(x.X, held)
 	case *ast.IndexListExpr:
 		return u.instance(x.X, held)
-	case *ast.CompositeLit:
-		if !isFunctionBox(info.TypeOf(x)) {
-			return nil
-		}
-		if len(x.Elts) == 0 {
-			return &functionValue{}
-		}
-		if field, ok := x.Elts[0].(*ast.KeyValueExpr); ok {
-			return u.value(field.Value, held)
-		}
-		return u.value(x.Elts[0], held)
 	case *ast.SelectorExpr:
-		if box := unboxed(info, x); box != ast.Expr(x) {
-			return u.value(box, held)
-		}
 		sel := info.Selections[x]
 		if sel == nil {
 			if f, ok := info.Uses[x.Sel].(*types.Func); ok {
@@ -84,13 +74,18 @@ func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
 		if sel.Kind() == types.MethodVal {
 			return u.method(x, sel)
 		}
+		if known := u.functionField(x); known != nil && !known.list {
+			return known.elements[0]
+		}
+	case *ast.CompositeLit:
+		return u.record(x, held)
 	case *ast.FuncLit:
 		return u.literal(x, held)
 	case *ast.CallExpr:
 		if info.Types[x.Fun].IsType() {
 			return u.value(x.Args[0], held)
 		}
-		if isFunctionType(info.TypeOf(x)) {
+		if t := info.TypeOf(x); isFunctionType(t) || isFunctionStruct(t) {
 			return u.made(x, held)
 		}
 	}
@@ -151,6 +146,11 @@ func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionVa
 		return nil
 	}
 	recv = u.typ(recv, x.Pos())
+	if v := u.recordAt(x.X); v != nil && !isPointerType(recv) {
+		if out := u.recordMethod(v, m, recv, x.Pos()); out != nil {
+			return out
+		}
+	}
 	from := u.typ(u.src.info.TypeOf(x.X), x.Pos())
 	c := u.argument(x.X, from)
 	switch want, have := isPointerType(recv), isPointerType(from); {
@@ -173,8 +173,11 @@ func (u *copyUnit) argument(e ast.Expr, t types.Type) capture {
 		return capture{typ: t, part: part, expr: func() ast.Expr { return u.c.partPointer(part, e.Pos()) }}
 	}
 	if id, ok := e.(*ast.Ident); ok {
-		if _, ok := u.constants[u.src.info.Uses[id]]; ok {
+		if _, ok := u.constants[u.src.info.Uses[id]]; ok || u.values[u.src.info.Uses[id]] != nil {
 			return capture{typ: t, stable: true, expr: func() ast.Expr { return u.ident(id) }}
+		}
+		if p := u.pointees[u.src.info.Uses[id]]; p != nil {
+			return u.addressOf(p, id.Pos())
 		}
 		if v, ok := u.src.info.Uses[id].(*types.Var); ok && u.known[v] == nil && u.refs[v] == nil && u.around(v) && !u.uses.shared[v] {
 			p := u.variable(v)
@@ -245,6 +248,11 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 			}
 			key.known += known.key() + ";"
 			free = append(free, freeVar{from: o, known: known})
+		} else if v := u.values[o]; v != nil {
+			key.known += fmt.Sprintf("%s=%s;", o.Name(), v.Value.ExactString())
+			free = append(free, freeVar{from: o, value: v})
+		} else if u.pointees[o] != nil {
+			free = append(free, freeVar{from: o, points: true})
 		} else if _, ok := u.constants[o]; ok {
 			u.fail(id.Pos(), "a function literal uses the index of a loop over functions")
 		} else if ref := u.states[o]; ref.state != nil {
@@ -254,7 +262,7 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 				free = append(free, freeVar{from: ref.from, state: ref.state})
 			}
 			free[i].fields = append(free[i].fields, o)
-		} else if _, ok := u.typ(o.Type(), id.Pos()).Underlying().(*types.Struct); !ok && u.uses.changed[o] {
+		} else if _, ok := u.typ(o.Type(), id.Pos()).Underlying().(*types.Struct); !ok && u.uses.changed[o] && u.refs[o] == nil && !u.direct {
 			u.fail(id.Pos(), "a function literal changes "+o.Name()+", which is a result or belongs to a loop or a condition")
 		} else if u.refs[o] != nil {
 			free = append(free, freeVar{from: o, byRef: true})
@@ -275,6 +283,9 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 	v := &functionValue{code: code}
 	for _, f := range free {
 		switch {
+		case f.value != nil:
+		case f.points:
+			v.captures = append(v.captures, u.addressOf(u.pointees[f.from], lit.Pos()))
 		case f.known != nil:
 			v.captures = append(v.captures, f.known.captures()...)
 		case f.state != nil:
@@ -303,6 +314,17 @@ func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
 	if target.code.decl == nil {
 		return nil
 	}
+	if u.direct {
+		return u.expandMade(target, e, held)
+	}
+	pending := len(u.pending)
+	inline := func(pos token.Pos, msg string) *functionValue {
+		if !u.canHoist(e) {
+			u.fail(pos, msg)
+		}
+		u.pending = u.pending[:pending]
+		return u.expandMade(target, e, true)
+	}
 	cp, args := u.copyFor(target, e, held)
 	_, body := cp.source()
 	if target.code.sig.Variadic() && !holdsFunctions(target.code.sig.Params().At(target.code.sig.Params().Len()-1).Type()) {
@@ -318,14 +340,21 @@ func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
 		}
 		cp.started = true
 		before := cp.unit.block(body.List[:len(body.List)-1])
+		cp.unit.roots = last.Results
 		cp.result = cp.unit.mustValue(last.Results[0], false)
+		before = append(before, cp.unit.take()...)
 		if len(before) != 0 {
+			if len(cp.result.captures) != 1 && u.canHoist(e) {
+				delete(u.c.copies, cp.key)
+				return inline(last.Pos(), "")
+			}
 			if len(cp.result.captures) != 1 {
 				u.fail(last.Pos(), "a function that does more than return a function, which keeps several values or none")
 			}
 			kept := cp.result.captures[0]
 			if kept.ref {
-				u.fail(last.Pos(), "a function that keeps a variable which changes between calls")
+				delete(u.c.copies, cp.key)
+				return inline(last.Pos(), keepsVariable)
 			}
 			result := types.NewVar(token.NoPos, cp.unit.pkg.pkg, "", kept.typ)
 			cp.results = []*types.Var{result}
@@ -353,7 +382,7 @@ func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
 		}
 		i := slices.Index(cp.params, c.from)
 		if i < 0 || c.ref {
-			u.fail(e.Pos(), "a function that keeps a variable which changes between calls")
+			return inline(e.Pos(), keepsVariable)
 		}
 		x := capture{typ: c.typ, expr: func() ast.Expr { return args[i] }}
 		if again := u.repeatable(args[i]); again != nil {
@@ -416,6 +445,11 @@ func (u *copyUnit) listVariable(e ast.Expr) *functionVar {
 			return known
 		}
 	}
+	if x, ok := ast.Unparen(e).(*ast.SelectorExpr); ok {
+		if known := u.functionField(x); known != nil && known.list {
+			return known
+		}
+	}
 	return nil
 }
 
@@ -428,8 +462,10 @@ func (u *copyUnit) list(e ast.Expr) *functionVar {
 			return &functionVar{list: true, null: true}
 		}
 		return u.listVariable(x)
+	case *ast.SelectorExpr:
+		return u.listVariable(x)
 	case *ast.CompositeLit:
-		if !isFunctionList(info.TypeOf(x)) {
+		if t := info.TypeOf(x); !isFunctionList(t) && !isStructList(t) {
 			return nil
 		}
 		out := &functionVar{list: true}
@@ -445,7 +481,7 @@ func (u *copyUnit) list(e ast.Expr) *functionVar {
 			return u.list(x.Args[0])
 		}
 		id, ok := ast.Unparen(x.Fun).(*ast.Ident)
-		if !ok || !isFunctionList(info.TypeOf(x)) {
+		if t := info.TypeOf(x); !ok || !isFunctionList(t) && !isStructList(t) {
 			return nil
 		}
 		if b, ok := info.Uses[id].(*types.Builtin); !ok || b.Name() != "append" {

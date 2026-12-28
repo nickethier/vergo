@@ -39,6 +39,9 @@ type stateRef struct {
 // share finds the variables of this copy that belong in a struct.
 func (u *copyUnit) share() {
 	u.states = map[types.Object]stateRef{}
+	if u.direct {
+		return
+	}
 	elements := u.elementSlices()
 	if len(u.uses.changed)+len(elements) == 0 {
 		return
@@ -114,6 +117,7 @@ func (u *copyUnit) share() {
 	state.typ = types.NewNamed(name, types.NewStruct(fields, nil), nil)
 	state.local = types.NewVar(u.node.Pos(), u.pkg.pkg, "state", state.typ)
 	u.owned[state.local] = true
+	u.local = state.local
 	u.reach(state, state.local)
 }
 
@@ -157,7 +161,7 @@ func (u *copyUnit) whole(b *ast.BlockStmt) *ast.BlockStmt {
 		}
 	}
 	for _, ref := range u.states {
-		if ref.from == ref.state.local {
+		if ref.from == u.local {
 			spec := &ast.ValueSpec{Names: []*ast.Ident{u.c.definition(ref.from)}, Type: &ast.Ident{NamePos: b.Lbrace, Name: "_"}}
 			first = slices.Insert(first, 0, ast.Stmt(&ast.DeclStmt{Decl: &ast.GenDecl{TokPos: b.Lbrace, Tok: token.VAR, Specs: []ast.Spec{spec}}}))
 			break

@@ -42,8 +42,8 @@ packages:
         code: unsupported_operation
         feature: type.slice
       - selector: Positive
-        code: unsupported_callee
-        feature: func.call
+        code: unsupported_operation
+        feature: func.closure
       - selector: ReadAppended
         code: unsupported_operation
         feature: decl.global

@@ -24,7 +24,7 @@ import (
 // switch does more than read variables and return.
 func (u *copyUnit) outlined(x *ast.SwitchStmt) []*types.Var {
 	results := u.decl.Type.Results
-	if !inStrings(u.src.packageOf(u.decl)) || u.node != u.decl || results.NumFields() != 1 || len(results.List[0].Names) != 0 ||
+	if u.inside != nil || !inStrings(u.src.packageOf(u.decl)) || u.node != u.decl || results.NumFields() != 1 || len(results.List[0].Names) != 0 ||
 		!types.Identical(u.src.info.TypeOf(results.List[0].Type), types.Typ[types.String]) || x.Init != nil {
 		return nil
 	}

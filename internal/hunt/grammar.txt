@@ -397,6 +397,50 @@ _ = <op>
 _ = adder(<int> / <int>)
 _ = <&op>(<int>)
 
+== iterators
+iter.Seq[int] => upTo(<int>)
+iter.Seq[int] => shifted(upTo(<int>), <int>)
+iter.Seq[int] => <&stack[int]>.down
+iter.Seq[int] => slices.Values(<[]int>)
+iter.Seq[int] => func(yield func(int) bool) { if !yield(<int>) { return }; <&int>++; yield(<int>) }
+iter.Seq[int] -> sum(slices.Collect(@))
+for <-int> := range <iter.Seq[int]> { ... }
+for <-int> := range <iter.Seq[int]> { <&int> += <1>; if <bool> { break }; ... }
+for <-int> := range <iter.Seq[int]> { if <bool> { return <1>, <int>, <string> }; ... }
+<-label>: for <-int> := range <iter.Seq[int]> { ...; if <bool> { continue <1> }; for <-int> := range <iter.Seq[int]> { if <bool> { break <1> }; <&int> += <2> - <3> } }
+for <-int>, <-int> := range each(<[]int>) { if <1> > 1 { continue }; <&int> -= <2>; ... }
+for <-int>, <-int> := range each(<&[]int>) { <3>[<1>] = <int>; ... }
+for <-string> := range strings.SplitSeq(<string>, "a") { ... }
+for <-int> := range shifted(upTo(3), <&int>) { <2> += <1> }
+<+iter.Seq[int]> := <iter.Seq[int]>
+
+== options
+option => withA(<int>)
+option => withB(<int>)
+option => option{}
+option => option{"ab", func(p *point) { p.A += <&int> }}
+[]option => []option{<option>, <option>}
+point => build(<option>, <option>)
+point => build(<[]option>...)
+int => <option>.use(<&*point>)
+option -> len(@.name)
+<+option> := <option>
+<+[]option> := <[]option>
+<+point> := build(withB(<&int>), <option>, option{}, withA(<2>))
+for _, <-option> := range <[]option> { if <1>.apply != nil { <1>.apply(<&*point>) }; <&int> += len(<1>.name) }
+<+int> := <&option>.use(<&*point>)
+<&int> += count(<&option>.apply == nil)
+<+op> := setter(<&map[string]int>, <string>)
+<+[]op> := []op{setter(<&map[string]int>, "a"), setter(<2>, <string>)}
+<+int> := setter(<&map[string]int>, "k")(<int>) + len(<2>)
+<+op> := func(<-int> int) int { <&map[string]int>[<string>] = <2>; return <int> }
+
+== orders
+for <-int>, <-int> := range tally(<[]int>) { if <1> > <&int> && <2> == 1 { return 1, 2, "a" } }
+for <-int>, <-int> := range tally(<[]int>) { if <1> > 1 { <&int> += <1> * <2> } }
+for <-int> := range tally(<[]int>) { if <1> == 3 { <&int> = 7; break } }
+for <-int>, <-int> := range tally(<[]int>) { if <1> > 1 { <&int>++ } else if <2> > 1 { <&bool> = true } }
+
 == control
 for <#int> := 0; <1> < 4; <1>++ { ... }
 <-label>: for <#int> := 0; <2> < 3; <2>++ { ... }

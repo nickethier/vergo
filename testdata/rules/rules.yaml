@@ -56,6 +56,8 @@ rules:
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
   - {name: RuleCodeCountsEach, topic: structs in loops}
   - {name: RuleCodeValue, topic: structs in fields}
+  - {name: RuleCodesAll, topic: iterators, false: a code can be empty}
+  - {name: RuleCodesAtMostAll, topic: iterators}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleCountAbove, topic: functions as values}
   - {name: RuleCountsInOrder, topic: slices and loops}
@@ -66,6 +68,8 @@ rules:
   - {name: RuleDefaultPort, topic: map arguments}
   - {name: RuleDefaultsStay, topic: maps that a function builds}
   - {name: RuleDeliveredStays, topic: tables and map helpers}
+  - {name: RuleDepotsBusy, topic: maps that a function builds, false: a depot can have four crates}
+  - {name: RuleDepotsNamed, topic: maps that a function builds}
   - {name: RuleDequeue, topic: slices and loops}
   - {name: RuleDiscountInRange, topic: arithmetic}
   - {name: RuleDispatchKeepsReason, topic: errors as values}
@@ -97,6 +101,8 @@ rules:
   - {name: RuleFieldByteRejects, topic: byte readers}
   - {name: RuleFieldFits, topic: shifts and bit masks}
   - {name: RuleFindParcelError, topic: errors as values}
+  - {name: RuleFirstCodeIsFirst, topic: iterators}
+  - {name: RuleFirstCodeNotEmpty, topic: iterators}
   - {name: RuleFirstFailure, topic: errors as values}
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
@@ -114,6 +120,8 @@ rules:
   - {name: RuleHalfPrice, topic: changing elements}
   - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
   - {name: RuleHandKeepsTotal, topic: changing elements}
+  - {name: RuleHeavyBottom, topic: iterators}
+  - {name: RuleHeavyTopOnly, topic: iterators, false: only the bottom layer can have a heavy item}
   - {name: RuleHiddenNeverMissing, topic: errors as values, false: HideMissing keeps an error that wraps ErrNoParcel}
   - {name: RuleHideMissing, topic: errors as values}
   - {name: RuleHighestBidIsHighest, topic: structs in loops}
@@ -135,6 +143,8 @@ rules:
   - {name: RuleLabelRoundTrip, topic: byte readers}
   - {name: RuleLabelSameBytes, topic: byte readers, false: any byte other than 0 means fragile}
   - {name: RuleLabeledInRange, topic: interfaces}
+  - {name: RuleLabelsKeepNote, topic: maps that a function builds}
+  - {name: RuleLabelsOnlySender, topic: maps that a function builds}
   - {name: RuleLastHostWins, topic: functions as values}
   - {name: RuleLastSaleHasSKU, topic: maps that a function builds}
   - {name: RuleLastSaleIsLast, topic: maps that a function builds}
@@ -205,6 +215,8 @@ rules:
   - {name: RulePlaceLabelKeepsShelf, topic: strings, false: a shelf can have a slash in its name}
   - {name: RulePlaceLabelReadsBack, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
+  - {name: RulePostageByWeight, topic: functions as values, false: a price below one cent counts as one}
+  - {name: RulePostageOfTwo, topic: functions as values}
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
   - {name: RulePreferencesKeepDefault, topic: tables and map helpers}
   - {name: RulePreferencesKeepUser, topic: tables and map helpers}
@@ -248,7 +260,9 @@ rules:
   - {name: RuleReserveSame, topic: unknown dependencies, false: the stock can change between two calls}
   - {name: RuleResultPageFits, topic: arithmetic}
   - {name: RuleResultPageStart, topic: arithmetic}
+  - {name: RuleRetriesEnd, topic: functions as values}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
+  - {name: RuleRetriesTwice, topic: functions as values}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
   - {name: RuleRoleMissing, topic: generic types}
@@ -266,6 +280,7 @@ rules:
   - {name: RuleSamePriceCounts, topic: sorting}
   - {name: RuleSamePrices, topic: sorting}
   - {name: RuleSameRoles, topic: generic types}
+  - {name: RuleScalesEmpty, topic: iterators}
   - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleSearchKeepsMaxPrice, topic: optional values}
   - {name: RuleSearchLinkOneTerm, topic: standard library parsing}
@@ -314,6 +329,7 @@ rules:
   - {name: RuleStockPercentsAddUp, topic: standard library parsing, false: two halves round up}
   - {name: RuleStockedError, topic: unknown dependencies}
   - {name: RuleStockedHidesUnknown, topic: unknown dependencies}
+  - {name: RuleStopFitsRoute, topic: iterators}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleTagLineOfTwo, topic: text built in pieces}
   - {name: RuleTagLineStarts, topic: text built in pieces}

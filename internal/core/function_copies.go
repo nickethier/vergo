@@ -212,6 +212,7 @@ func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func, a
 		out.Recv = u.copied(decl.Recv).(*ast.FieldList)
 	}
 	out.Body = u.whole(decl.Body)
+	u.mark(out)
 	c.add(p, src, decl, out)
 	return fn
 }
@@ -256,15 +257,18 @@ type functionCode struct {
 	decl *ast.FuncDecl // around or equal to the code, nil without Go source
 	name string
 
-	fn    *types.Func  // the declared function or method, or nil
-	targs []types.Type // its type arguments, or those of its receiver
-	subst map[*types.TypeParam]types.Type
-	recv  types.Type   // the type of the receiver that a method value keeps
-	lit   *ast.FuncLit // the literal, or nil
-	unit  *copyUnit    // the copy with the literal
-	free  []freeVar    // what the literal keeps, in the order of the captures
-	sig   *types.Signature
-	keeps int // the number of captures
+	fn     *types.Func  // the declared function or method, or nil
+	targs  []types.Type // its type arguments, or those of its receiver
+	subst  map[*types.TypeParam]types.Type
+	recv   types.Type   // the type of the receiver that a method value keeps
+	lit    *ast.FuncLit // the literal, or nil
+	unit   *copyUnit    // the copy with the literal
+	free   []freeVar    // what the literal keeps, in the order of the captures
+	sig    *types.Signature
+	keeps  int           // the number of captures
+	record []recordField // for a struct with functions, see function_fields.go
+	parts  bool          // a method whose receiver is such a struct, which free then has
+	loop   *loopBody     // the body of a loop over an iterator, which has no other field
 	// elements are the reads of the two elements that a comparison gets as
 	// parameters in place of their indexes. See sorts.go.
 	elements map[*ast.IndexExpr]*ast.Ident
@@ -280,10 +284,12 @@ type literalKey struct {
 
 // freeVar is a variable that a literal uses from around it.
 type freeVar struct {
-	from  types.Object
-	byRef bool
-	known *functionVar // its functions, whose captures the literal then keeps
-	state *sharedState // the struct with the variable, whose address the literal keeps
+	from   types.Object
+	byRef  bool
+	known  *functionVar        // its functions, whose captures the literal then keeps
+	state  *sharedState        // the struct with the variable, whose address the literal keeps
+	points bool                // It always has the address of the same variable, see inline.go.
+	value  *types.TypeAndValue // the constant that it always has, see inline.go
 	// fields are the variables in the struct that the literal uses.
 	fields []types.Object
 }
@@ -304,6 +310,14 @@ type capture struct {
 	from   *types.Var  // the variable that a stable capture reads
 	part   *structPart // if it points to a field of a struct
 	ref    bool        // the capture is the address of from
+}
+
+// pointee returns the variable whose address c is, or nil.
+func (c capture) pointee() *types.Var {
+	if c.ref {
+		return c.from
+	}
+	return nil
 }
 
 // functionVar is what a variable holds: a function, or a list of them.
@@ -355,6 +369,7 @@ type functionCopy struct {
 	results []*types.Var
 	started bool
 	done    bool
+	key     string
 	reused  bool // a call reached the copy while it was made
 
 	result      *functionValue // what the copy returns, in its own variables
@@ -432,8 +447,16 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 	if code == nil {
 		u.fail(e.Pos(), "a call of a nil function")
 	}
+	if code.loop != nil {
+		u.fail(e.Pos(), unknownYield)
+	}
 	takes := slices.ContainsFunc(tupleTypes(code.sig.Params()), holdsFunctions)
-	if code.lit == nil && !takes {
+	if code.lit == nil && !takes && !code.parts {
+		if takesFunctions(code.sig) && len(code.targs) == 0 && code.decl != nil {
+			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
+				return out.fn, out.args, out.sig
+			}
+		}
 		if u.c.instantiates(code) {
 			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
 				return out.fn, out.args, out.sig
@@ -466,6 +489,7 @@ func (u *copyUnit) copies(f *types.Func) bool {
 
 // attempt makes an optional copy: the caller can call the function itself.
 func (u *copyUnit) attempt(bind func() (ast.Expr, []ast.Expr, *types.Signature)) (out *boundCall) {
+	pending := len(u.pending)
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(copyError); !ok {
@@ -480,6 +504,7 @@ func (u *copyUnit) attempt(bind func() (ast.Expr, []ast.Expr, *types.Signature))
 				}
 			}
 			out = nil
+			u.pending = u.pending[:pending]
 		}
 	}()
 	for _, cp := range u.c.copies {
@@ -528,6 +553,9 @@ type slot struct {
 	ref    bool                        // the argument is the address of a variable
 	set    func(*copyUnit, *types.Var) // tells the copy what the parameter is
 	name   string
+	// The rest is for code that goes inline.
+	from   types.Object // the parameter in the source
+	points *types.Var   // what the argument points to, if that is a variable
 }
 
 func (u *copyUnit) bindCopy(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr, *types.Signature) {
@@ -537,9 +565,20 @@ func (u *copyUnit) bindCopy(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.
 	return id, args, cp.fn.Signature()
 }
 
-// copyFor finds the copy of the code of v for the functions that e passes, and
-// the arguments for its parameters. See value for held.
-func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*functionCopy, []ast.Expr) {
+// boundSlots are the parameters of a copy for one call.
+type boundSlots struct {
+	slots    []slot
+	setups   []func(*copyUnit) // run after the slots are set
+	key      string            // names the copy
+	tail     []ast.Expr        // the arguments for a variadic parameter
+	variadic bool
+	names    declaredNames
+}
+
+// slotsFor lists the parameters that the code of v needs for the call e. If
+// inline is set, the code goes where the call is, so it can use the variables
+// around a literal as they are. See value for held.
+func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool) *boundSlots {
 	code := v.code
 	if code.decl == nil {
 		u.fail(e.Pos(), "a function is passed to "+code.name+", which has no Go source")
@@ -560,14 +599,20 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 	keep := func(known *functionVar, captures []capture, bind func(*copyUnit, *functionVar)) {
 		vars := make([]*types.Var, len(captures))
 		for i, c := range captures {
+			if inline && c.stable {
+				continue
+			}
 			slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, ref: c.ref, name: captureName(c), set: func(_ *copyUnit, p *types.Var) { vars[i] = p }})
 		}
 		setups = append(setups, func(n *copyUnit) {
 			i := 0
-			bind(n, known.rebuild(func(c capture) capture {
-				p := vars[i]
+			bind(n, known.rebuild(func(capture) capture {
+				at := i
 				i++
-				return n.captured(p)
+				if vars[at] == nil {
+					return captures[at]
+				}
+				return n.captured(vars[at])
 			}))
 		})
 	}
@@ -582,14 +627,22 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 			key += u.c.partKey(c.part)
 			slots = append(slots, u.partSlots(c.part, from, code.src, code.decl, e.Pos())...)
 		} else {
-			slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, ref: c.ref, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
+			s := slot{typ: c.typ, expr: c.expr, stable: c.stable, ref: c.ref, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
 				if names.recv != nil {
 					n.define(code.src.info.Defs[names.recv], p)
 				}
-			}})
+			}}
+			if inline && names.recv != nil {
+				s.from, s.points = code.src.info.Defs[names.recv], c.pointee()
+			}
+			slots = append(slots, s)
 		}
 	}
 	for _, f := range code.free {
+		if f.value != nil {
+			setups = append(setups, func(n *copyUnit) { n.values[f.from] = f.value })
+			continue
+		}
 		if f.known != nil {
 			n := len(f.known.captures())
 			keep(f.known, v.captures[next:next+n], func(n *copyUnit, known *functionVar) { n.known[f.from] = known })
@@ -598,6 +651,18 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 		}
 		c := v.captures[next]
 		next++
+		if inline && c.stable && c.from != nil && (c.ref || !f.byRef) {
+			setups = append(setups, func(n *copyUnit) {
+				if f.state != nil {
+					n.reach(f.state, c.from)
+				} else if f.points {
+					n.pointees[f.from] = c.from
+				} else {
+					n.define(f.from, c.from)
+				}
+			})
+			continue
+		}
 		slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, ref: c.ref, name: f.from.Name(), set: func(n *copyUnit, p *types.Var) {
 			if f.state != nil {
 				n.reach(f.state, p)
@@ -621,9 +686,26 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 			from, name = code.src.info.Defs[id], id.Name
 		}
 		last := code.sig.Variadic() && i == params.Len()-1
-		if holdsFunctions(p.Type()) {
-			var known *functionVar
+		var known *functionVar
+		if structs := isStructList(p.Type()); (structs || isFunctionStruct(p.Type())) && from != nil && !u.adds(code, from) {
 			switch {
+			case last && !e.Ellipsis.IsValid():
+				known = &functionVar{list: true, null: len(e.Args) == i}
+				for _, a := range e.Args[i:] {
+					one := u.followed(a, held)
+					if one == nil {
+						known = nil
+						break
+					}
+					known.elements = append(known.elements, one.elements...)
+				}
+			default:
+				known = u.followed(e.Args[i], held)
+			}
+		}
+		if known != nil || holdsFunctions(p.Type()) {
+			switch {
+			case known != nil:
 			case last && !e.Ellipsis.IsValid():
 				known = &functionVar{list: true, null: len(e.Args) == i}
 				for _, a := range e.Args[i:] {
@@ -671,8 +753,21 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 			continue
 		}
 		x := u.argument(e.Args[i], p.Type())
-		slots = append(slots, slot{typ: p.Type(), expr: x.expr, stable: x.stable, ref: x.ref, set: set, name: name})
+		s := slot{typ: p.Type(), expr: x.expr, stable: x.stable, ref: x.ref, set: set, name: name}
+		if inline {
+			s.from, s.points = from, x.pointee()
+		}
+		slots = append(slots, s)
 	}
+	return &boundSlots{slots, setups, key, tail, variadic, names}
+}
+
+// copyFor finds the copy of the code of v for the functions that e passes, and
+// the arguments for its parameters. See value for held.
+func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*functionCopy, []ast.Expr) {
+	code := v.code
+	bound := u.slotsFor(v, e, held, false)
+	slots, key, names, variadic := bound.slots, bound.key, bound.names, bound.variadic
 	// Vergo follows a struct that a function gets as its first argument.
 	// Its own struct comes before one that it has a pointer to, such as a logger.
 	// Reading a stable argument earlier makes no difference.
@@ -699,7 +794,7 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 			args = append(args, s.expr())
 		}
 	}
-	args = append(args, tail...)
+	args = append(args, bound.tail...)
 	if cp := u.c.copies[key]; cp != nil {
 		cp.reused = cp.reused || !cp.done
 		return cp, args
@@ -707,19 +802,9 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 	if u.c.count++; u.c.count > maxFunctionCopies {
 		u.fail(e.Pos(), "too many copies of functions that take functions")
 	}
-	cp := &functionCopy{code: code}
-	pkg := u.pkg
-	if code.fn != nil {
-		pkg = u.c.packageOf(code.fn.Pkg())
-	} else {
-		pkg = code.unit.pkg
-	}
-	n := &copyUnit{c: u.c, src: code.src, decl: code.decl, node: code.decl, pkg: pkg, name: pkg.unique(code.name)}
-	if code.lit != nil {
-		n.node, n.subst, n.elements = code.lit, code.unit.subst, code.elements
-	} else {
-		n.subst = code.subst
-	}
+	cp := &functionCopy{code: code, key: key}
+	n := u.c.unitFor(code)
+	pkg := n.pkg
 	n.start()
 	cp.unit = n
 	for _, s := range slots {
@@ -728,7 +813,7 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 		s.set(n, p)
 		cp.params = append(cp.params, p)
 	}
-	for _, set := range setups {
+	for _, set := range bound.setups {
 		set(n)
 	}
 	for i := range code.sig.Results().Len() {
@@ -746,6 +831,18 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 	cp.fn = types.NewFunc(n.node.Pos(), pkg.pkg, n.name, sig)
 	u.c.copies[key] = cp
 	return cp, args
+}
+
+// unitFor returns a unit for the code. Its caller starts it.
+func (c *copier) unitFor(code *functionCode) *copyUnit {
+	n := &copyUnit{c: c, src: code.src, decl: code.decl, node: code.decl, subst: code.subst}
+	if code.lit != nil {
+		n.pkg, n.node, n.subst, n.elements = code.unit.pkg, code.lit, code.unit.subst, code.elements
+	} else {
+		n.pkg = c.packageOf(code.src.info.Defs[code.decl.Name].Pkg())
+	}
+	n.name = n.pkg.unique(code.name)
+	return n
 }
 
 func captureName(c capture) string {
@@ -844,6 +941,7 @@ func (cp *functionCopy) declare(body *ast.BlockStmt) {
 		results.List = append(results.List, f)
 	}
 	decl := &ast.FuncDecl{Name: c.definition(cp.fn), Type: &ast.FuncType{Func: pos, Params: params, Results: results}, Body: body}
+	u.mark(decl)
 	c.add(u.pkg, u.src, cp.code.decl, decl)
 	cp.done = true
 }

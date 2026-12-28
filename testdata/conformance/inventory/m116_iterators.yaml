@@ -1,0 +1,4 @@
+empty_part: {challenges: [other-separator]}
+tickets: {challenges: [later-start]}
+fees: {challenges: [calls-negative]}
+repeated: {challenges: [more-than-two]}

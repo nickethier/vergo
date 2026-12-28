@@ -414,3 +414,24 @@ func searched(x int, fs ...func(int) int) int {
 func Searched(x int) int {
 	return searched(x, offset(0), func(y int) int { return y * 2 })
 }
+
+func numbers(from int) func() int {
+	return func() int { from++; return from }
+}
+
+// Numbers gets a function that counts its calls.
+func Numbers(n int) int {
+	next := numbers(n)
+	return next() + next()*10
+}
+
+type job struct {
+	run func(int) int
+	at  int
+}
+
+// Kept puts a function in a struct.
+func Kept(x int) int {
+	j := job{run: offset(1), at: x}
+	return j.run(j.at)
+}
