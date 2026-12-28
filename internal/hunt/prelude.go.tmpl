@@ -83,6 +83,78 @@ func (s *safe) take(x int) bool {
 	return true
 }
 
+// An item and a desk have fields without a model.
+type item struct {
+	Key  string
+	Val  int
+	Meta any
+	Run  func(int) int
+}
+
+func (t *item) mark(m any) int   { t.Meta = m; t.Val++; return t.Val }
+func (t *item) hook(f op, n int) { t.Val = n; t.Run = f }
+func newItem(f op, k string, m any, v int) item {
+	if f == nil {
+		f = func(x int) int { return x + v }
+	}
+	return item{Key: k, Val: v, Meta: m, Run: f}
+}
+func items(ts []item) (n int) {
+	for _, t := range ts {
+		n = n*2 + t.Val + len(t.Key)
+	}
+	return n
+}
+
+type desk struct {
+	List []item
+	By   map[string]item
+	Log  any
+	Done chan int
+	N    int
+}
+
+func newDesk(log any, n int) *desk { return &desk{By: map[string]item{}, Log: log, Done: make(chan int), N: n} }
+func (d *desk) push(t item) int {
+	d.List = append(d.List, t)
+	d.N += t.Val
+	return len(d.List)
+}
+func (d *desk) keep(t item) error {
+	if old, ok := d.By[t.Key]; ok && old.Val != t.Val {
+		return errAlso
+	} else if ok {
+		return errMissing
+	}
+	d.By[t.Key] = t
+	d.N++
+	return nil
+}
+func (d *desk) all(ts []item) int {
+	most := 0
+	for _, t := range ts {
+		t.Val++
+		if d.N += t.Val; t.Val > most {
+			most = t.Val
+		}
+	}
+	return most
+}
+func (d *desk) weigh() int { return d.N + items(d.List)*3 + d.By["a"].Val }
+
+type choice struct{ set func(*point) }
+
+func toA(x int) choice { return choice{func(p *point) { p.A = x }} }
+func swapped() choice   { return choice{set: (*point).swap} }
+func chosen(p point, cs ...choice) point {
+	for _, c := range cs {
+		if c.set != nil {
+			c.set(&p)
+		}
+	}
+	return p
+}
+
 type node struct {
 	V    int
 	Next *node

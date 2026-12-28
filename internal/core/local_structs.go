@@ -33,7 +33,7 @@ func (l *lowering) findLocalStructs(loops bool) error {
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
 			a, ok := inst.(ssa.Value)
-			if !ok {
+			if !ok || l.ignored[a] {
 				continue
 			}
 			switch v := inst.(type) {

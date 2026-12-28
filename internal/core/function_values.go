@@ -387,6 +387,10 @@ func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
 		x := capture{typ: c.typ, expr: func() ast.Expr { return args[i] }}
 		if again := u.repeatable(args[i]); again != nil {
 			x = *again
+			if !types.Identical(x.typ, c.typ) {
+				// Go converts the argument, such as nil or a value for an interface.
+				x.typ, x.from = c.typ, nil
+			}
 		} else if used[i] || i < order {
 			u.fail(e.Pos(), "a function that keeps a value twice or in another order")
 		} else {

@@ -550,6 +550,7 @@ type slot struct {
 	typ    types.Type
 	expr   func() ast.Expr
 	stable bool
+	ref    bool                        // the argument is the address of a variable
 	set    func(*copyUnit, *types.Var) // tells the copy what the parameter is
 	name   string
 	// The rest is for code that goes inline.
@@ -601,7 +602,7 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 			if inline && c.stable {
 				continue
 			}
-			slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: captureName(c), set: func(_ *copyUnit, p *types.Var) { vars[i] = p }})
+			slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, ref: c.ref, name: captureName(c), set: func(_ *copyUnit, p *types.Var) { vars[i] = p }})
 		}
 		setups = append(setups, func(n *copyUnit) {
 			i := 0
@@ -626,7 +627,7 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 			key += u.c.partKey(c.part)
 			slots = append(slots, u.partSlots(c.part, from, code.src, code.decl, e.Pos())...)
 		} else {
-			s := slot{typ: c.typ, expr: c.expr, stable: c.stable, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
+			s := slot{typ: c.typ, expr: c.expr, stable: c.stable, ref: c.ref, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
 				if names.recv != nil {
 					n.define(code.src.info.Defs[names.recv], p)
 				}
@@ -662,7 +663,7 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 			})
 			continue
 		}
-		slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: f.from.Name(), set: func(n *copyUnit, p *types.Var) {
+		slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, ref: c.ref, name: f.from.Name(), set: func(n *copyUnit, p *types.Var) {
 			if f.state != nil {
 				n.reach(f.state, p)
 			} else if f.byRef {
@@ -752,7 +753,7 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 			continue
 		}
 		x := u.argument(e.Args[i], p.Type())
-		s := slot{typ: p.Type(), expr: x.expr, stable: x.stable, set: set, name: name}
+		s := slot{typ: p.Type(), expr: x.expr, stable: x.stable, ref: x.ref, set: set, name: name}
 		if inline {
 			s.from, s.points = from, x.pointee()
 		}
@@ -768,9 +769,13 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 	bound := u.slotsFor(v, e, held, false)
 	slots, key, names, variadic := bound.slots, bound.key, bound.names, bound.variadic
 	// Vergo follows a struct that a function gets as its first argument.
+	// Its own struct comes before one that it has a pointer to, such as a logger.
 	// Reading a stable argument earlier makes no difference.
 	first := func(s slot) bool { return s.stable && structPointer(s.typ) != nil }
-	i := slices.IndexFunc(slots, first)
+	i := slices.IndexFunc(slots, func(s slot) bool { return first(s) && s.ref })
+	if i < 0 {
+		i = slices.IndexFunc(slots, first)
+	}
 	if i < 0 {
 		// The arguments before it can also be the ones without effects.
 		i = slices.IndexFunc(slots, func(s slot) bool { return s.typ != nil && structPointer(s.typ) != nil })

@@ -98,18 +98,16 @@ func TestSkippedStores(t *testing.T) {
 	}
 }
 
-// A field without a model can be set only in a struct that the function made,
-// and only to a value that nothing else holds.
+// The code can set a field without a model, but Vergo has to follow how it makes
+// the value.
 func TestSkippedStoreUses(t *testing.T) {
-	const wake = "field wake of type chan struct{} is not modeled"
+	const wake = "unsupported SSA instruction: make(chan struct{})"
 	for name, want := range map[string]string{
-		"Address":  "unsupported result",
-		"Captured": "field onEvict of type func(int64) is not modeled",
-		"Early":    "used where its error may be non-nil",
-		"Emptied":  "unsupported argument",
-		"Huge":     wake,
-		"Kept":     "changes after something else can hold it",
-		"Sized":    wake,
+		"Address": "unsupported result",
+		"Early":   "used where its error may be non-nil",
+		"Emptied": "unsupported argument",
+		"Huge":    wake,
+		"Sized":   wake,
 	} {
 		if _, err := core.LoadMemory(cacheFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

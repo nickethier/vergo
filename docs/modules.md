@@ -85,11 +85,33 @@ The skipped fields are absent from the generated Lean structure. `vergo scan`, `
 
 A struct with skipped fields can be an input, a result, a loop variable or a value in another struct, and code can copy it as a whole. Nothing that your code decides may depend on a skipped field, so Vergo rejects code that reads one, and code that compares or converts a whole struct that has one.
 
-Code can set a skipped field to a constant, a function that captures nothing, or a new empty map, channel or variable that nothing else holds. So [a constructor](#constructors) can end with `return &Cache{max: max, items: map[string]int64{}}`. It can also set the field to a pointer that it only tests, such as a parameter or a package variable. Vergo leaves out such a pointer parameter if it is the last one of a function that your function calls.
+Code can set a skipped field to any value that Vergo can follow otherwise, and to a context, a logger, a function, a channel or a pointer that the code only passes on. So [a constructor](#constructors) can take all of these, replace a nil logger by a default one, and end with `return &Cache{max: max, log: log, onEvict: f, items: map[string]int64{}}`. Vergo also accepts lists and maps of structs with skipped fields, and functional options such as `WithLogger(log)`:
+
+```go
+type Entry struct {
+	Key  string
+	Val  int
+	Meta any // Set and copied, but never read.
+}
+
+func (c *Cache) Put(e Entry) error {
+	if len(c.byKey) >= c.max {
+		return ErrFull
+	}
+	c.byKey[e.Key] = e
+	return nil
+}
+```
+
+In a rule, pass `nil` for a pointer such as `*slog.Logger`, as in `NewCache(nil, max)`, or a new struct such as `&http.Client{}`. For an interface, pass `nil` or a small type of your own. These still have no model:
+
+- `*p = e` through a pointer, `copy` and arrays, for structs with skipped fields.
+- A call of a function that a local struct holds in a field, if the code changes the struct after it makes it. Vergo [follows other structs with functions](#pass-a-function), such as `Option{apply: f}`.
+- An option that keeps a function, as in `WithHook(f)`.
 
 `time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. It rejects `==` on two times, because that compares their locations, and methods such as `Year` and `Format`, which read it. [Milestone 102](milestones/milestone-102.md) has examples.
 
-The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](milestones/milestone-102.md) extends it to results.
+The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](milestones/milestone-102.md) extends it to results, and [Milestone 115](milestones/milestone-115.md) to what code can store.
 
 ## Generic functions and types
 
@@ -254,7 +276,7 @@ Vergo accepts `Pair` if it can show that nothing else has the pointer in the fie
 - `Decoder.Byte` on its own has no known reader. Write the rule about a function that makes the decoder, such as `Pair`.
 - Reading into a buffer, as `r.Read(buf)`, `io.ReadFull` and `binary.Read` do, has no model yet.
 
-`io.ReadAll` works with a `bytes.Reader` or a `strings.Reader`. Vergo does not translate it. It assumes that `io.ReadAll` returns all bytes that the reader has left and no error, and the report says so.
+`io.ReadAll` works with a `bytes.Reader` or a `strings.Reader`. Vergo does not translate it. It assumes that `io.ReadAll` returns all bytes that the reader has left and no error, and the report says so. [A proof about Go's code](../stdlib/README.md#reading-everything) supports this.
 
 [Milestone 119](milestones/milestone-119.md) has examples and proofs.
 
@@ -615,7 +637,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Parse a number
 
-`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
+`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [A proof and a test](../stdlib/README.md#errors-from-strconv) support this. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
 
 ### Write a number and trim a text
 
@@ -695,7 +717,7 @@ func ByPrice(items []Item) []Item {
 }
 ```
 
-It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
+It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. A test shows that `sort.Slice` and `sort.SliceStable` run the same code. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
 The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. Use `cmp.Compare` for strings, because `strings.Compare` has no model. Floating-point numbers, `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have none either. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
 

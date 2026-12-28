@@ -16,7 +16,7 @@ packages:
         feature: type.chan
       - selector: Cache.Clear
         code: unsupported_operation
-        feature: type.struct
+        feature: type.pointer
       - selector: Cache.Addr
         code: unsupported_operation
         feature: type.pointer

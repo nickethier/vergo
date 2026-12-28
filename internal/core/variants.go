@@ -54,7 +54,7 @@ type variantSet struct {
 	trusted map[string]bool
 	foreign map[string]string // types of other packages that break it
 	errors  *errorQuestions   // nil if an error is only a flag
-	writes  bool              // A function sets a field behind a pointer that it got.
+	writes  bool              // A function sets a field behind a pointer that it got, or stores to a map.
 }
 
 // variantKey names the record of an interface type. It is empty for a type
@@ -123,7 +123,7 @@ type interfaceStep struct {
 	iface, held types.Type
 	error       bool // The function gets a value with an error in it.
 	outside     bool // A call that may lead to unknown code returns one.
-	writes      bool // The function stores to memory that it did not make.
+	writes      bool // The function stores to a map, or to memory that it did not make.
 }
 
 // interfaceSteps lists what the body of f says about interfaces, in the order of
@@ -193,6 +193,8 @@ func findInterfaceSteps(f *ssa.Function) (steps []interfaceStep) {
 			switch v := inst.(type) {
 			case *ssa.Store:
 				writes = writes || !ownStorage(v.Addr)
+			case *ssa.MapUpdate:
+				writes = true
 			case *ssa.MakeInterface:
 				if !isError(v.Type()) && !panicOnly(v) && !variadicPlumbing(v) {
 					hold(v.Type(), v.X.Type())
@@ -446,6 +448,9 @@ func (l *lowering) variantField(held types.Type) string {
 	typ := l.argument(held)
 	if isMap(typ) || typ == zoneType || typ == errorFlag {
 		return ""
+	}
+	if !l.pointers && l.p.holds(typ, func(t string) bool { return !scalarType(t) && t != "string" }) {
+		return "" // A write can change what the interface leads to.
 	}
 	return typ
 }

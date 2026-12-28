@@ -866,6 +866,69 @@ for range 40 { <&int> = <1>*3 + <int> }
 <+int> := gcd(<int>, <int>) + fact(<int> & 7)
 _ = <*node>.V
 
+== parts
+item => item{Key: <string>, Val: <int>, Meta: <int>}
+item => item{Val: <int>, Meta: <string>}
+item => newItem(nil, <string>, <string>, <int>)
+item => newItem(adder(<int>), "a", nil, <int>)
+item => <[]item>[0]
+item => <&desk>.By[<string>]
+[]item => []item{<item>, {Key: "b", Val: 2}}
+[]item => []item{<item>, <item>, <item>}
+[]item => append(<[]item>, <item>)
+desk => *newDesk(<string>, <int>)
+desk => desk{List: <[]item>, By: map[string]item{"a": <item>}}
+desk => desk{By: map[string]item{}, Log: <int>}
+point => chosen(<point>, toA(<int>), swapped())
+point => chosen(<point>, swapped(), choice{}, toA(<int>))
+int => <item>.Val
+int => items(<[]item>)
+int => <&desk>.weigh()
+string => <item>.Key
+error => <&desk>.keep(<item>)
+bool => <&desk>.keep(<item>) == errAlso
+bool => errors.Is(<&desk>.keep(<item>), errMissing)
+item -> @.Val + len(@.Key)
+[]item -> items(@)
+[]item -> len(@)
+desk -> @.weigh()
+desk -> len(@.List) + len(@.By)
+desk -> @.By["a"].Val
+error -> count(@ == errMissing)
+<+item> := <item>
+<+[]item> := <[]item>
+<+desk> := <desk>
+<+*desk> := newDesk(nil, <int>)
+*desk -> @.weigh()
+<&*desk>.push(<item>)
+<&*desk>.By[<string>] = <item>
+<&item>.mark(<int>)
+<&item>.hook(nil, <int>)
+<&item>.hook(func(x int) int { return x + <int> }, <int>)
+<&item>.Meta = <string>
+<&item>.Val += <int>
+<&item> = <item>
+<&[]item>[0].Val = <int>
+<&[]item>[0] = <item>
+<+int>, <+int> := <&item>.Val, <3>.mark(<int>)
+<+int> := <&item>.Val + <2>.mark(<string>)
+<+int>, <+item> := <&item>.mark(1), <3>
+<&desk>.push(<item>)
+<&desk>.By[<string>] = <item>
+<&desk>.List[0].Val++
+<&desk>.List[0] = <item>
+<+[]item> := <&desk>.List
+<+int>, <+int> := <&desk>.List[0].Val, <3>.push(<item>)
+<+int>, <+int> := <&desk>.By["a"].Val, <3>.weigh()
+<+int>, <+error> := <&desk>.By["a"].Val, <3>.keep(<item>)
+<+int> := <&desk>.all(<[]item>)
+<+error> := <&desk>.keep(<item>)
+if <-error> := <&desk>.keep(<item>); <1> == errMissing { ... } else { ... }
+delete(<&desk>.By, <string>)
+for _, <-item> := range <[]item> { <&int> = <2>*2 + <1>.Val; ... }
+for _, <-item> := range <&desk>.List { <&int> += <1>.Val; ... }
+for <-int> := range <&[]item> { <2>[<1>].Val++ }
+
 == readers
 *bytes.Reader => bytes.NewReader(<[]byte>)
 *strings.Reader => strings.NewReader(<string>)

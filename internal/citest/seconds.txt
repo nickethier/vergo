@@ -231,6 +231,7 @@ core TestUnknownFunctionValues 8
 core TestUnknownModels 18
 core TestUnknownRefusals 12
 core TestUnknownValidation 8
+core TestUnmodeledFields 90
 core TestUnwindFrames 21
 core TestUnwindOracle 7
 core TestUnwindWriterChain 7
@@ -506,6 +507,7 @@ vergo TestTrustedCodeIsReported 25
 vergo TestTryCommand 8
 vergo TestUnknownCallRules 356
 vergo TestUnknownCallsAreReported 13
+vergo TestUnmodeledFieldRules 60
 vergo TestValueMethodCLI 21
 vergo TestVerificationBuiltInContractWithNamedHelper 8
 vergo TestVerificationDetectsEditDuringLaterProof 10

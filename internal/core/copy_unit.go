@@ -307,6 +307,13 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 			}
 			break
 		}
+		if ok && len(spec.Values) == 0 && u.followsStruct(o) {
+			known := &functionVar{list: true, null: true}
+			if !isStructList(o.Type()) {
+				known = &functionVar{elements: []*functionValue{u.recordOf(o.Type(), nil, x.Pos(), true)}}
+			}
+			return u.remember(o, known, false, x.Pos())
+		}
 		if !ok || !holdsFunctions(o.Type()) {
 			break
 		}

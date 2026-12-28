@@ -126,7 +126,12 @@ func (u *copyUnit) onlyReads(o types.Object) bool {
 
 // record returns the struct that a composite literal makes. See value for held.
 func (u *copyUnit) record(x *ast.CompositeLit, held bool) *functionValue {
-	t := u.typ(u.src.info.TypeOf(x), x.Pos())
+	return u.recordOf(u.src.info.TypeOf(x), x.Elts, x.Pos(), held)
+}
+
+// recordOf returns a struct of type t with these fields. The others are zero.
+func (u *copyUnit) recordOf(t types.Type, elements []ast.Expr, pos token.Pos, held bool) *functionValue {
+	t = u.typ(t, pos)
 	s, ok := t.Underlying().(*types.Struct)
 	if !ok || !isFunctionStruct(t) {
 		return nil
@@ -152,7 +157,7 @@ func (u *copyUnit) record(x *ast.CompositeLit, held bool) *functionValue {
 			v.captures = append(v.captures, field.known.captures()...)
 			free = append(free, freeVar{from: f, known: field.known})
 		} else if e == nil {
-			value := u.c.zero(f.Type(), x.Pos())
+			value := u.c.zero(f.Type(), pos)
 			field.fixed = &value
 			key += "|" + f.Name() + ":zero"
 		} else if tv := u.src.info.Types[e]; tv.Value != nil && !types.IsInterface(f.Type()) {
@@ -167,7 +172,7 @@ func (u *copyUnit) record(x *ast.CompositeLit, held bool) *functionValue {
 		fields = append(fields, field)
 	}
 	set := map[*types.Var]bool{}
-	for i, e := range x.Elts {
+	for i, e := range elements {
 		f := s.Field(min(i, s.NumFields()-1))
 		if pair, ok := e.(*ast.KeyValueExpr); ok {
 			name := pair.Key.(*ast.Ident).Name

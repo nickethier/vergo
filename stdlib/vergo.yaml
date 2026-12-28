@@ -60,6 +60,17 @@ targets:
     machine: [Rectangle.Canon, Rectangle.Intersect, Rectangle.Union]
     contract: image/Rectangle.lean
     proof: image/RectangleProof.lean
+  # Go's io.ReadAll in a form that Vergo can read. See io/readall/readall.go.
+  - name: io-read-all-bytes
+    package: ./io/readall
+    func: Bytes
+    contract: io/readall/ReadAll.lean
+    proof: io/readall/Proof.lean
+  - name: io-read-all-strings
+    package: ./io/readall
+    func: String
+    contract: io/readall/ReadAll.lean
+    proof: io/readall/Proof.lean
   - name: bits-add64
     package: math/bits
     func: Add64
@@ -101,6 +112,17 @@ targets:
     func: Prefix.Overlaps
     contract: net/netip/Overlaps.lean
     proof: net/netip/OverlapsProof.lean
+  - name: netip-is4
+    package: net/netip
+    func: Addr.Is4
+    contract: net/netip/Is4.lean
+    proof: net/netip/Is4Proof.lean
+  # Go's source for ParseAddr after a few edits. See parse/source_test.go.
+  - name: netip-parse-addr
+    package: ./net/netip/parse
+    func: ParseAddr
+    contract: net/netip/parse/ParseAddr.lean
+    proof: net/netip/parse/ParseAddrProof.lean
   - name: slices-binary-search
     package: slices
     func: BinarySearch
