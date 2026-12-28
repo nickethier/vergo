@@ -40,6 +40,20 @@ func TestSortUses(t *testing.T) {
 	}
 }
 
+// A sort can change what a pointer to an element points to.
+func TestSortUnderPointer(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	const found = "../hunt/testdata/found"
+	for _, name := range []string{"SortedFunc", "SortedStableFunc", "SortedNumbers", "SortedInts", "SortedHeld"} {
+		if _, err := core.Load(found, ".", name); err == nil || !strings.Contains(err.Error(), "write to a list whose elements have pointers") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if _, err := core.Load(found, ".", "SortedOther"); err != nil {
+		t.Errorf("a sort of a list with other elements: %v", err)
+	}
+}
+
 // Validate must reject serialized IR in which a sort does more than a sort may.
 func TestSortBoundary(t *testing.T) {
 	t.Setenv("GOWORK", "off")
