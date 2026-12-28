@@ -494,9 +494,12 @@ elab "split_flags" : tactic => do
 partial def notTrue (says proof : Expr) : MetaM (Array (Expr × Expr)) := do
   if let (``And, #[a, b]) := says.getAppFnArgs then
     return (← notTrue a (mkApp3 (mkConst ``And.left) a b proof)) ++ (← notTrue b (mkApp3 (mkConst ``And.right) a b proof))
+  let table (x : Expr) := x.isApp && (x.isAppOf ``ite || x.getAppFn.isFVar)
+  if let some (_, x, y) := says.eq? then
+    return if y.isConstOf ``Bool.false && table x then #[(x, proof)] else #[]
   let some p := says.not? | return #[]
   let some (_, x, y) := p.eq? | return #[]
-  unless y.isConstOf ``Bool.true && x.isAppOf ``ite do return #[]
+  unless y.isConstOf ``Bool.true && table x do return #[]
   return #[(x, ← mkAppM ``eq_false_of_ne_true #[proof])]
 
 /-- Use what loops have seen for each element that is mentioned. -/
@@ -555,7 +558,8 @@ elab "each_facts" : tactic => do
       let (proof, says) := (mkAppN h #[i, a, b], body.instantiate1 i)
       unless ← learnOrClose (mkExpectedTypeHint proof says) do return
       -- Write what an element is not as an equation, which later steps use everywhere.
-      for (x, proof) in ← withMainContext (notTrue says proof) do learn (mkExpectedTypeHint proof (← mkEq x (mkConst ``Bool.false)))
+      for (x, proof) in ← withMainContext (notTrue says proof) do
+        learn do mkExpectedTypeHint proof (← mkEq x (mkConst ``Bool.false))
 
 macro_rules | `(tactic| seen_facts) => `(tactic| each_facts)
 
@@ -678,6 +682,65 @@ macro "same_lists" : tactic => `(tactic| (
 def listsEqual (e : Expr) : Bool := match e.eq? with
   | some (t, _, b) => t.isAppOfArity ``List 1 && !b.isAppOf ``List.nil
   | none => false
+
+/-- How many keys the table `e` compares `x` with, if it is one. -/
+partial def tableKeys (e x : Expr) : Option Nat := do
+  if e.isConstOf ``Bool.true || e.isConstOf ``Bool.false then return 0
+  let (``ite, #[_, c, _, a, b]) := e.getAppFnArgs | none
+  let (_, y, k) ← c.eq?
+  guard (y == x && !k.hasFVar && !k.hasLooseBVars && (a.isConstOf ``Bool.true || a.isConstOf ``Bool.false))
+  return (← tableKeys b x) + 1
+
+/-- Read `e` as a table of constants that says yes or no, such as a set of stop
+words, and what the table is asked: `if x = "a" then true else if x = "b" then …`. -/
+def table? (e : Expr) : Option (Expr × Expr) := do
+  if e.isApp && e.appFn!.isLambda then
+    let _ ← tableKeys e.appFn!.bindingBody! (.bvar 0)
+    guard !e.appFn!.hasFVar
+    return (e.appFn!, e.appArg!)
+  let (``ite, #[_, c, _, _, _]) := e.getAppFnArgs | none
+  let (α, x, _) ← c.eq?
+  guard ((← tableKeys e x) > 1)
+  let f := Expr.lam `key α (e.replace fun t => if t == x then some (.bvar 0) else none) .default
+  guard !(f.hasFVar || f.hasLooseBVars)
+  return (f, x)
+
+/-- Forget what a table of constants has where a loop has seen what it says about
+each element of a list. Then nothing splits it into one case for each key. A
+table that is asked about a constant stays as it is. -/
+elab "hide_tables" : tactic => do
+  let locals (g : MVarId) : MetaM (Array LocalDecl) := do
+    return (← g.getDecl).lctx.decls.toArray.reduceOption.filter (!·.isImplementationDetail)
+  let mut (seen, asked) : Array Expr × Array Expr := (#[], #[])
+  let mut opened := #[]
+  for d in ← locals (← getMainGoal) do
+    let type ← instantiateMVars d.type
+    let each := (type.find? (·.isAppOf ``Each)).isSome
+    let calls ← IO.mkRef (#[] : Array (Expr × Expr))
+    type.forEach' fun e => do
+      let some call := table? e | return true
+      calls.modify (·.push call)
+      return false
+    let calls ← calls.get
+    if calls.isEmpty then continue
+    opened := opened.push (d.fvarId, type)
+    for (f, x) in calls do
+      if !x.hasFVar && !x.hasLooseBVars then asked := asked.push f
+      else if each && !seen.contains f then seen := seen.push f
+  let tables := seen.filter (!asked.contains ·)
+  if tables.isEmpty then throwError "no tables"
+  let mut g ← getMainGoal
+  for (h, type) in opened do
+    let call := type.replace fun e => do
+      let (f, x) ← table? e
+      if tables.contains f then some (.app f x) else none
+    if call != type then g ← g.replaceLocalDeclDefEq h call
+  for f in tables do
+    let hyps := (← locals g).map (·.fvarId)
+    let (_, _, g') ← g.withContext do g.generalizeHyp #[{ expr := f, xName? := some `table }] hyps
+    g := g'
+  replaceMainGoal [g]
+  evalTactic (← `(tactic| try simp only [Bool.not_eq_true] at *))
 
 theorem joined_element {α : Type} (l : List α) (y d : α) (i : Nat) :
     ((l ++ [y])[i]?).getD d = if i < l.length then (l[i]?).getD d else if i = l.length then y else d := by
@@ -1044,11 +1107,11 @@ macro "loop_facts" : tactic => `(tactic| (
   flag_facts
   (try sort_start)
   (try subst_vars)
-  byte_sets
+  (try hide_tables) <;>
+  byte_sets <;>
   (try search_places) <;>
   (try rune_facts) <;>
   whole_lists <;>
-  (try joined_elements) <;>
   (repeat' split_if) <;>
   (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
     BitVec.toNat_and, BitVec.toNat_or, BitVec.toNat_not,
@@ -1060,6 +1123,7 @@ macro "loop_facts" : tactic => `(tactic| (
     decide_eq_decide, true_decide, false_decide, eq_self, true_implies, implies_true, Prod.mk.injEq, decide_true, decide_false,
     false_iff, true_iff, iff_true, iff_false, true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false,
     Nat.reducePow, Int.reducePow, Nat.reduceSub, Nat.reduceAdd] at *) <;>
+  (try (joined_elements <;> (repeat' split_if))) <;>
   (try (known_flags <;> (try simp only [Bool.true_eq_false, Bool.false_eq_true, forall_const, false_implies, true_implies,
     implies_true, not_true_eq_false, not_false_eq_true, eq_self, true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false] at *))) <;>
   (try clash) <;>
