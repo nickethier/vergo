@@ -137,7 +137,6 @@ A proof covers the type arguments of that model and no others.
 
 These have no model:
 
-- `xs == nil` for a slice. The model does not tell nil from an empty slice.
 - A type declared inside a generic function.
 - Functions that change the elements of a slice of strings or structs, such as `slices.Reverse`, unless they only [sort it](#sort-a-slice). `slices.Concat`, `slices.Insert` and `slices.Compact` have no model for these types either.
 - A generic type that refers to itself, if the function reads that field.
@@ -148,7 +147,7 @@ These have no model:
 
 A method can use fields that are strings, or arrays and slices of integers. In Lean a string is a list of bytes, an array is a `Vector` and a slice is a list of its elements. Indexing out of range gives `.panic`, so the result type becomes a `Vergo.Outcome`.
 
-- A slice is a copy of its elements. The caller must keep them unchanged during the call, and the model cannot tell nil from empty. Reports state this under `slice_fields`.
+- A slice is a copy of its elements. The caller must keep them unchanged during the call, and nil and empty are the same unless the code [compares with nil](#nil-and-empty). Reports state this under `slice_fields`.
 - A method can replace a slice field and write an element of an array or a slice, as in `s.words[i>>6] |= bit` or `c.Items[i].Qty = n` ([Milestone 95](milestones/milestone-95.md)). The report then says that no other slice may use the same memory. In your own code, Vergo checks this for each caller that it models.
 - A slice may share memory with an array in the same struct, as after `b.data = b.small[:]`. Vergo therefore rejects a pointer method that writes an array when the struct or an argument also has a slice of that element type.
 - If a writing method panics, the model does not describe the fields it had already written. Reports state this under `receiver_panic`.
@@ -617,7 +616,7 @@ def Contract : Prop :=
 Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. They can also come from three other places:
 
 - **`fmt.Errorf`**, with or without `%w`. Formatting calls the `Error`, `String`, `GoString` or `Format` method of an argument, and that code could loop forever or change a variable. Vergo accepts an argument with such a method only when it can model the method and show that it always returns. An argument can also be an interface, as in `fmt.Errorf("bad value %v", v)` with `v any`, or a list that the function passes on, as in `fmt.Errorf(format, args...)`. If Vergo cannot see what is in it, it assumes that printing the value returns and changes nothing, and the report says so. `%T` prints only the type, so it needs no assumption. Other arguments that hold pointers, maps, functions or channels are rejected, except for an error that Vergo already models.
-- **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. The report states the assumption that no other package changes it.
+- **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. It can also be set once in an `init` function, as in `func init() { Error = inner.Error }`. Vergo looks for code that changes it in every package that the checked code needs. The report says that a package outside of these could still do so.
 - **A value of your own type** with an `Error` method, such as `&RangeError{Value: n}`. The error is then non-nil, even around a nil pointer. The model has the fields only if the code [looks for them](#look-at-an-error).
 
 [Milestone 45](milestones/milestone-45.md), [Milestone 52](milestones/milestone-52.md) and [Milestone 82](milestones/milestone-82.md) have more about these.
@@ -644,12 +643,45 @@ If such an error comes from outside the checked code, `errors.Is`, `errors.As` a
 
 Vergo rejects:
 
-- The message of an error as a text, as in `return err.Error()`. It can be part of another error or a panic.
 - A comparison of two errors if neither is a package variable. Two constants of one integer type can be compared.
 - `errors.As` with an interface, `errors.Join` and `errors.Unwrap`.
 - A read of an error inside a value that the code looks for, as in `step.Err` after `errors.As(err, &step)`.
 
 [Milestone 100](milestones/milestone-100.md) has examples and proofs.
+
+### Read the message of an error
+
+A rule can say what an error tells its reader:
+
+```go
+func RuleMissingLimitNamed(topic string) bool {
+	_, err := Interests{Limits: map[string]int{}}.LimitFor(topic)
+	return err != nil && err.Error() == "no limit for "+topic
+}
+```
+
+- `errors.New(text)` gives the message `text`. Vergo reads this in Go's own source.
+- `fmt.Errorf` with a constant format gives the text that `fmt.Sprintf` would write, with `%w` like `%v`. This is an assumption that the report names. The same verbs work as for [`fmt.Sprintf`](#format-a-text).
+- The `Error` method of your own type runs like any other method.
+- An error from a caller or from outside code can have any message.
+
+Vergo rejects the message of an error that `strconv` or another package makes in a type of its own, `%w` with a value of your own type instead of an `error`, and formats that are not constant. In Lean the message is the last field of the structure.
+
+[Milestone 130](milestones/milestone-130.md) has examples.
+
+## Nil and empty
+
+Go code often gives nil a meaning of its own, such as "leave the tags as they are" in a request to change something. Where the checked code compares a slice or a map with nil, as in `if change.Tags != nil`, the model also says whether it is nil. This works for parameters, results of your own functions, struct fields and local variables. Vergo follows the value through assignments, calls, `append`, slicing, `make`, literals and copies.
+
+Vergo rejects the comparison if it cannot tell, for example for:
+
+- a slice or map that code from outside returns directly, or that is an element of another slice or map;
+- a variable that a loop can set to values that are sometimes nil and sometimes empty;
+- `append(xs, ys...)` where `ys` is always empty, and `xs[a:b:c]`.
+
+In all other code, nil and empty are the same in the model, because the code cannot see a difference. Write a rule in Go for code that compares with nil. A Lean contract does not support it yet.
+
+[Milestone 130](milestones/milestone-130.md) has examples.
 
 ## Package variables and calls into other packages
 
@@ -771,7 +803,7 @@ The report names each variable and states the assumption that nothing outside th
 
 A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
 
-In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map. The function can fill and return [a map of its own](milestones/milestone-99.md).
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, unless the code [compares a map with nil](#nil-and-empty). Vergo rejects a write to a map from the caller. The function can fill and return [a map of its own](milestones/milestone-99.md).
 
 A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. A pointer method [can write to the map](#maps-that-a-method-changes) if nothing else uses it. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
 
@@ -808,7 +840,7 @@ Vergo also follows `maps.Values`, `maps.All`, `slices.Collect`, `slices.SortedFu
 
 The code of `maps.Clone` is part of Go's runtime. Vergo does not translate it. It assumes that the function copies the entries, and reports say so.
 
-`maps.Clone` returns nil for a nil map, and a write to a nil map panics. The model cannot tell nil from empty, so Vergo rejects such a write. Add the check that the code needs anyway, `if out == nil { out = map[string]string{} }`, or fill a new map with `maps.Copy`. `maps.DeleteFunc`, `maps.Insert` and `maps.Collect` have no model.
+`maps.Clone` returns nil for a nil map, and a write to a nil map panics. The model does not follow whether the copy is nil, so Vergo rejects such a write. Add the check that the code needs anyway, `if out == nil { out = map[string]string{} }`, or fill a new map with `maps.Copy`. `maps.DeleteFunc`, `maps.Insert` and `maps.Collect` have no model.
 
 [Milestone 107](milestones/milestone-107.md) has examples and proofs.
 
