@@ -497,6 +497,7 @@ func (u *copyUnit) keep(known *functionVar, pos token.Pos) (*functionVar, []ast.
 		out = append(out, &ast.AssignStmt{Lhs: []ast.Expr{u.c.definition(v)}, TokPos: pos, Tok: token.DEFINE, Rhs: []ast.Expr{c.expr()}})
 		return u.captured(v)
 	})
+	kept.room = known.room
 	return kept, out
 }
 
@@ -536,6 +537,7 @@ func (u *copyUnit) eachFunction(x *ast.RangeStmt, known *functionVar) []ast.Stmt
 	}
 	var list []ast.Stmt
 	for i, e := range known.elements {
+		u.c.passes++
 		u.proceed = nil
 		if jumps {
 			u.proceed = types.NewLabel(x.Pos(), u.pkg.pkg, "proceed")
