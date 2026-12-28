@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,13 +54,21 @@ type listed struct {
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
+// notInWorkspace matches what Go says about a package of a module that go.work
+// does not list. The words differ with the place of the package.
+var notInWorkspace = regexp.MustCompile(`workspace modules listed in go\.work|go\.work file|main modules? \(.*\) (does|do) not contain package`)
+
 func run(dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
 	b, err := cmd.Output()
 	if err != nil {
-		// stderr may contain local paths or GOFLAGS values.
-		return nil, fmt.Errorf("evidence: go %s failed (%v)", args[0], err)
+		// stderr may contain local paths or GOFLAGS values, so only name its cause.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && notInWorkspace.Match(exit.Stderr) {
+			return nil, errors.New("evidence: this module is not part of the go.work file that applies here. Add it with `go work use .`, or run the command with GOWORK=off")
+		}
+		return nil, fmt.Errorf("evidence: go %s failed (%v). Run `go %s` with the package to see why", args[0], err, args[0])
 	}
 	return b, nil
 }
