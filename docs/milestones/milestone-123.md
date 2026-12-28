@@ -60,13 +60,8 @@ Vergo now knows that this test finds exactly the products that do not fit. It al
 
 ## What stays unproved
 
-We also tried five rules about public Go modules that no earlier work was tuned for. Vergo proves one of them, about a product that may not fit. The others show what is missing:
-
-* **A loop that calls a function which only works for some arguments.** An example is `off, end = NextLabel(s, off)`, which panics for a negative `off`. Vergo first shows that such a call ends for every argument, and does not use what the loop knows about `off`.
-* **A loop with many variables and many branches that build text**, such as one that writes escapes for special bytes, or follows pointers in a packet. The search ends at its limit.
+* **A loop that calls a function which only works for some arguments.** An example is `pos, done = nextField(line, pos)`, if `nextField` reads `line[pos]` and so panics for a negative `pos`. Vergo first shows that such a call ends for every argument, and does not use what the loop knows about `pos`.
+* **A loop with many variables and many branches that build text**, such as one that writes escapes for several kinds of bytes. The search ends at its limit.
 * **Two calls of `url.Parse` with different texts.** Vergo does not know that they fail for the same reasons.
-
-Smaller gaps:
-
 * a tokenizer that changes each part with `strings.ToLower`, works on `[]rune`, or adds parts through a function literal
 * a hash with many steps on 64-bit numbers
