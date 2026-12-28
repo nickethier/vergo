@@ -44,3 +44,13 @@ func TestUnknownFunctionValues(t *testing.T) {
 		}
 	}
 }
+
+// Two appends to one list can write the same place, so the second one can change
+// what the first one returned.
+func TestSecondAppendToFunctions(t *testing.T) {
+	for _, name := range []string{"AppendTwice", "AppendInCall", "AppendInFields", "AppendToField", "AppendInLoop"} {
+		if _, err := core.Load("../hunt/testdata/found", ".", name); err == nil {
+			t.Errorf("%s has a model", name)
+		}
+	}
+}

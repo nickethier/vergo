@@ -500,7 +500,16 @@ func (u *copyUnit) list(e ast.Expr) *functionVar {
 				out.elements = append(out.elements, u.mustValue(a, true))
 			}
 		}
-		out.null = from.null && len(out.elements) == 0
+		if len(out.elements) == len(from.elements) {
+			return from // Nothing was added, so it is the same list.
+		}
+		if r := from.room; r != nil {
+			if r.used && (r.by != x || r.pass != u.c.passes) {
+				u.fail(x.Pos(), "a second append to the same list of functions, which can overwrite the element that the first one added")
+			}
+			r.used, r.by, r.pass = true, x, u.c.passes
+		}
+		out.room = &spareRoom{}
 		return out
 	}
 	return nil
