@@ -113,6 +113,15 @@ func Stored(s Store, id string, ls []Line, n int, clock func() time.Time) (int, 
 	return o.Discount, nil
 }
 
+func Discounts(s Store, os []Order) (n int) {
+	for _, o := range os {
+		if o.Discount > 0 && s.Has(o.ID) {
+			n++
+		}
+	}
+	return n
+}
+
 func SavedThenRead(s Store, xs []int) int {
 	_ = s.Save(xs)
 	return at(xs)

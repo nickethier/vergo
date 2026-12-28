@@ -26,14 +26,7 @@ func RuleStoredOrder(s Store, o Order, clock func() time.Time) bool {
 	return err == nil || !o.At.IsZero() || o.Discount == o.Discount
 }
 
-func RuleLines(s Store, os []Order) bool {
-	for _, o := range os {
-		if len(o.Lines) > 9 {
-			return true
-		}
-	}
-	return s.Has("a") || true
-}
+func RuleDiscounts(s Store, os []Order) bool { return Discounts(s, os) >= 0 }
 
 // Refused: read of something that code from outside may have changed
 func RuleSavedThenRead(s Store, xs []int) bool { return SavedThenRead(s, xs) == 0 }

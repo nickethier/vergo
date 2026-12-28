@@ -476,7 +476,8 @@ func digest(text []uint64) []uint64 {
 	return out
 }
 
-func (p *Program) usesDigest() bool {
+// UsesDigest reports whether p itself, without its callees, makes a checksum.
+func (p *Program) UsesDigest() bool {
 	return visitExpressions(p, func(e *Expr) bool { return e.Op == digestOp })
 }
 

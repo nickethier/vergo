@@ -344,11 +344,18 @@ func withoutNaNs(v core.Value, t types.Type) core.Value {
 
 func plain(s string) string { return strings.ReplaceAll(s, "<nil>", "[]") }
 
+func makesDigest(p *core.Program) bool {
+	return p.UsesDigest() || slices.ContainsFunc(p.Callees, makesDigest)
+}
+
 // leanProbe fills in the Lean terms, unless the comparison cannot write them.
 func leanProbe(p probe) (probe, bool) {
 	m := p.model
 	if len(m.program.UnknownCalls()) != 0 {
 		return p, false // Lean does not know the answers.
+	}
+	if makesDigest(m.program) {
+		return p, false // Lean does not know the checksums.
 	}
 	if m.leanError != "" || m.observe("") == "" || m.abi.MemoryWidth() != 0 {
 		return p, false

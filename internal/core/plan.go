@@ -503,7 +503,7 @@ func (v *view) requiredSupport() renderSupport {
 	if v.p.usesSort() {
 		needs |= supportSort
 	}
-	if v.p.usesDigest() {
+	if v.p.UsesDigest() {
 		needs |= supportDigest
 	}
 	if v.p.writesNumbers() {
