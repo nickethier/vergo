@@ -298,6 +298,9 @@ func (u *copyUnit) mapExpr(x *ast.CallExpr) ast.Expr {
 	case "maps.Clone":
 		return u.helper(sameEntries, c, c.Args[0])
 	case "slices.Compact":
+		if !hasWordEquality(u.typ(info.TypeOf(c.Args[0]), c.Pos())) {
+			return nil // The body of slice_sources.go compares the elements.
+		}
 		return u.helper(sorters[name].stand, c, c.Args[0])
 	case "slices.Collect":
 		if out := u.collected(c.Args[0], false); out != nil {

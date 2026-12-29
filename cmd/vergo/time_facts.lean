@@ -63,15 +63,15 @@ theorem total_mono {t : TIME} (h : Valid t) (m : mono t) : 59453308800000000000 
   rw [total_eq]; omega
 
 theorem add_reading {t : TIME} {d : Int} (h : Valid t) (hd : InRange d) (m : mono t) (a : 59453308800000000000 ≤ total t + d)
-    (b : total t + d < 68043243392000000000) (c : InRange (t.«f_ext» + d)) : add t d = reading (total t + d) (t.«f_ext» + d) := by
-  unfold add; rw [hide_eq, if_pos ⟨h, hd⟩]; exact if_pos ⟨m, a, b, c⟩
+    (b : total t + d < 68043243392000000000) (c : InRange (t.«f_ext» + d)) : add t d = zoned (reading (total t + d) (t.«f_ext» + d)) t.«f_loc» := by
+  unfold add; rw [hide_eq, if_pos ⟨h, hd⟩, if_pos ⟨m, a, b, c⟩]
 
 theorem add_wall {t : TIME} {d : Int} (h : Valid t) (hd : InRange d)
     (m : ¬ (mono t ∧ 59453308800000000000 ≤ total t + d ∧ total t + d < 68043243392000000000 ∧ InRange (t.«f_ext» + d))) :
-    add t d = if total t + d < -9223372036854775808000000000 then wall (-9223372036854775807000000000 + (total t + d) % 1000000000)
+    add t d = zoned (if total t + d < -9223372036854775808000000000 then wall (-9223372036854775807000000000 + (total t + d) % 1000000000)
       else if 9223372036854775808000000000 ≤ total t + d then wall (9223372036854775807000000000 + (total t + d) % 1000000000)
-      else wall (total t + d) := by
-  unfold add; rw [hide_eq, if_pos ⟨h, hd⟩]; exact if_neg m
+      else wall (total t + d)) t.«f_loc» := by
+  unfold add; rw [hide_eq, if_pos ⟨h, hd⟩, if_neg m]
 
 /-- The time that Add gives, as far as a rule can tell. -/
 theorem add_spec (t : TIME) (d : Int) (h : Valid t) (hd : InRange d) :
@@ -86,7 +86,7 @@ theorem add_spec (t : TIME) (d : Int) (h : Valid t) (hd : InRange d) :
   by_cases c : mono t ∧ 59453308800000000000 ≤ total t + d ∧ total t + d < 68043243392000000000 ∧ InRange (t.«f_ext» + d)
   · rw [add_reading h hd c.1 c.2.1 c.2.2.1 c.2.2.2]
     have r := And.intro c.2.1 c.2.2.1
-    exact ⟨valid_reading r c.2.2.2, .inl ⟨c.1, c.2.1, c.2.2.1, c.2.2.2, mono_reading _ r, reading_ext _ _, total_reading _ r⟩⟩
+    exact ⟨valid_reading r c.2.2.2, .inl ⟨c.1, c.2.1, c.2.2.1, c.2.2.2, mono_reading (t.«f_ext» + d) r, reading_ext (total t + d) _, total_reading (t.«f_ext» + d) r⟩⟩
   · rw [add_wall h hd c]
     split
     · exact ⟨valid_wall (by omega), .inr ⟨c, mono_wall _, .inl ⟨by assumption, total_wall _⟩⟩⟩
@@ -130,8 +130,25 @@ theorem add_plain {t : TIME} {d : Int} (h : Valid t) (m : ¬ mono t) (hd : InRan
     · exact .inr (.inl ⟨a, v, m', s⟩)
     · exact .inr (.inr ⟨a, b, v, m', s⟩)
 
-theorem utc_facts {t : TIME} (h : Valid t) : Valid (utc t) ∧ ¬ mono (utc t) ∧ total (utc t) = total t := by
-  unfold utc; rw [hide_eq, if_pos h]; exact ⟨valid_wall (total_range h), mono_wall _, total_wall _⟩
+/-! These hold by definition: the location is no part of the moment. -/
+theorem zoned_loc (t : TIME) (l : BitVec 64) : (zoned t l).«f_loc» = l := rfl
+theorem moved_loc (t : TIME) (l : BitVec 64) : (moved t l).«f_loc» = l := rfl
+theorem utc_loc (t : TIME) : (utc t).«f_loc» = 0 := rfl
+theorem loc_loc (t : TIME) : (loc t).«f_loc» = 2 := rfl
+theorem add_loc (t : TIME) (d : Int) : (add t d).«f_loc» = t.«f_loc» := rfl
+theorem fromUnix_loc (s n : Int) : (fromUnix s n).«f_loc» = 2 := rfl
+theorem fromMilli_loc (m : Int) : (fromMilli m).«f_loc» = 2 := rfl
+
+theorem moved_facts {t : TIME} (l : BitVec 64) (h : Valid t) : Valid (moved t l) ∧ ¬ mono (moved t l) ∧ total (moved t l) = total t := by
+  unfold moved; rw [hide_eq, if_pos h]; exact ⟨valid_wall (total_range h), mono_wall _, total_wall _⟩
+
+theorem utc_facts {t : TIME} (h : Valid t) : Valid (utc t) ∧ ¬ mono (utc t) ∧ total (utc t) = total t := moved_facts 0 h
+theorem loc_facts {t : TIME} (h : Valid t) : Valid (loc t) ∧ ¬ mono (loc t) ∧ total (loc t) = total t := moved_facts 2 h
+
+theorem nano_total {t : TIME} (h : Valid t) : nano t = total t % 1000000000 := by
+  have a := h.1
+  have b : 0 ≤ nanosecond t := by unfold nanosecond; omega
+  unfold nano; rw [hide_eq, total_eq]; omega
 
 theorem wrap64_range (n : Int) : InRange (wrap64 n) := by
   have a := BitVec.le_toInt (BitVec.ofInt 64 n)
@@ -204,7 +221,7 @@ theorem unixMicro_total {t : TIME} (h : Valid t) : unixMicro t = (BitVec.ofInt 6
 theorem unixNano_total {t : TIME} (h : Valid t) : unixNano t = (BitVec.ofInt 64 (total t - 62135596800000000000)).toInt := by
   unfold unixNano; rw [hide_eq]; exact if_pos h
 
-theorem answer_facts (key : List (BitVec 8)) (part : Nat) :
-    Valid (TIME.mk (answer key part).«f_wall» (answer key part).«f_ext») := (rawAnswer key part).property
+theorem answer_facts (key : List (BitVec 8)) (part : Nat) (l : BitVec 64) :
+    Valid (TIME.mk (answer key part).«f_wall» (answer key part).«f_ext» l) := (rawAnswer key part).property
 
 end RuleTimes

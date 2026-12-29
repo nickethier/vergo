@@ -70,6 +70,7 @@ type copier struct {
 	changes   func(*types.Var) string // says what can change a package variable
 	reads     []string                // variables of Go's library, see elementCalls
 	locks     bool                    // The copy leaves out calls of Lock and Unlock, see locks.go.
+	slices    bool                    // The copy has code of slice_sources.go.
 }
 
 // copyPackage holds the copies of functions of one package.
@@ -125,7 +126,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args
 		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 	}
 	defer func() {
-		about.locks, about.reserves, about.shares = c.locks, c.reserves, c.sharing
+		about.locks, about.slices, about.reserves, about.shares = c.locks, c.slices, c.reserves, c.sharing
 		about.large, about.reads = c.outlines.wanted(), c.reads
 		about.variables = slices.Sorted(maps.Keys(c.variables))
 		if about.first = c.element; c.refused != nil {

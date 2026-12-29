@@ -275,7 +275,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSets|erasedCompare|erasedLog|erasedDigest) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSets|erasedCompare|erasedLog|erasedDigest|erasedSlices) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -930,6 +930,8 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{"string"}
 	case "index-byte", "count-byte":
 		t, args = "int", []string{"string", "uint8"}
+	case zoneOffset, zoneShift:
+		t, args = "int64", []string{locationWord, "int64"}
 	case textSearch:
 		if len(e.Args) != 2 || !longerText(e.Args[1]) && !variableText(e.Args[1]) {
 			return fmt.Errorf("search for a constant text of less than two bytes")

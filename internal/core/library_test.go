@@ -163,7 +163,7 @@ func TestOpaqueMaps(t *testing.T) {
 func TestLibraryRejections(t *testing.T) {
 	const field, moved = "is not modeled", "earlier append or store may have overwritten"
 	for name, want := range map[string]string{
-		"Alias": moved, "Cleared": moved, "Turn": "something else may reach", "Closest": "elements of type float64 that the model cannot compare",
+		"Alias": moved, "Cleared": moved, "Turn": "something else may reach",
 		"Pay": field, "Bus.Publish": field, "Shared": "unsupported argument", "Drop": "unsupported argument",
 		"Text": field, "Label": "StringData",
 	} {

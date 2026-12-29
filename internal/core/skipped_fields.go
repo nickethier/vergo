@@ -169,6 +169,7 @@ type fieldRules struct {
 	bareMaps bool        // maps with elements that have no model, see opaqueMap
 	unknown  bool        // dependencies, see isDependency
 	loggers  bool        // loggers too, see logMethod
+	zones    bool        // locations, see time_zones.go
 	parts    bool        // lists and maps of structs with skipped fields, see partialElement
 	variants *variantSet // interfaces with a model
 

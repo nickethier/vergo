@@ -76,7 +76,7 @@ theorem pack (w : BitVec 64) (d : Int) (h : 0 ≤ d) (l : d < 2^33) :
     show (9223372036854775808 : BitVec 64).toNat = 2^63 from rfl, j]
   omega
 
-theorem raw_strip (t : T) (h : Valid t) : Callee3.Callee2.implementation t = wall (total t) := by
+theorem raw_strip (t : T) (h : Valid t) : Callee3.Callee2.implementation t = zoned (wall (total t)) t.«f_loc» := by
   have s := raw_sec t; unfold Callee1.implementation at s
   unfold Callee3.Callee2.implementation Callee3.Callee2.Callee0.implementation wall
   rw [s]; simp only [flag]
@@ -92,12 +92,12 @@ theorem raw_strip (t : T) (h : Valid t) : Callee3.Callee2.implementation t = wal
     have e : second t = t.«f_ext» := by unfold second mono; rw [if_neg m]
     rw [e]
     cases t with | mk x y =>
-    simp only [TIME.mk.injEq, and_true]
+    simp only [zoned, TIME.mk.injEq, and_true]
     apply BitVec.eq_of_toNat_eq; simp [nanosecond] at *; omega
 /-- What addSec does to a valid second. -/
 
-theorem raw_addSec_wall (w : BitVec 64) (x d : Int) (hw : w.toNat < 2^30) (hx : InRange x) (hd : -9300000000 ≤ d ∧ d ≤ 9300000000) :
-    Callee3.Callee1.implementation ⟨w, x⟩ d = ⟨w, if x + d < -9223372036854775808 then -9223372036854775807 else if 9223372036854775807 < x + d then 9223372036854775807 else x + d⟩ := by
+theorem raw_addSec_wall (w : BitVec 64) (x d : Int) (l : BitVec 64) (hw : w.toNat < 2^30) (hx : InRange x) (hd : -9300000000 ≤ d ∧ d ≤ 9300000000) :
+    Callee3.Callee1.implementation ⟨w, x, l⟩ d = ⟨w, if x + d < -9223372036854775808 then -9223372036854775807 else if 9223372036854775807 < x + d then 9223372036854775807 else x + d, l⟩ := by
   have m : ¬ (w &&& 9223372036854775808 ≠ 0) := by rw [flag]; omega
   unfold InRange at hx
   unfold Callee3.Callee1.implementation
@@ -112,8 +112,8 @@ theorem raw_addSec_wall (w : BitVec 64) (x d : Int) (hw : w.toNat < 2^30) (hx : 
 theorem raw_addSec_mono (t : T) (d : Int) (h : Valid t) (m : mono t) (hd : -9300000000 ≤ d ∧ d ≤ 9300000000) :
     Callee3.Callee1.implementation t d =
       if 0 ≤ second t - 59453308800 + d ∧ second t - 59453308800 + d < 2^33 then
-        ⟨BitVec.ofNat 64 (2^63 + (second t - 59453308800 + d).toNat * 2^30 + t.«f_wall».toNat % 2^30), t.«f_ext»⟩
-      else ⟨BitVec.ofNat 64 (nanosecond t).toNat, second t + d⟩ := by
+        ⟨BitVec.ofNat 64 (2^63 + (second t - 59453308800 + d).toNat * 2^30 + t.«f_wall».toNat % 2^30), t.«f_ext», t.«f_loc»⟩
+      else ⟨BitVec.ofNat 64 (nanosecond t).toNat, second t + d, t.«f_loc»⟩ := by
   have s := raw_strip t h
   unfold Callee3.Callee2.implementation Callee3.Callee2.Callee0.implementation at s
   have f : (t.«f_wall» &&& 9223372036854775808 ≠ 0) := (flag _).mpr m
@@ -124,7 +124,7 @@ theorem raw_addSec_mono (t : T) (d : Int) (h : Valid t) (m : mono t) (hd : -9300
     unfold total; omega
   unfold Callee3.Callee1.implementation Callee3.Callee1.Callee0.implementation Callee3.Callee1.Callee0.Callee0.implementation
   rw [s]
-  simp only [f, if_true, ne_eq, not_false_eq_true, show (1:Nat) < 64 from by decide, show (30:Nat) < 64 from by decide, field, wall, r.1, r.2]
+  simp only [f, if_true, ne_eq, not_false_eq_true, show (1:Nat) < 64 from by decide, show (30:Nat) < 64 from by decide, field, wall, zoned, r.1, r.2]
   have a : (BitVec.ofNat 64 (t.«f_wall».toNat / 2^30 % 2^33)).toInt = second t - 59453308800 := by
     rw [q, BitVec.toInt_ofNat', Int.bmod_def]; omega
   have b : (BitVec.ofInt 64 (second t - 59453308800 + d)).toInt = second t - 59453308800 + d := by
@@ -144,12 +144,12 @@ theorem raw_addSec_mono (t : T) (d : Int) (h : Valid t) (m : mono t) (hd : -9300
     all_goals first | with_reducible rfl | (exfalso; omega) | (exfalso; simp_all; done) | (exfalso; simp_all; omega) | (exfalso; omega)
 def fin (r : T) (d : Int) : T :=
   let e := (BitVec.ofInt 64 (r.«f_ext» + d)).toInt
-  let k := TIME.mk r.«f_wall» e
+  let k := TIME.mk r.«f_wall» e r.«f_loc»
   if (r.«f_wall» &&& 9223372036854775808) ≠ 0 then
     (if d < 0 then (if e > r.«f_ext» then Callee3.Callee2.implementation r else if d > 0 then (if e < r.«f_ext» then Callee3.Callee2.implementation r else k) else k)
      else if d > 0 then (if e < r.«f_ext» then Callee3.Callee2.implementation r else k) else k)
   else r
-def part (t : T) (n : Int) : T := ⟨(t.«f_wall» &&& (~~~1073741823)) ||| BitVec.ofInt 64 n, t.«f_ext»⟩
+def part (t : T) (n : Int) : T := ⟨(t.«f_wall» &&& (~~~1073741823)) ||| BitVec.ofInt 64 n, t.«f_ext», t.«f_loc»⟩
 
 theorem shape (t : T) (d : Int) : Callee3.implementation t d =
     let n := (BitVec.ofInt 32 ((Callee3.Callee0.implementation t) + (BitVec.ofInt 32 (BitVec.ofInt 64 (Int.tmod d (1000000000 : Int))).toInt).toInt)).toInt
@@ -161,7 +161,9 @@ theorem shape (t : T) (d : Int) : Callee3.implementation t d =
 
 theorem part_ext (t : T) (n : Int) : (part t n).«f_ext» = t.«f_ext» := rfl
 
-theorem part_mk (t : T) (n : Int) : part t n = ⟨(part t n).«f_wall», t.«f_ext»⟩ := rfl
+theorem part_loc (t : T) (n : Int) : (part t n).«f_loc» = t.«f_loc» := rfl
+
+theorem part_mk (t : T) (n : Int) : part t n = ⟨(part t n).«f_wall», t.«f_ext», t.«f_loc»⟩ := rfl
 
 theorem part_facts (t : T) (n : Int) (h : Valid t) (a : 0 ≤ n) (b : n < 1000000000) :
     Valid (part t n) ∧ second (part t n) = second t ∧ nanosecond (part t n) = n ∧ (mono (part t n) ↔ mono t) ∧
@@ -187,11 +189,13 @@ theorem wrap_id {x : Int} (h : InRange x) : (BitVec.ofInt 64 x).toInt = x := by
   unfold InRange at h; rw [BitVec.toInt_ofInt, Int.bmod_def]; omega
 
 theorem fin_mono (z : T) (d : Int) (v : Valid z) (m : mono z) (hd : InRange d) :
-    fin z d = if InRange (z.«f_ext» + d) then ⟨z.«f_wall», z.«f_ext» + d⟩ else wall (total z) := by
+    fin z d = if InRange (z.«f_ext» + d) then ⟨z.«f_wall», z.«f_ext» + d, z.«f_loc»⟩ else zoned (wall (total z)) z.«f_loc» := by
   have fl : (z.«f_wall» &&& 9223372036854775808) ≠ 0 := (flag _).mpr m
   have x := v.2.2
+  have sr := raw_strip z v
+  generalize zoned (wall (total z)) z.«f_loc» = other at *
   unfold fin
-  simp only [fl, ne_eq, not_false_eq_true, if_true, raw_strip z v]
+  rw [sr, if_pos fl]
   generalize z.«f_ext» = c at *
   by_cases ov : InRange (c + d)
   · rw [if_pos ov, wrap_id ov]
@@ -225,14 +229,15 @@ theorem fin_add (t : T) (d n q : Int) (h : Valid t) (hd : InRange d) (a : 0 ≤ 
     · rw [if_pos r]
       have zw : (BitVec.ofNat 64 (2^63 + (second t - 59453308800 + q).toNat * 2^30 + n.toNat)).toNat = 2^63 + (second t - 59453308800 + q).toNat * 2^30 + n.toNat := by
         rw [BitVec.toNat_ofNat]; omega
-      have rd : ∀ x, reading (total t + d) x = ⟨BitVec.ofNat 64 (2^63 + (second t - 59453308800 + q).toNat * 2^30 + n.toNat), x⟩ := by
-        intro x; unfold reading; rw [dv.1, dv.2, show second t + q - 59453308800 = second t - 59453308800 + q by omega]
+      have rd : ∀ x, zoned (reading (total t + d) x) t.«f_loc» = ⟨BitVec.ofNat 64 (2^63 + (second t - 59453308800 + q).toNat * 2^30 + n.toNat), x, t.«f_loc»⟩ := by
+        intro x; unfold reading zoned; rw [dv.1, dv.2, show second t + q - 59453308800 = second t - 59453308800 + q by omega]
       have pe := part_ext t n
-      rw [pe, ← rd]
-      have zw : (reading (total t + d) t.«f_ext»).«f_wall».toNat = 2^63 + (second t - 59453308800 + q).toNat * 2^30 + n.toNat := by rw [rd]; exact zw
-      have zx : (reading (total t + d) t.«f_ext»).«f_ext» = t.«f_ext» := by rw [rd]
-      have rw' : ∀ x, reading (total t + d) x = ⟨(reading (total t + d) t.«f_ext»).«f_wall», x⟩ := by intro x; rw [rd, rd]
-      generalize reading (total t + d) t.«f_ext» = z at *
+      rw [pe, part_loc, ← rd]
+      have zw : (zoned (reading (total t + d) t.«f_ext») t.«f_loc»).«f_wall».toNat = 2^63 + (second t - 59453308800 + q).toNat * 2^30 + n.toNat := by rw [rd]; exact zw
+      have zx : (zoned (reading (total t + d) t.«f_ext») t.«f_loc»).«f_ext» = t.«f_ext» := by rw [rd]
+      have rw' : ∀ x, zoned (reading (total t + d) x) t.«f_loc» = ⟨(zoned (reading (total t + d) t.«f_ext») t.«f_loc»).«f_wall», x, t.«f_loc»⟩ := by intro x; rw [rd, rd]
+      have zl : (zoned (reading (total t + d) t.«f_ext») t.«f_loc»).«f_loc» = t.«f_loc» := zoned_loc _ _
+      generalize zoned (reading (total t + d) t.«f_ext») t.«f_loc» = z at *
       have zm : mono z := by unfold mono; rw [zw]; omega
       have zn : nanosecond z = n := by unfold nanosecond; rw [zw]; omega
       have zs : second z = second t + q := by
@@ -240,7 +245,7 @@ theorem fin_add (t : T) (d n q : Int) (h : Valid t) (hd : InRange d) (a : 0 ≤ 
         rw [this, zw]; omega
       have zv : Valid z := ⟨by omega, .inl zm, by rw [zx]; exact h.2.2⟩
       have zt : total z = total t + d := by rw [total_eq, zn, zs, tot]
-      rw [fin_mono z d zv zm hd, zx, zt]
+      rw [fin_mono z d zv zm hd, zx, zt, zl]
       by_cases ov : InRange (t.«f_ext» + d)
       · rw [if_pos ov, add_reading h hd mt (by omega) (by omega) ov, rw']
       · have R := add_wall h hd (fun h => ov h.2.2.2)
@@ -250,16 +255,16 @@ theorem fin_add (t : T) (d n q : Int) (h : Valid t) (hd : InRange d) (a : 0 ≤ 
       have R := add_wall h hd (fun h => r (by omega))
       rw [if_neg (by omega), if_neg (by omega)] at R
       rw [R, fin_plain _ _ (by unfold mono; rw [BitVec.toNat_ofNat]; omega)]
-      unfold wall; rw [dv.1, dv.2]
-  · have pw : part t n = ⟨BitVec.ofNat 64 n.toNat, t.«f_ext»⟩ := by
+      unfold wall zoned; rw [dv.1, dv.2, part_loc]
+  · have pw : part t n = ⟨BitVec.ofNat 64 n.toNat, t.«f_ext», t.«f_loc»⟩ := by
       rw [part_mk, w' mt]
     have se : second t = t.«f_ext» := by unfold second; rw [if_neg mt]
     have nn : (BitVec.ofNat 64 n.toNat).toNat = n.toNat := by rw [BitVec.toNat_ofNat]; omega
     have x3 := h.2.2
     unfold InRange at x3
-    rw [pw, raw_addSec_wall _ _ _ (by rw [nn]; omega) h.2.2 hq, fin_plain _ _ (by unfold mono; rw [nn]; omega)]
-    have wl : ∀ s : Int, wall (s * 1000000000 + n) = ⟨BitVec.ofNat 64 n.toNat, s⟩ := by
-      intro s; unfold wall; rw [show (s * 1000000000 + n) % 1000000000 = n by omega, show (s * 1000000000 + n) / 1000000000 = s by omega]
+    rw [pw, raw_addSec_wall _ _ _ _ (by rw [nn]; omega) h.2.2 hq, fin_plain _ _ (by unfold mono; rw [nn]; omega)]
+    have wl : ∀ s : Int, zoned (wall (s * 1000000000 + n)) t.«f_loc» = ⟨BitVec.ofNat 64 n.toNat, s, t.«f_loc»⟩ := by
+      intro s; unfold wall zoned; rw [show (s * 1000000000 + n) % 1000000000 = n by omega, show (s * 1000000000 + n) / 1000000000 = s by omega]
     rw [add_wall h hd (fun h => mt h.1), dv.2, tot, se]
     by_cases c1 : t.«f_ext» + q < -9223372036854775808
     · rw [if_pos c1, if_pos (by omega)]; exact (wl (-9223372036854775807)).symm
@@ -445,12 +450,21 @@ theorem Source.ToNano.proved (t : T) (h : Valid t) : Source.ToNano.implementatio
   rw [if_pos h, show Callee0.Callee0.implementation t = second t from raw_sec t, show Callee1.implementation t = nanosecond t from raw_nsec t, a, b]
   wraps
 
-theorem Source.UTC.proved (t : T) (h : Valid t) : Source.UTC.implementation t = utc t := by
-  unfold utc; rw [hide_eq, if_pos h]; exact raw_strip t h
+theorem moved_eq (t : T) (l : BitVec 64) (h : Valid t) : moved t l = zoned (Source.Sub.Callee3.Callee2.implementation t) l := by
+  unfold moved; rw [hide_eq, if_pos h, raw_strip t h]; rfl
 
-theorem made (sec nsec : Int) (h : 0 ≤ nsec ∧ nsec < 1000000000) :
-    (TIME.mk (BitVec.ofInt 64 nsec) sec) = wall (sec * 1000000000 + nsec) := by
-  unfold wall
+theorem Source.UTC.proved (t : T) (h : Valid t) : Source.UTC.implementation t = utc t :=
+  (moved_eq t 0 h).symm
+
+theorem Source.Local.proved (t : T) (h : Valid t) : Source.Local.implementation t = loc t :=
+  (moved_eq t 2 h).symm
+
+theorem Source.Nanosecond.proved (t : T) (_ : Valid t) : Source.Nanosecond.implementation t = nano t := by
+  unfold nano; rw [hide_eq]; exact raw_nsec t
+
+theorem made (sec nsec : Int) (l : BitVec 64) (h : 0 ≤ nsec ∧ nsec < 1000000000) :
+    (TIME.mk (BitVec.ofInt 64 nsec) sec l) = zoned (wall (sec * 1000000000 + nsec)) l := by
+  unfold wall zoned
   rw [show (sec * 1000000000 + nsec) % 1000000000 = nsec by omega, show (sec * 1000000000 + nsec) / 1000000000 = sec by omega]
   congr 1; apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat]; omega
 
@@ -470,8 +484,8 @@ theorem Source.FromUnix.proved (sec nsec : Int) (h : InRange sec) (k : InRange n
   have w32 : ∀ x : Int, 0 ≤ x → x < 1000000000 → (BitVec.ofInt 32 x).toInt = x := by
     intro x _ _; rw [BitVec.toInt_ofInt, Int.bmod_def]; omega
   have join : ∀ s n : Int, 0 ≤ n → n < 1000000000 → s = wrap64 (sec + nsec / 1000000000 + 62135596800) → n = nsec % 1000000000 →
-      (TIME.mk (BitVec.ofInt 64 n) s) = wall (wrap64 (sec + nsec / 1000000000 + 62135596800) * 1000000000 + nsec % 1000000000) := by
-    intro s n a b c d; rw [made s n ⟨a, b⟩, c, ← d]
+      (TIME.mk (BitVec.ofInt 64 n) s 2) = zoned (wall (wrap64 (sec + nsec / 1000000000 + 62135596800) * 1000000000 + nsec % 1000000000)) 2 := by
+    intro s n a b c d; rw [made s n 2 ⟨a, b⟩, c, ← d]
   unfold Source.FromUnix.implementation Callee0.implementation
   simp only [q, p, r]
   repeat' split
@@ -495,7 +509,7 @@ theorem Source.FromMilli.proved (msec : Int) (h : InRange msec) : Source.FromMil
   refine (Source.FromUnix.proved _ _ (by unfold InRange; omega) (by unfold InRange; omega)).trans ?_
   unfold fromUnix fromMilli; simp only [hide_eq]
   rw [if_pos ⟨by unfold InRange; omega, by unfold InRange; omega⟩, if_pos h]
-  congr 1; unfold wrap64; rw [wrap_id (by unfold InRange; omega)]; omega
+  congr 2; unfold wrap64; rw [wrap_id (by unfold InRange; omega)]; omega
 
 theorem Source.Add.proved (t : T) (d : Int) (h : Valid t) (k : InRange d) :
     Source.Sub.Callee3.implementation t d = add t d := Source.Sub.raw_add t d h k
