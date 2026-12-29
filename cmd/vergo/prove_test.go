@@ -776,7 +776,7 @@ func RuleIsNil(env map[string]string) bool            { return env != nil || mod
 `
 
 func TestVerifyMapRules(t *testing.T) {
-	if proveShopRules(t, mapSource, mapRules, 14, "RuleIsNil") {
+	if proveShopRules(t, mapSource, mapRules, 14, "") {
 		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
 	}
 }
