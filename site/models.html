@@ -57,7 +57,7 @@
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo setup -quint -lean=false -guide=false</code></pre></div>
 <p>Setup supports Linux and macOS. It shows its plan and asks first. Quint is a download of up to 140 MB. It needs neither Node nor Java, and this guide does not need Lean.</p>
-<p class="note">This guide needs Vergo v0.4.0 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
+<p class="note">This guide needs Vergo v0.4.1 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
 </section>
 
 <section id="code">
@@ -484,7 +484,7 @@ func (s *Seat) current() string {
 <h2>Check pull requests</h2>
 <p>If you already use the <a href="guide.html#ci">GitHub Action</a> for rules, one more setting runs your models as well.</p>
 <p class="name">.github/workflows/vergo.yml, the last step</p>
-<div class="block"><pre tabindex="0"><code data-lang="yaml">      - uses: nickethier/vergo@v0.4.0
+<div class="block"><pre tabindex="0"><code data-lang="yaml">      - uses: nickethier/vergo@v0.4.1
         with:
           quint: true</code></pre></div>
 <p>When the code and a model disagree, the summary shows the steps that led there. It also names every changed model, because a weaker model is easier to pass.</p>
