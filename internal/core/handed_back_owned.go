@@ -48,6 +48,44 @@ func (u *handedUnit) owns(p *handedPlace) bool {
 	return true
 }
 
+// ownLists finds the slices that a rule gets and may write to. Nobody looks at
+// them when the rule is done, so their elements can be the rule's own. That is
+// only right if no other input can lead to the same memory.
+func ownLists(params *types.Tuple) map[int]bool {
+	out := map[int]bool{}
+	for i := range params.Len() {
+		list, ok := params.At(i).Type().Underlying().(*types.Slice)
+		if !ok {
+			continue
+		}
+		elem := list.Elem()
+		overlaps := func(t types.Type) bool {
+			return holdsPart(t, elem) || holdsPart(elem, t) || holdsArray(t, elem) || holdsArray(elem, t)
+		}
+		shares := func(t types.Type) bool {
+			return reachesType(t, func(t types.Type) bool {
+				switch x := t.Underlying().(type) {
+				case *types.Pointer:
+					return overlaps(x.Elem())
+				case *types.Slice:
+					return overlaps(x.Elem())
+				case *types.Interface, *types.Signature:
+					return true // It can hold anything.
+				}
+				return false
+			}, map[types.Type]bool{})
+		}
+		alone := !shares(elem)
+		for j := range params.Len() {
+			alone = alone && (j == i || !shares(params.At(j).Type()))
+		}
+		if alone {
+			out[i] = true
+		}
+	}
+	return out
+}
+
 // require notes that the function needs what it took for granted at its start.
 func (u *handedUnit) require(text string) {
 	if at, ok := u.granted[text]; ok {

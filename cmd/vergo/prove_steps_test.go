@@ -248,6 +248,14 @@ func Pack(mark byte, n uint32) []byte {
 	binary.BigEndian.PutUint32(b[1:], n)
 	return b
 }
+
+func Put(v uint16, buf []byte, off int) bool {
+	if off+2 > len(buf) {
+		return false
+	}
+	binary.BigEndian.PutUint16(buf[off:], v)
+	return true
+}
 `
 
 const messageTests = `package pay
@@ -279,9 +287,19 @@ func RuleBodySize(data []byte) bool {
 func RuleShortBody(data []byte) bool { _, err := ReadBody(data); return len(data) >= 4 || err != nil }
 
 func RuleFalseEmpty(data []byte) bool { _, err := ReadFrame(data); return err == nil || len(data) == 0 }
+
+func RulePutReadsBackShortSlices(v uint16, buf []byte, off int) bool {
+	if off < 0 || off > len(buf) {
+		return true
+	}
+	if !Put(v, buf, off) {
+		return off+2 > len(buf)
+	}
+	return binary.BigEndian.Uint16(buf[off:]) == v
+}
 `
 
 // These rules need the facts about lists of bytes, and go past a loop over the body.
 func TestMessageStepRules(t *testing.T) {
-	proveRules(t, messageSource, messageTests, 5)
+	proveRules(t, messageSource, messageTests, 6)
 }

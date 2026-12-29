@@ -108,6 +108,8 @@ theorem int_bounds {w : Nat} (x : BitVec w) : -(2 ^ (w - 1) : Nat) ≤ x.toInt �
   · simp [BitVec.toInt, BitVec.of_length_zero]
   · have p : (2 ^ (n + 1) : Nat) = 2 * 2 ^ n := by rw [Nat.pow_succ]; omega
     rw [BitVec.toInt]; simp only [Nat.add_sub_cancel]; rw [p] at *; split <;> omega
+/-- Two ways to calculate one index. -/
+theorem same_place {l : List α} {i j : Nat} {d : α} (h : i = j) : l[i]?.getD d = l[j]?.getD d := by rw [h]
 theorem min_l {a b : Int} (h : a ≤ b) : min a b = a := Int.min_eq_left h
 theorem min_r {a b : Int} (h : b ≤ a) : min a b = b := Int.min_eq_right h
 theorem max_l {a b : Int} (h : b ≤ a) : max a b = a := Int.max_eq_left h
@@ -140,14 +142,16 @@ def wordsIn (e : Expr) (found : Array Expr) : Array Expr :=
     return out
 
 /-- Prove a fact about whole numbers from the hypotheses. For omega, each word is
-just a number of its size. -/
-def number? (p : Expr) : MetaM (Option Expr) := do
-  let saved ← saveState
+just a number of its size. The simplifier adds hypotheses of its own inside of a
+branch and can use a result again outside of it, so those are left out. -/
+def number? (p : Expr) : SimpM (Option Expr) := do
+  let last := (← Simp.getContext).lctxInitIndices
+  let saved ← Meta.saveState
   try
     let mut hyps : Array Expr := #[]
     for d in (← getLCtx) do
-      unless d.isImplementationDetail do
-        if ← comparesNumbers d.type then hyps := hyps.push d.toExpr
+      unless d.isImplementationDetail || d.index >= last do
+        if ← comparesNumbers (← instantiateMVars d.type) then hyps := hyps.push d.toExpr
     let mut goal ← instantiateMVars p
     for h in hyps.reverse do goal ← mkArrow (← instantiateMVars (← inferType h)) goal
     let words := wordsIn goal #[]
@@ -167,15 +171,18 @@ def number? (p : Expr) : MetaM (Option Expr) := do
         mkForallFVars #[v] (← mkArrow bound (inside.replace fun e => if e == w then some v else none))
       args := args ++ #[low, w]
     let g ← mkFreshExprSyntheticOpaqueMVar goal
+    let start := (← getLCtx).numIndices
     let (_, g') ← g.mvarId!.intros
     let some g' ← g'.falseOrByContra | return some (mkAppN (← instantiateMVars g) (args.reverse ++ hyps))
-    g'.withContext do Omega.omega (← getLocalHyps).toList g' {}
+    g'.withContext do
+      let facts ← (← getLocalHyps).filterM fun h => return (← h.fvarId!.getDecl).index >= start
+      Omega.omega facts.toList g' {}
     return some (mkAppN (← instantiateMVars g) (args.reverse ++ hyps))
   catch _ =>
     saved.restore
     return none
 
-def rewriteIf (name : Name) (args : Array Expr) (conditions : Nat) : MetaM (Option Simp.Result) := do
+def rewriteIf (name : Name) (args : Array Expr) (conditions : Nat) : SimpM (Option Simp.Result) := do
   let mut h := mkAppN (mkConst name) args
   for _ in [:conditions] do
     let .forallE _ p _ _ ← whnfR (← inferType h) | return none
@@ -402,6 +409,17 @@ simproc_decl takeWhole (List.take _ (_ ++ _)) := fun e => do
   let size ← Simp.simp (← mkAppM ``List.length #[xs])
   let some h ← number? (← mkEq n size.expr) | return .continue
   return .visit { expr := xs, proof? := some (← mkAppM ``take_whole #[xs, ys, ← size.getProof, h]) }
+/-- Close the goal with two hypotheses `p` and `¬ p`. Unlike `contradiction`, this
+does not compute anything, which can reach a limit for a large constant. -/
+elab "opposites" : tactic => withMainContext do
+  let facts ← (← getLCtx).decls.toArray.reduceOption.filterMapM fun d => do
+    if d.isImplementationDetail then return none
+    return some (d.toExpr, ← instantiateMVars d.type)
+  for (h, t) in facts do
+    if let some p := t.not? then
+      if let some (h', _) := facts.find? (·.2 == p) then
+        return ← (← getMainGoal).assign (← mkFalseElim (← getMainTarget) (mkApp h h'))
+  throwError "no opposites"
 
 /-- Settles what the last step of the code returns. -/
 syntax "last_step" : tactic
@@ -425,7 +443,7 @@ def Rules.eval (r : Rules) (e : Expr) : MetaM Simp.Result := do
   let mut theorems := r.ctx.simpTheorems
   for d in ← factsOf do
     theorems ← theorems.addTheorem (.fvar d.fvarId) d.toExpr
-  return (← simp e (r.ctx.setSimpTheorems theorems) r.procs).1
+  return (← simp e (← (r.ctx.setSimpTheorems theorems).setLctxInitIndices) r.procs).1
 
 def isTruth (e : Expr) : Option Bool :=
   if e.isConstOf ``True then some true else if e.isConstOf ``False then some false else none
@@ -666,7 +684,7 @@ def prepare (lemmas : Array Syntax) : TacticM (NameSet × Array (TSyntax ``Lean.
     List.take_zero, List.set_cons_zero, List.set_cons_succ, List.drop_zero, List.take_nil, List.drop_nil,
     List.nil_append, List.append_nil, List.getElem?_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
     List.length_eq_zero_iff, List.isEmpty_iff, Int.toNat_zero, Int.toNat_natCast, Int.natCast_add,
-    Int.natCast_zero, Int.sub_zero, Nat.sub_zero, List.getElem?_take, List.getElem?_drop, List.reduceReplicate]))
+    Int.natCast_zero, Int.sub_zero, Nat.sub_zero, List.getElem?_take, List.getElem?_drop, List.getElem?_set, List.getElem?_append, List.reduceReplicate]))
   return (code, values, aboutBytes)
 
 /-- Try `search` with these lemmas. If it fails, nothing changes. -/
@@ -690,8 +708,9 @@ def attempt (code : NameSet) (lemmas : Array (TSyntax ``Lean.Parser.Tactic.simpL
     IO.setNumHeartbeats used
     throw e
 
-/-- Run the rule with these definitions, and prove it. -/
-elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
+/-- Run the rule with these definitions, and prove it. With `long`, the attempt
+that knows about bytes gets more steps. -/
+elab "run_steps " long:(&"long ")? "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
   let (code, values, aboutBytes) ← prepare lemmas.getElems
   if (← getMainTarget).isAppOf ``Exists then
     -- More passes than a loop with a constant limit usually has.
@@ -707,6 +726,6 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
     -- id. Its checks all need these facts, so nothing else can work.
     attempt code bytes 150000 (some 4000000)
   else
-    try attempt code values 100000 catch _ => attempt code bytes 20000 (some 2000000)
+    try attempt code values 100000 catch _ => attempt code bytes (if long.isSome then 100000 else 20000) (some 2000000)
 
 end RuleSteps

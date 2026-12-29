@@ -22,6 +22,7 @@ rules:
   - {name: RuleAmountOffExact, topic: interfaces}
   - {name: RuleAnnounceEach, topic: contexts and callbacks}
   - {name: RuleAnnounceNeedsSize, topic: contexts and callbacks}
+  - {name: RuleAnyBarcodeReadsBack, topic: binary messages, false: a barcode has only 24 bits}
   - {name: RuleAtoiItoa, topic: examples of real code}
   - {name: RuleAuditKeeps, topic: writing to a log}
   - {name: RuleAuditNeedsLogger, topic: writing to a log, false: a method of a nil logger panics}
@@ -30,6 +31,8 @@ rules:
   - {name: RuleBackoffCapped, topic: slices and loops}
   - {name: RuleBadHoldTimeIsZero, topic: standard library parsing}
   - {name: RuleBankKeepsTotal, topic: structs in fields}
+  - {name: RuleBarcodeKeepsRest, topic: binary messages}
+  - {name: RuleBarcodeReadsBack, topic: binary messages}
   - {name: RuleBestOfTwoNotNegative, topic: unknown dependencies}
   - {name: RuleBestOfferNotNegative, topic: unknown dependencies}
   - {name: RuleBestOfferSame, topic: unknown dependencies, false: the offers can change between two calls}
@@ -477,6 +480,7 @@ rules:
   - {name: RuleSheetStart, topic: tables and map helpers}
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
+  - {name: RuleShelfReadsBack, topic: binary messages}
   - {name: RuleShelfShortens, topic: slices and loops}
   - {name: RuleShelfSlotsDiffer, topic: shifts and bit masks}
   - {name: RuleShelfStartsWithName, topic: text built in pieces}
@@ -526,6 +530,7 @@ rules:
   - {name: RuleSupplierNamesFew, topic: unknown dependencies, false: the offers can change between two calls}
   - {name: RuleSurchargeNotNegative, topic: functions as values, false: a very large price wraps around}
   - {name: RuleTableAdd, topic: examples of real code}
+  - {name: RuleTagKeepsShelf, topic: binary messages}
   - {name: RuleTagLineOfTwo, topic: text built in pieces}
   - {name: RuleTagLineStarts, topic: text built in pieces}
   - {name: RuleTagLinkNoAmpersand, topic: standard library parsing, false: PathEscape keeps the character &}

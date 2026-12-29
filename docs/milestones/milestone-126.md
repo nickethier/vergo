@@ -46,6 +46,24 @@ Go's type checker checks the new code, and Vergo translates it like any other pa
 
 **Reads into a buffer.** `r.Read(buf)`, `io.ReadFull`, `copy`, `binary.BigEndian.PutUint16` and a helper that writes to its slice argument all give the buffer a new value.
 
+**Buffers of a rule.** An encoder writes at an offset into a buffer that it gets, and a rule about it usually takes that buffer as an input:
+
+```go
+func RuleShelfReadsBack(shelf uint16, buf []byte, off int) bool {
+	if off < 0 || off > len(buf) {
+		return true
+	}
+	end, err := PutShelf(shelf, buf, off)
+	if err != nil {
+		return off+2 > len(buf)
+	}
+	got, next, err := ReadShelf(buf, off)
+	return err == nil && got == shelf && next == end
+}
+```
+
+Nobody looks at the inputs of a rule when it is done, so the new code of the rule works on a list of its own.
+
 **Limits.** `io.LimitReader(r, n)` works with each of these reads and with `io.ReadAll`.
 
 **Known readers.** In `r.(io.ByteReader)`, the type of the reader is known through any number of calls, so only the branch that Go takes stays.
@@ -56,6 +74,7 @@ Go's type checker checks the new code, and Vergo translates it like any other pa
 
 * **One name at a time.** The new code does what the old code did if each struct and each buffer that changes has one name while it changes. Vergo rejects a call that gets a changed struct twice, as in `both(&c, &c)`, and a call that can also reach the changed struct through another argument.
 * **A buffer has its memory for itself.** A call can fill a slice only if no other slice uses its memory. Vergo follows this through fields, results and loops. It rejects `Alias` and `Twice`.
+* **A rule's buffer is the only way to its memory.** Vergo looks at the types of all inputs. It rejects a rule that writes to a slice if another input could share memory with it: a slice or a pointer with the same elements, also inside other types, an interface, or a function.
 * **The order of calls stays.** Go leaves open whether `int(c.byte()) + c.pos` reads the position before the call or after it. Vergo rejects `Order`.
 * **The library is the one that Vergo knows.** The short forms of `io.ReadFull` and of `binary.Read` for numbers apply only if their source is the known text. Vergo gives up on a Go version that changes it.
 
@@ -86,7 +105,9 @@ Compiled Go is compared with both.
 
 ## Effect on the benchmarks
 
-The [rules benchmark](../rule-coverage.md) gains eleven rules about [manifests](../../testdata/rules/shop/manifests.go). Vergo accepts all of them and proves seven. It finds a failing input for the one that is false on purpose. The other three need more time than the limit allows, or a fact about lengths that the prover does not find.
+The [rules benchmark](../rule-coverage.md) gains five rules about [tags](../../testdata/rules/shop/tags.go) that a function writes into a buffer. Vergo proves the four true ones and finds a failing input for the fifth. A number that is read back from a buffer of nearly 2^63 bytes would be wrong, because `off+2` wraps around, so these proofs use the [assumption about the length of slices](milestone-131.md).
+
+It also gains eleven rules about [manifests](../../testdata/rules/shop/manifests.go). Vergo accepts all of them and proves seven. It finds a failing input for the one that is false on purpose. The other three need more time than the limit allows, or a fact about lengths that the prover does not find.
 
 ## Checks
 

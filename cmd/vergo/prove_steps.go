@@ -39,6 +39,7 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 	}
 	var values []string
 	result := caseResult(model, contract)
+	last := "  | contradiction | omega | ((repeat' split_if) <;> first | omega | settle)))\n"
 	if loops {
 		values, result = modelDefinitions(model), "Step.done.injEq"
 		steps := "    | run_steps [" + strings.Join(values, ", ") + "]\n"
@@ -57,15 +58,24 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 				values = append(values, name)
 			}
 		}
-		proof = strings.Replace(proof, names[0], "  try run_steps ["+strings.Join(values, ", ")+"]\n"+names[0], 1)
+		if strings.Contains(model, "def indexByte ") {
+			values = append([]string{"index_absent"}, values...)
+		}
+		steps := "run_steps ["
+		if packsBytes(model) {
+			steps = "run_steps long ["
+			if strings.Contains(proof, "import RuleBits\n") {
+				// A number that the rule writes as bytes and reads back.
+				last = "  | opposites | omega | ((repeat' split_if) <;> first | omega | exact same_place (by omega) | bits | settle) | contradiction))\n"
+			}
+		}
+		proof = strings.Replace(proof, names[0], "  try "+steps+strings.Join(values, ", ")+"]\n"+names[0], 1)
 	}
-	last := `macro_rules | ` + "`(tactic| last_step) => `" + `(tactic| (
+	last = `macro_rules | ` + "`(tactic| last_step) => `" + `(tactic| (
   (try simp only [` + result + `, reduceCtorEq, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]) <;> first
-  | contradiction | omega | ((repeat' split_if) <;> first | omega | settle)))
-`
+` + last
 	if strings.Contains(model, "def indexByte ") && !loops {
 		last = absentByte + last
-		proof = strings.Replace(proof, "  try run_steps [", "  try run_steps [index_absent, ", 1)
 	}
 	module, name := stepsModule, "RuleSteps"
 	if loops && readsMessages(model) {
@@ -88,6 +98,12 @@ const absentByte = `theorem index_absent (xs : List (BitVec 8)) (c : BitVec 8) (
     rw [List.findIdx?_eq_none_iff]; intro x hx; simp only [beq_eq_false_iff_ne]; intro same; exact h (same ▸ hx)
   simp only [Vergo.indexByte, this]
 `
+
+// packsBytes reports whether a model writes the bytes of numbers into a list or
+// reads them, with a byte order or with shifts of its own.
+func packsBytes(model string) bool {
+	return readsMessages(model) || usesBits(model) && strings.Contains(model, ".set (")
+}
 
 // provedTheorem finds the theorem of a proof, with the names that it opens.
 var provedTheorem = regexp.MustCompile(`(?m)^(open \w+ in\n)*theorem proved `)
