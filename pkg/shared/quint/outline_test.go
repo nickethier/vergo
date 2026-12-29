@@ -90,9 +90,9 @@ func TestOutlineMatchesTraces(t *testing.T) {
 	}
 	for _, spec := range []string{
 		"testdata/steps.qnt",
-		"../../examples/distributed/outbox/verify/outbox.qnt",
-		"../../examples/distributed/fenced/verify/fenced.qnt",
-		"../../examples/distributed/probe/verify/probe.qnt",
+		"../../../examples/distributed/outbox/verify/outbox.qnt",
+		"../../../examples/distributed/fenced/verify/fenced.qnt",
+		"../../../examples/distributed/probe/verify/probe.qnt",
 	} {
 		t.Run(filepath.Base(spec), func(t *testing.T) {
 			o, err := r.Outline(t.Context(), spec, "", "safe")
