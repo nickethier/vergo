@@ -92,6 +92,10 @@ func run(write bool, since string, native bool, only, part string) error {
 	if part != "" && since == "" {
 		return errors.New("-part needs -since")
 	}
+	selected, err := regexp.Compile(only)
+	if err != nil {
+		return err
+	}
 	pins, err := readPins(pinFile)
 	if err != nil {
 		return fmt.Errorf("run rulebench from the repository root: %w", err)
@@ -100,10 +104,7 @@ func run(write bool, since string, native bool, only, part string) error {
 		if only, err = partOf(pins, part); err != nil {
 			return err
 		}
-	}
-	selected, err := regexp.Compile(only)
-	if err != nil {
-		return err
+		selected = regexp.MustCompile(only)
 	}
 	work, err := os.MkdirTemp("", "vergo-rulebench-*")
 	if err != nil {
