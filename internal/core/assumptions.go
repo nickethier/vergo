@@ -129,7 +129,7 @@ func (r *RuleAssumptions) Full() []string {
 		return lines
 	}
 	names := slices.Compact(slices.Sorted(slices.Values(r.variables)))
-	return append(lines, fmt.Sprintf("These package variables keep the values that they get when the program starts: %s. Vergo checked the Go code of their package, and looked for changes in the other packages that the checked code needs. A package that it does not need, or a linker flag, could still change them.", strings.Join(names, ", ")))
+	return append(lines, fmt.Sprintf("These package variables keep the values that they get when the program starts: %s. Vergo checked the Go code of their package, and looked for changes in the other packages that the checked code needs. A package that it does not need, code that gets one of their lists from a function or a struct, or a linker flag, could still change them.", strings.Join(names, ", ")))
 }
 
 // trustedCode restates an assumption about trusted Go code without the path of

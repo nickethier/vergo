@@ -784,7 +784,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Op != paddedText && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.Op != paddedText && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Op != paddedText && !sharedList(e) && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.Op != paddedText && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type

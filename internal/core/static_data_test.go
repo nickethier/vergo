@@ -40,7 +40,7 @@ func TestStaticDataRejections(t *testing.T) {
 		"Chosen":       "unresolved phi",
 		"Changed":      "unsupported SSA instruction",
 		"ReadRaised":   "seats" + fixed + "Raise can change it",
-		"ReadRenamed":  "names" + fixed + "Rename can change it",
+		"ReadRenamed":  "names" + fixed + "rename can change it",
 		"TwoTables":    "unresolved return",
 		"Compare":      "comparison of a pointer into a package table with another pointer",
 		"Merged":       "unresolved",

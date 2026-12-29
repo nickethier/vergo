@@ -95,6 +95,9 @@ func (o *ownership) ownMemory(e *Expr) (origin, bool) {
 		return origin{}, false
 	}
 	base, _ := source(e)
+	if sharedList(base) {
+		return origin{}, false
+	}
 	switch base.Op {
 	case "list", "make":
 		return origin{owned: true}, true
