@@ -755,7 +755,7 @@ func RuleElsewhere(x bool) bool {
 	if r := results["RuleGuard"]; r.Status != Passed || r.Early == 0 || r.Early >= r.Tried || r.EarlyAt.Line != 4 && r.EarlyAt.Line != 5 {
 		t.Errorf("some: %+v", r)
 	}
-	if r := results["RuleAll"]; r.Status != Passed || r.Early != r.Tried || r.Tried != 5000 {
+	if r := results["RuleAll"]; r.Status != BarelyTested || r.Early != r.Tried || r.Tried != 5000 {
 		t.Errorf("all: %+v", r)
 	}
 	if r := results["RuleLate"]; r.Status != Broken || r.Call() != "RuleLate(x=1000)" {
@@ -763,5 +763,30 @@ func RuleElsewhere(x bool) bool {
 	}
 	if r := tryAll(t, dir, "example.org/pay_test")["RuleElsewhere"]; r.Status != Passed || r.Early == 0 || r.EarlyAt.File != "external_test.go" {
 		t.Errorf("external: %+v", r)
+	}
+}
+
+func TestBarely(t *testing.T) {
+	for _, tc := range []struct {
+		tried, early int
+		want         bool
+		text         string
+	}{
+		{10000, 0, false, "No failing input in 10000 tries."},
+		{10000, 9900, false, "No failing input in 10000 tries."},
+		{10000, 9901, true, "No failing input in 10000 tries. But only 99 of them got past an early return true."},
+		{10000, 9999, true, "No failing input in 10000 tries. But only 1 of them got past an early return true."},
+		{10000, 10000, true, "No failing input in 10000 tries. But all of them ended at an early return true, so the rest of the rule was never checked."},
+		// A slow rule gets few inputs, and -n can ask for few or many.
+		{60, 30, false, "No failing input in 60 tries."},
+		{12, 0, false, "No failing input in 12 tries."},
+		{1000000, 999000, false, "No failing input in 1000000 tries."},
+	} {
+		if got := Barely(tc.tried, tc.early); got != tc.want {
+			t.Errorf("Barely(%d, %d) = %v", tc.tried, tc.early, got)
+		}
+		if got := NoFailure(tc.tried, tc.early); got != tc.text {
+			t.Errorf("NoFailure(%d, %d) = %q", tc.tried, tc.early, got)
+		}
 	}
 }

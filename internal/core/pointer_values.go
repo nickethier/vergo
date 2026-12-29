@@ -86,8 +86,14 @@ func valuePointer(t types.Type) types.Type {
 	return types.Unalias(ptr.Elem())
 }
 
-// valuePointer also handles pointers to type parameters.
-func (l *lowering) valuePointer(t types.Type) types.Type { return valuePointer(l.resolve(t)) }
+// valuePointer also handles pointers to type parameters. A logger from outside is
+// no pointer here, see isLogger.
+func (l *lowering) valuePointer(t types.Type) types.Type {
+	if t = l.resolve(t); l.graph != nil && l.loggers && isLogger(t) {
+		return nil
+	}
+	return valuePointer(t)
+}
 
 // usesPointers reports whether f, or a function that it calls, handles a pointer
 // that is a value at all.
@@ -289,7 +295,7 @@ func (s *skipSet) models(holder, t types.Type) bool {
 	if !s.values && s.variants.covers(t) {
 		return !s.reachesStruct(t, types.Unalias(holder))
 	}
-	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t) || s.parts && (s.maps || !isGoMap(t)) && s.partialElement(t)
+	return modeledField(t, s.pointer) || s.maps && s.mapField(holder, t) || s.bareMaps && opaqueMap(t) != nil || s.unknown && isDependency(t) || s.loggers && isLogger(t) || s.parts && (s.maps || !isGoMap(t)) && s.partialElement(t)
 }
 
 // isAddress reports whether v names a place inside another variable, so it is

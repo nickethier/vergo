@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"go/types"
 	"strings"
@@ -101,22 +102,25 @@ func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			c, ok := inst.(*ssa.Call)
-			if !ok || !errorConstructor(c.Call.StaticCallee()) && !textConstructor(c.Call.StaticCallee()) || nilConstant(c.Call.Args[1]) {
+			if !ok || !printsText(c.Call.StaticCallee()) || nilConstant(c.Call.Args[printedList(c.Call.StaticCallee())]) {
 				continue
 			}
 			parts, boxes := errorfParts(c)
 			out.prints[c] = printsUnknown(c)
 			if parts == nil {
-				if !anyList(c.Call.Args[1]) {
+				if !anyList(c.Call.Args[printedList(c.Call.StaticCallee())]) || writesLog(c.Call.StaticCallee()) {
 					out.refused[c] = formatter(c) + " with a slice of arguments"
 				}
 				continue
 			}
 			problem := ""
 			for _, box := range boxes {
-				if problem = g.argumentProblem(resolve(box)); problem != "" {
+				if problem = cmp.Or(g.argumentProblem(resolve(box)), logProblem(c.Call.StaticCallee(), resolve(box))); problem != "" {
 					break
 				}
+			}
+			if problem == "" && out.prints[c] && writesLog(c.Call.StaticCallee()) {
+				problem = "fmt.Errorf argument of an unknown type"
 			}
 			for _, p := range parts {
 				out.parts[p] = c
@@ -134,8 +138,10 @@ func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type
 	return out
 }
 
-// formatter names the function of fmt that c calls.
-func formatter(c *ssa.Call) string { return "fmt." + c.Call.StaticCallee().Name() }
+// formatter names the function that c calls.
+func formatter(c *ssa.Call) string {
+	return c.Call.StaticCallee().Pkg.Pkg.Name() + "." + c.Call.StaticCallee().Name()
+}
 
 // formats returns the call that inst prepares or is, unless the model needs the
 // text that the call makes.
@@ -147,7 +153,7 @@ func (l *lowering) formats(inst ssa.Instruction) *ssa.Call {
 	if c == nil {
 		c, _ = inst.(*ssa.Call)
 	}
-	if c == nil || !errorConstructor(c.Call.StaticCallee()) && !(textConstructor(c.Call.StaticCallee()) && l.messageOnly(c)) {
+	if c == nil || !printsText(c.Call.StaticCallee()) || textConstructor(c.Call.StaticCallee()) && !l.messageOnly(c) {
 		return nil
 	}
 	return c
@@ -157,7 +163,7 @@ func (l *lowering) formats(inst ssa.Instruction) *ssa.Call {
 // no particular order after the allocation, and the type of each argument whose
 // methods the call can run, except errors. It returns nil if anything else can use the array.
 func errorfParts(c *ssa.Call) (parts []ssa.Instruction, boxes []types.Type) {
-	whole, ok := c.Call.Args[1].(*ssa.Slice)
+	whole, ok := c.Call.Args[printedList(c.Call.StaticCallee())].(*ssa.Slice)
 	if !ok || whole.Low != nil || whole.High != nil || whole.Max != nil || len(*whole.Referrers()) != 1 {
 		return nil, nil
 	}
@@ -443,7 +449,7 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 		return false, refuse(problem)
 	}
 	if l.errorf.parts[inst] == nil {
-		if parts, _ := errorfParts(c); parts == nil && !nilConstant(c.Call.Args[1]) && l.value(env, c.Call.Args[1]) == nil {
+		if list := c.Call.Args[printedList(c.Call.StaticCallee())]; !nilConstant(list) && !fillsList(c) && l.value(env, list) == nil {
 			return false, refuse(formatter(c) + " with a slice of arguments that has no model")
 		}
 		if l.errorf.prints[c] {
@@ -491,6 +497,12 @@ func (l *lowering) formattedError(v ssa.Value) string {
 		l.p.Erased |= erasedNumError
 	}
 	return problem
+}
+
+// fillsList reports whether the function makes the list of arguments for c.
+func fillsList(c *ssa.Call) bool {
+	parts, _ := errorfParts(c)
+	return parts != nil
 }
 
 func makesError(v ssa.Value) bool {

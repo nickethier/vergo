@@ -95,6 +95,12 @@ func CompOrder(xs []int) (int, int) {
 	})
 	return n, first + len(d)
 }
+func CompDrop(xs []int) []int  { c := slices.Clone(xs); slices.Compact(c); return c }
+func CompDropLen(xs []int) int { c := slices.Clone(xs); slices.Compact(c); return len(c) }
+func CompFloat(a, b int8) int {
+	x, y := float64(a), float64(b)
+	return len(slices.Compact([]float64{x, y, y, x, 0, -x}))
+}
 func CompText(xs []string) []string { return slices.Compact(slices.Clone(xs)) }
 func CompRec(a, b, c, d int8) int {
 	ts := slices.Compact([]T{{a, b}, {c, d}, {a, b}, {a, b}})

@@ -82,17 +82,26 @@ func (p *Program) supportedList(t string) bool {
 	return ok && (record || elem == "string" || elem == "bool" || float(elem))
 }
 
-// recordMap reports whether t is a map that a record can hold. Its elements are
-// plain, so that the schema has no cycle.
+// recordMap reports whether t is a map that a record can hold.
 func recordMap(p *Program, t string) bool {
 	key, elem, ok := mapType(t)
-	return ok && mapKey(key) && (mapAtom(elem) || plainRecord(p.Records, elem))
+	return ok && mapKey(key) && p.mapElement(elem)
 }
 
-// plainRecord reports whether id is a struct of atoms.
-func plainRecord(records map[string]Record, id string) bool {
-	r, ok := records[id]
-	return ok && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !mapAtom(f.Type) })
+// innermost returns the type of the elements of a map that is no map itself,
+// without the slice around it.
+func innermost(t string) string {
+	for {
+		_, elem, ok := mapType(t)
+		if !ok {
+			break
+		}
+		t = elem
+	}
+	if elem, ok := listElem(t); ok {
+		return elem
+	}
+	return t
 }
 
 type recordDetails struct {
@@ -123,8 +132,8 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		r := records[id]
 		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(recordBase(id), "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer && !r.Variant, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
-		if id == errorRecord {
-			d.receiver = true // It never changes. validatePointers looks at what it holds.
+		if r.Variant {
+			d.receiver = true // It never changes. validatePointers looks at what an error holds.
 		}
 		for _, f := range r.Fields {
 			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type) && f.Type != dependencyFlag, snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type) || f.Type == dependencyFlag}
@@ -135,6 +144,12 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 					return recordDetails{}, err
 				}
 			} else if elem, ok := listElem(f.Type); ok && records[elem].Fields != nil {
+				inner, err := visit(elem, depth+1)
+				if err != nil {
+					return recordDetails{}, err
+				}
+				member.size, member.depth = member.size+inner.size, inner.depth
+			} else if elem := innermost(f.Type); records[elem].Fields != nil {
 				inner, err := visit(elem, depth+1)
 				if err != nil {
 					return recordDetails{}, err
@@ -260,7 +275,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSlices) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSets|erasedCompare|erasedLog|erasedSlices) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -542,7 +557,8 @@ func (v *validation) program(p *Program) error {
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
 	}
-	if p.calculatesFloats() && p.readsUnknownBits(slices.Repeat([]bool{true}, len(p.Inputs))) {
+	unknown := p.calculatesFloats() || p.floatOp(func(e *Expr) bool { return floatOrders(e.Op) })
+	if unknown && p.readsUnknownBits(slices.Repeat([]bool{true}, len(p.Inputs))) {
 		return fmt.Errorf("unsupported use of the bits of a floating-point number beside arithmetic, which does not say which NaN it returns")
 	}
 	if slices.Contains(b.used, false) {
@@ -897,7 +913,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		defer func() { b.params = old }()
 		b.params = []string{sequenceElem(t), sequenceElem(t)}
 		args = []string{t}
-		if sorters[e.Value].order != "sort" {
+		if sorters[e.Value].compares() {
 			args = append(args, b.p.callee(e.ID).Inputs...)
 		}
 	case "append":
@@ -917,8 +933,8 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	case zoneOffset, zoneShift:
 		t, args = "int64", []string{locationWord, "int64"}
 	case textSearch:
-		if len(e.Args) != 2 || !longerText(e.Args[1]) {
-			return fmt.Errorf("search for a text that is not a constant of two or more bytes")
+		if len(e.Args) != 2 || !longerText(e.Args[1]) && !variableText(e.Args[1]) {
+			return fmt.Errorf("search for a constant text of less than two bytes")
 		}
 		t, args = "int", []string{"string", "string"}
 	case decimalText, paddedText:
@@ -1020,7 +1036,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		if e.Op == mapList {
 			elem = key
 		}
-		if !ok || !mapKey(key) || len(b.p.slicePlaces(elem)) != 0 {
+		if !ok || !mapKey(key) || b.p.elementSlices(elem) {
 			return fmt.Errorf("invalid list from %.32q", e.Args[0].Type)
 		}
 		if t = "[]" + elem; !isSequence(t) {
@@ -1067,7 +1083,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected a float64 whole number")
 		}
 		args = []string{t}
-	case "float-add", "float-sub", "float-mul", "float-div":
+	case "float-add", "float-sub", "float-mul", "float-div", "float-min", "float-max":
 		if !float(t) {
 			return fmt.Errorf("expected floating-point arithmetic")
 		}

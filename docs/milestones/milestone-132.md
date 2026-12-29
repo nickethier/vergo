@@ -20,6 +20,7 @@ func (l *Lineup) Add(t time.Time) {
 
 * The new element is at its position.
 * The elements before it stay where they were, and the others move by one.
+* The list has one more element. This proof uses the [limit on the length of slices](milestone-131.md).
 * `slices.CompactFunc` gives a list that is not longer.
 
 The last proofs needed a new step in the prover. It finds the part of a joined list that a position belongs to, and compares positions instead of elements.
@@ -29,6 +30,8 @@ The last proofs needed a new step in the prover. It finds the part of a joined l
 `slices.Insert` asks for the capacity of its list and then works in place or in new memory. `slices.Compact` writes to the list from which it reads. The model of a list has no capacity, so Vergo [uses other code](../../internal/core/slice_sources.go) for the three functions, which gives the same result. It does this only if your Go has the code that it knows, and Go 1.26 and Go 1.27 have it.
 
 Nothing proves that both do the same, so this is an assumption. Every report about a rule that uses one of these functions names it. Tests compare the results with real Go.
+
+For strings, Booleans and integers, `slices.Compact` uses [the model of milestone 127](milestone-127.md), with the same assumption. The other types of elements use the shorter code.
 
 What happens to the old list is not a part of this assumption. Go can overwrite its elements or not, so Vergo rejects code that reads the old list afterwards, or that changes one of the two lists while the other is in use:
 
@@ -40,7 +43,6 @@ return a[1] // x, or the old element
 ## Limits
 
 * Rules that need a loop over the result mostly stay `unproved`. Examples are that a sorted list is still sorted after an insert, and that `slices.Compact` loses no element.
-* `len(slices.Insert(a, i, x)) == len(a)+1` stays `unproved`, as for `append`. The model allows a list with 1<<63 - 1 elements, for which the sum overflows. Write `len(...) > len(a)`.
 * `slices.Insert(a, i, a...)`, with elements of the same list, is rejected.
 
 ## Checks

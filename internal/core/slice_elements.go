@@ -29,11 +29,25 @@ import (
 
 // elementCalls is what the copies for one root do with pointers to elements.
 type elementCalls struct {
-	first    token.Pos         // the first call that gets one, if any
-	refused  *instructionError // why a copy still has such a pointer, or nil
-	locks    bool              // The copies leave out calls of Lock and Unlock.
-	slices   bool              // The copies have code of slice_sources.go.
-	reserves token.Pos         // a statement that moved a slice to larger memory, if any, see reserved_capacity.go
+	first     token.Pos         // the first call that gets one, if any
+	refused   *instructionError // why a copy still has such a pointer, or nil
+	locks     bool              // The copies leave out calls of Lock and Unlock.
+	slices    bool              // The copies have code of slice_sources.go.
+	large     bool              // A copy with outlined branches would be smaller.
+	variables []string          // package variables with functions, see function_tables.go
+	reads     []string          // variables of Go's library that a copy lists by name, see library_stands.go
+	reserves  token.Pos         // a statement that moved a slice to larger memory, if any, see reserved_capacity.go
+}
+
+// record adds what the model leaves out to its assumptions.
+func (c elementCalls) record(p *Program) {
+	if c.locks {
+		p.Erased |= erasedLocks
+	}
+	if c.slices {
+		p.Erased |= erasedSlices
+	}
+	p.readsTables(slices.Concat(c.variables, c.reads))
 }
 
 // check rejects a model that changes elements of a slice argument. Code that

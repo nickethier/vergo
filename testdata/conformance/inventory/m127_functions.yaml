@@ -1,0 +1,4 @@
+fee: {challenges: [step-too-early]}
+missing: {challenges: [another-function]}
+judge: {challenges: [not-last]}
+wrapped: {challenges: [first-wrapper-inside]}

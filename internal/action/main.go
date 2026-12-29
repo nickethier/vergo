@@ -40,6 +40,7 @@ type rule struct {
 		Location *core.Location `json:"location"`
 	} `json:"reason"`
 	Tried    int `json:"tried"`
+	Early    int `json:"early_returns"`
 	Warnings []struct {
 		Message string `json:"message"`
 	} `json:"warnings"`

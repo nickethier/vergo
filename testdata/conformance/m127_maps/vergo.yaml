@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: stock
+    package: example.org/vergo/conformance/m127/maps
+    func: Stock
+    contract: verify/Stock.lean
+    proof: verify/StockProof.lean
+  - name: history
+    package: example.org/vergo/conformance/m127/maps
+    func: History
+    contract: verify/History.lean
+    proof: verify/HistoryProof.lean
+  - name: kind
+    package: example.org/vergo/conformance/m127/maps
+    func: Kind
+    contract: verify/Kind.lean
+    proof: verify/KindProof.lean
+  - name: unmade
+    package: example.org/vergo/conformance/m127/maps
+    func: Unmade
+    contract: verify/Unmade.lean
+    proof: verify/UnmadeProof.lean

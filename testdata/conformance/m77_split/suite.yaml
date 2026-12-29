@@ -3,7 +3,7 @@ name: m77_split
 features: [type.slice, type.string, func.call, builtin.append_copy]
 packages:
   - path: example.org/vergo/conformance/m77
-    candidates: [Parts, Name, Setting, Has, extend]
+    candidates: [Parts, Name, Setting, Has, Variable, extend]
     blockers:
       - selector: Both
         code: unsupported_extraction
@@ -14,9 +14,6 @@ packages:
       - selector: Behind
         code: unsupported_extraction
         feature: type.slice
-      - selector: Variable
-        code: unsupported_callee
-        feature: func.call
 challenges:
   - name: cuts-again
     package: example.org/vergo/conformance/m77

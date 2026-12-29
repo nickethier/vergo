@@ -38,3 +38,7 @@ func RuleMovedKeepsNumber(ids []int, at, id, k int) bool {
 func RuleMovedShiftsRest(ids []int, at, id, k int) bool {
 	return at < 0 || k < at || k >= len(ids) || Moved(ids, at, id)[k+1] == ids[k]
 }
+
+func RuleMovedAddsOne(ids []int, at, id int) bool {
+	return at < 0 || at > len(ids) || len(Moved(ids, at, id)) == len(ids)+1
+}

@@ -1,0 +1,66 @@
+name: Vergo macOS
+
+# The other workflows prove rules on Linux only. This one does it on a Mac,
+# with Apple silicon and with Intel. It takes too long for every pull request.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 9 * * 0"
+  pull_request:
+    paths:
+      - .github/workflows/macos.yml
+      - .github/workflows/try-macos.sh
+      - internal/lean/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proofs:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin/arm64
+            runner: macos-26
+            rules: ""
+          - platform: darwin/amd64
+            runner: macos-15-intel
+            # Some of the rules. All 393 took 80 minutes on this
+            # slower machine in 2026, and the models are the same as on Linux.
+            rules: "^Rule[A-C]"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Check the platform
+        run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
+
+      - name: Run the release, setup, demo and verify
+        run: sh .github/workflows/try-macos.sh
+
+      # The page has the results on Linux. A rule that is settled there must be
+      # settled here too.
+      - name: Compare the rules benchmark with Linux
+        if: ${{ !cancelled() }}
+        env:
+          RULES: ${{ matrix.rules }}
+        run: |
+          set -eu
+          go run ./cmd/vergo setup -yes -guide=false -library=false
+          go run ./internal/rulebench -native -run "$RULES"

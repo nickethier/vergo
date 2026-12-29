@@ -1,6 +1,6 @@
 # Vergo commands
 
-Most people need `rules`, `try` and `verify`. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one.
+Most people need `rules`, `try` and `verify`. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one.
 
 ## Everyday commands
 
@@ -11,7 +11,7 @@ Most people need `rules`, `try` and `verify`. `vergo help` lists the everyday co
 | `vergo try` | Look for inputs that break them, without Lean | [Rules in Go](rules.md) |
 | `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
 | `vergo setup` | Install Lean, build the proof library and write a skill for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
-| `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there | |
+| `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there. Exits 1 without Lean only with `-require-lean` | |
 | `vergo scan ./...` | [Suggest functions and Go rules](rules.md#find-a-place-to-start) to start with. `--all` lists every function | |
 | `vergo version` | Show the installed version | |
 
@@ -54,7 +54,7 @@ Start with the [distributed systems overview](distributed.md). The [Quint testin
 | `vergo replay -target ID FILE` | Replay a trace against the Go code |
 | `vergo hunt -target ID` | [Search longer](quint-testing.md#search-for-longer) for bugs that `verify` misses |
 | `vergo shrink` | Find fewer steps that fail in the same way |
-| `vergo regress` | Keep reviewed traces as regression tests |
+| `vergo regress` | Keep reviewed traces as regression tests, and update them after a change of the model |
 | `vergo temporal` | Look into temporal properties with TLC |
 
 ### Work on one function without vergo.yaml

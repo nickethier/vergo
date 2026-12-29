@@ -3,7 +3,6 @@ package sorting
 import (
 	"slices"
 	"sort"
-	"strings"
 )
 
 // Caller sorts the memory of its caller.
@@ -48,16 +47,6 @@ func Changing(rows []Row) []Row {
 	out := slices.Clone(rows)
 	sort.Slice(out, func(i, j int) bool { out[i].Place = 0; return out[i].Points < out[j].Points })
 	return out
-}
-
-// Floats could contain numbers that are not equal to themselves.
-func Floats(xs []float64) []float64 { ys := slices.Clone(xs); slices.Sort(ys); return ys }
-
-// ByCompare uses assembly.
-func ByCompare(xs []string) []string {
-	ys := slices.Clone(xs)
-	slices.SortFunc(ys, strings.Compare)
-	return ys
 }
 
 // Reversed sorts through an interface.

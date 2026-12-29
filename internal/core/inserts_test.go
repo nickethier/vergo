@@ -16,7 +16,7 @@ func TestInsertAndCompact(t *testing.T) {
 		"In": inserts.In, "InNew": inserts.InNew, "InMany": inserts.InMany, "InNone": inserts.InNone, "InText": inserts.InText,
 		"InField": inserts.InField, "Loop": inserts.Loop, "Both": inserts.Both, "Comp": inserts.Comp, "CompIn": inserts.CompIn,
 		"CompSort": inserts.CompSort, "CompFn": inserts.CompFn, "CompOrder": inserts.CompOrder, "CompText": inserts.CompText,
-		"CompRec": inserts.CompRec, "FnValue": inserts.FnValue,
+		"CompRec": inserts.CompRec, "FnValue": inserts.FnValue, "CompDropLen": inserts.CompDropLen, "CompFloat": inserts.CompFloat,
 	}, func(typ reflect.Type) any {
 		switch typ {
 		case reflect.TypeFor[string]():
@@ -45,7 +45,7 @@ func usesInserts(p *core.Program) bool {
 // a copy for one comparison and in a function that Vergo reached through a value.
 func TestInsertAssumption(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	for name, want := range map[string]bool{"In": true, "InField": true, "Loop": true, "CompFn": true, "CompOrder": true, "CompSort": true, "FnValue": true, "Same": false, "Sorted": false} {
+	for name, want := range map[string]bool{"In": true, "InField": true, "Loop": true, "CompFn": true, "CompOrder": true, "CompSort": true, "CompFloat": true, "CompDropLen": true, "FnValue": true, "Same": false, "Sorted": false} {
 		p := evalLoad(t, "./testdata/inserts", ".", name)
 		q, _ := replayModel(t, p)
 		if usesInserts(p) != want || usesInserts(q) != want {
@@ -57,7 +57,7 @@ func TestInsertAssumption(t *testing.T) {
 // Go may put the result in the memory of the argument, or not.
 func TestInsertSharesMemory(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	for _, name := range []string{"OldAfter", "OldTail", "NoneThenSet", "ManyThenSet", "SetThenOld", "Twice", "CompOld", "CompSet", "CompSetNew", "Sub", "InSelf", "InPart"} {
+	for _, name := range []string{"OldAfter", "OldTail", "NoneThenSet", "ManyThenSet", "SetThenOld", "Twice", "CompOld", "CompDrop", "CompSet", "CompSetNew", "Sub", "InSelf", "InPart"} {
 		if _, err := core.Load("./testdata/inserts", ".", name); err == nil {
 			t.Errorf("%s: accepted", name)
 		}

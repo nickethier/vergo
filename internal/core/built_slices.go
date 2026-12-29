@@ -265,7 +265,7 @@ func isPointer(v ssa.Value) bool {
 }
 
 // makes reports whether x is a call of make, a slice literal or a copy with
-// append([]T(nil), xs...).
+// append([]T(nil), xs...) or append([]T{}, xs...).
 func (l *lowering) makes(x ssa.Value) bool {
 	switch v := x.(type) {
 	case *ssa.MakeSlice:
@@ -275,9 +275,23 @@ func (l *lowering) makes(x ssa.Value) bool {
 		return ok && l.literalPart(a)
 	case *ssa.Call: // append([]int(nil), xs...) copies xs.
 		b, ok := v.Call.Value.(*ssa.Builtin)
-		return ok && b.Name() == "append" && nilConstant(v.Call.Args[0])
+		return ok && b.Name() == "append" && (nilConstant(v.Call.Args[0]) || emptyLiteral(v.Call.Args[0]))
 	}
 	return false
+}
+
+// emptyLiteral reports whether x is []T{}, which has no room for an element.
+func emptyLiteral(x ssa.Value) bool {
+	s, ok := x.(*ssa.Slice)
+	if !ok {
+		return false
+	}
+	a, ok := s.X.(*ssa.Alloc)
+	if !ok {
+		return false
+	}
+	array, ok := a.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Array)
+	return ok && array.Len() == 0
 }
 
 // exclusive reports whether every store to an element of x, a slice that the

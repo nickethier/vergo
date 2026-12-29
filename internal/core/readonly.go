@@ -114,6 +114,9 @@ func (a *readOnlyAnalysis) receiver(f *ssa.Function) (*types.Named, error) {
 
 // borrows reports whether calls of the ordinary function f lend it a struct.
 func (g *graph) borrows(f *ssa.Function) bool {
+	if g.loggers && ordinaryFunction(f) && isLogger(f.Signature.Params().At(0).Type()) {
+		return false // It is a value here.
+	}
 	return borrowsStruct(f) || f.Signature.Recv() == nil && len(f.Params) != 0 && g.readOnly.concrete[f.Params[0]] != nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/try"
 )
 
 const (
@@ -271,7 +272,7 @@ func (s *summary) pending(status, title, about string) {
 			out += "<br>" + prose(strings.TrimSuffix(oneLine(r.Reason.Message), ".")) + "."
 		}
 		if r.Tried != 0 {
-			out += fmt.Sprintf(" No failing input in %d tries.", r.Tried)
+			out += " " + try.NoFailure(r.Tried, r.Early)
 		} else {
 			out += " It was not tried with any input."
 		}

@@ -464,6 +464,8 @@ const (
 	supportPadded
 	supportAnswers
 	supportSort
+	supportFloatOrder
+	supportCompact
 	supportZones
 )
 
@@ -490,6 +492,9 @@ func (v *view) requiredSupport() renderSupport {
 	if v.p.usesSort() {
 		needs |= supportSort
 	}
+	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == sortedList && sorters[e.Value].order == compaction }) {
+		needs |= supportCompact
+	}
 	if v.p.writesNumbers() {
 		needs |= supportDecimal
 	}
@@ -501,6 +506,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if v.p.calculatesFloats() {
 		needs |= supportFloatArith
+	}
+	if visitExpressions(v.p, func(e *Expr) bool { return floatOrders(e.Op) }) {
+		needs |= supportFloatOrder
 	}
 	if v.p.stepwise() {
 		needs |= supportStepwise

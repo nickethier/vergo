@@ -3,7 +3,7 @@ name: m103_elements
 features: [type.pointer, type.slice, type.struct, func.call, func.method]
 packages:
   - path: example.org/vergo/conformance/m103
-    candidates: [Account.Add, Account.Take, Account.from, Account.limit, Bank.Charge, Bank.Deposit, Bank.Limit, Bank.Withdraw, Bank.count, Bank.grow, Pair, fee]
+    candidates: [Account.Add, Account.Take, Account.from, Account.limit, Bank.Charge, Bank.Deposit, Bank.Limit, Bank.Withdraw, Bank.count, Bank.grow, Pair, fee, Account.move]
     blockers:
       - selector: Account.after
         code: unsupported_argument
@@ -14,9 +14,6 @@ packages:
       - selector: Account.keep
         code: unsupported_operation
         feature: decl.global
-      - selector: Account.move
-        code: unsupported_operation
-        feature: expr.composite_literal
       - selector: Account.replace
         code: unsupported_argument
         feature: type.pointer

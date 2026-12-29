@@ -367,6 +367,9 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 		if sim.Status != "simulated" {
 			return refuted(invariantAdvice(t.Invariant), sim.Failure)
 		}
+		if sim.Longest == 0 {
+			return "vacuous_spec", quint.NoSteps
+		}
 		if len(t.Observations) > 0 {
 			seed := t.Seed
 			if seed == "" {
@@ -784,7 +787,7 @@ func explainedFailure(artifacts []conformance.Artifact, output []byte) string {
 		}
 	}
 	if rest := otherOutput(recorded, string(output)); rest != "" {
-		parts = append(parts, "go test also printed:\n"+clip(rest, 2000))
+		parts = append(parts, "go test also printed:\n"+testOutput(rest))
 	}
 	return strings.Join(parts, "\n\n")
 }
@@ -951,7 +954,7 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 		if text := explainedFailure(rep.Artifacts, output); text != "" {
 			return "conformance_failed", text
 		}
-		return "conformance_failed", fmt.Sprintf("go test failed: %v\n%s", runErr, clip(strings.TrimSpace(string(output)), 2000))
+		return "conformance_failed", fmt.Sprintf("go test failed: %v\n%s", runErr, testOutput(string(output)))
 	case readErr != nil:
 		return "conformance_error", readErr.Error()
 	case inputErr != nil:
@@ -1203,7 +1206,7 @@ func applyLinks(root string, file *manifest.File, plan []plannedCheck, receipts 
 				bad = append(bad, fmt.Sprintf("%s (%s)", id, state))
 			}
 		}
-		if len(bad) > 0 && (c.passes() || c.Freshness == "stale") {
+		if len(bad) > 0 && (c.passes() || c.Freshness == "stale" && c.ErrorCode != "inputs_changed") {
 			c.fail("linked_target_unverified", "linked target(s) lack current passing evidence: "+strings.Join(bad, ", ")+"; run vergo verify "+strings.Join(links, " "), c.Freshness)
 		}
 	}
