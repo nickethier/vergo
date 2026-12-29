@@ -363,7 +363,7 @@ vergo regress update -target orders-go -test TestOrdersMBT
 The actions and their inputs stay the same, and the states after them come from
 the new model. Vergo keeps the result only if your code passes. If the model no
 longer allows the steps, it changes nothing and says which file that is.
-`vergo regress update` is newer than v0.4.1.
+`vergo regress update` needs v0.5.0 or newer.
 
 ### Find a shorter run
 

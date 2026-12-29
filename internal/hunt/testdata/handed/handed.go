@@ -401,11 +401,13 @@ func Background(s store) int {
 	return n
 }
 
+// Wait gives the timer time enough, because Go can take either case if both are
+// ready. The model allows both, but the hunt gives it only the answer of ctx.
 func Wait(ctx context.Context, n int) bool {
 	select {
 	case <-ctx.Done():
 		return false
-	case <-time.After(time.Millisecond):
+	case <-time.After(50 * time.Millisecond):
 		return true
 	}
 }
