@@ -79,6 +79,10 @@ func (v *view) expression(e *Expr) string {
 		return bin(byteSearchDefinitions[e.Op], v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case worldOp, answerOp, timePartOp:
 		return un("(fun w => "+v.answerTerm(e, "w")+")", v.expression(e.Args[0]))
+	case digestOp:
+		return un("Vergo.sha256", v.expression(e.Args[0]))
+	case arrayBytes:
+		return un("Vector.toList", v.expression(e.Args[0]))
 	case decimalText, paddedText:
 		return v.quotedDecimal(e)
 	case sortedList:

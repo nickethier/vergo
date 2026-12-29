@@ -1432,6 +1432,91 @@ for <#int> := range <int>&3 { <&int> += wide[<1>][0]*3 + marks[<1>].B; ... }
 if <-plan>, <-bool> := plans[<string>]; <2> { <&int> += <1>.Steps[1]; ... } else { ... }
 switch <string> { case plans["a"].Name: <&int>++; case codes[1][0]: <&int>--; default: ... }
 
+# Lists, maps, pointers and functions that code from outside gets, and contexts.
+== outlets
+outlet => k
+ctx => ctx
+[]int => <outlet>.Echo(<[]int>)
+[]int => <outlet>.Echo(nil)
+[]int => slices.Collect(<outlet>.Keys())
+int => send(<outlet>, <[]int>)
+int => send(<outlet>, []int{<int>, <int>})
+int => batches(<outlet>, <[]int>, <int>&3)
+int => <outlet>.Names([]string{<string>, "b"})
+int => <outlet>.Keep(map[string]int{<string>: <int>})
+int => <outlet>.Keep(nil)
+int => <outlet>.Many(<string>, <int>, <int>)
+int => <outlet>.Many(<string>, <[]int>...)
+int => <outlet>.Many(<string>)
+int => <&box>.gather(<outlet>)
+bool => <outlet>.Points([]point{<point>, <point>})
+bool => <outlet>.Points(nil)
+bool => <ctx>.Err() != nil
+bool => waiting(<ctx>)
+error => <ctx>.Err()
+error => <outlet>.Save(<[]int>)
+error => <outlet>.Box(<box>)
+error => <outlet>.Point(&point{<int>, <int>})
+error => <outlet>.Point(<*point>)
+error => <&box>.flush(<outlet>)
+_ = <outlet>.Save(<[]int>)
+if len(<&[]int>) > 1 { _ = <outlet>.Save(<1>[:1]) }
+_ = <outlet>.Save(append([]int(nil), <[]int>...))
+_ = <outlet>.Point(<*point>)
+_ = <outlet>.Box(<box>)
+_ = <outlet>.Keep(<map[string]int>)
+defer <outlet>.Save(<[]int>)
+<+int>, <+error> := <outlet>.Ask(<ctx>, <int>)
+<+int>, <+error> := tried(<ctx>, <outlet>, <int>)
+<+error> := <&box>.flush(<outlet>)
+<+[]int> := []int{<int>, <int>}; _ = <outlet>.Save(<1>); <&int> += at(<1>, 0)
+<+[]int> := []int{<int>, <int>}; <&int> += at(<1>, 0); _ = <outlet>.Save(<1>)
+<+[]int> := <outlet>.Echo(<[]int>)
+if err := <outlet>.Save(<[]int>); err != nil { ... }
+if <-error> := <ctx>.Err(); <1> != nil { return <int>, <int>, <string> }
+if <-int>, <-error> := <outlet>.Ask(<ctx>, <int>); <2> != nil { ... } else { <&int> += <1> }
+_ = <outlet>.Each(func(<-string> string, <-int> int) bool { <&int> += <2>; return <bool> })
+_ = <outlet>.Each(func(<-string> string, <-int> int) bool { ...; return <2> < 3 })
+_ = <outlet>.Each(func(<-string> string, <-int> int) bool { <~string> = <1>; <&int>++; return true })
+_ = <outlet>.Each(func(<-string> string, <-int> int) bool { <&map[string]int>[<1>] += <2>; return true })
+_ = <outlet>.Each(func(_ string, <-int> int) bool { <&[]int> = append(<2>, <1>); return true })
+_ = <outlet>.Each(func(_ string, <-int> int) bool { if len(<&[]int>) > 0 { <2>[0] += <1> }; return true })
+_ = <outlet>.Each(func(_ string, <-int> int) bool { <&int> = <1>; _ = <outlet>.Save(<[]int>); return true })
+<+error> := <outlet>.Each(func(<-string> string, <-int> int) bool { <&int> = <int> + <3>; return <2> == "" })
+<+int> := 0; <+error> := <outlet>.Each(func(_ string, <-int> int) bool { <1> += <3>; return <1> < 9 })
+<outlet>.Walk(func(<-point> point) { <&int> += <1>.A; <&point> = <1> })
+<outlet>.Walk(func(<-point> point) { <&point>.add(<1>); <&int>-- })
+<outlet>.Walk(<&point>.add)
+<outlet>.Walk(func(<-point> point) { ... })
+_ = <outlet>.Within(func(<-outlet> outlet, <-[]int> []int) error { if <1> == nil { return errOdd }; <&int> += sum(<2>); return <1>.Save(<2>) })
+_ = <outlet>.Within(func(<-outlet> outlet, <-[]int> []int) error { for _, <-int> := range <2> { if <3> == <int> { return errMissing }; <&int> += <3> }; return nil })
+for <-int> := range <outlet>.Keys() { <&int> += <1>; ... }
+for <-int> := range <outlet>.Keys() { if <1> > <int> { break }; <&int> = <2>*3 + <1> }
+for <-string>, <-int> := range <outlet>.Pairs() { if <1> == <string> { continue }; <&int> += <2>; ... }
+for <-string>, <-int> := range <outlet>.Pairs() { if <2> < 0 { return <2>, <int>, <1> }; <&int>++ }
+for _, <-int> := range <[]int> { _ = <outlet>.Save([]int{<1>, <int>}); <&int>++ }
+for _, <-int> := range <[]int> { if <ctx>.Err() != nil { break }; <&int> += <1> }
+for <#int> := range 3 { if _, err := <outlet>.Ask(<ctx>, <1>); err == nil { break }; <&int>++ }
+select { case <-<ctx>.Done(): <&int>++; default: <&int>-- }
+if <outlet> == nil { ... }
+
+== digests
+string => digest(<string>)
+string => digest(<string>, <string>)
+string => hex.EncodeToString(<[]byte>)
+string => hex.EncodeToString([]byte(<string>))
+string => fmt.Sprintf("%s:%s", digest(<string>)[:3], <string>)
+bool => digest(<string>) == digest(<string>, <string>)
+bool => sha256.Sum256(<[]byte>) == sha256.Sum256([]byte(<string>))
+int => len(digest(<string>))
+int => int(sha256.Sum256(<[]byte>)[3])
+<+[]byte> := sha256.New().Sum(<[]byte>)
+{ sum := sha256.Sum256([]byte(<string>)); <&int> += int(sum[0]); sum[0] = 1; <&string> = hex.EncodeToString(sum[:2]) }
+{ h := sha256.New(); h.Write([]byte(<string>)); if <bool> { h.Reset() }; io.WriteString(h, <string>); <&int> += int(h.Sum(nil)[31]) }
+{ h := sha256.New(); for _, s := range <[]string> { h.Write([]byte(s)) }; <&string> = hex.EncodeToString(h.Sum(nil)[:4]) }
+{ h := sha256.New(); fmt.Fprintf(h, "%d|%s", <int>, <string>); var sum [32]byte; h.Sum(sum[:0]); <&int> += int(sum[1]) }
+for _, <-string> := range <[]string> { <&string> = digest(<1>)[:4] }
+
 == places
 []box => []box{<box>, {N: 1}}
 []box => []box{{Xs: []int{<int>}}, {}, {N: <int>}}

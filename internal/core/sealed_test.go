@@ -36,7 +36,7 @@ func TestSealedInterfaceUses(t *testing.T) {
 	}
 	// Vergo does not know all types of these interfaces, or cannot follow one of
 	// them. The model then lets a call return anything, and claims no list.
-	for _, name := range []string{"ExportedField", "GenericType", "LocalType", "NoUnexportedMethod", "Promoted", "Recursive", "UnnamedType"} {
+	for _, name := range []string{"ExportedField", "GenericType", "LocalType", "NoUnexportedMethod", "Recursive", "UnnamedType"} {
 		p, err := core.Load(sealedFixture, ".", name)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)

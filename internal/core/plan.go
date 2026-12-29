@@ -462,6 +462,7 @@ const (
 	supportFloatArith
 	supportDecimal
 	supportPadded
+	supportDigest
 	supportAnswers
 	supportSort
 	supportFloatOrder
@@ -484,6 +485,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if v.p.usesSort() {
 		needs |= supportSort
+	}
+	if v.p.UsesDigest() {
+		needs |= supportDigest
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == sortedList && sorters[e.Value].order == compaction }) {
 		needs |= supportCompact

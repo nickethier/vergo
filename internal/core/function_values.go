@@ -263,7 +263,7 @@ func (u *copyUnit) argument(e ast.Expr, t types.Type) capture {
 		if p := u.pointees[u.src.info.Uses[id]]; p != nil {
 			return u.addressOf(p, id.Pos())
 		}
-		if v, ok := u.src.info.Uses[id].(*types.Var); ok && u.known[v] == nil && u.refs[v] == nil && u.around(v) && !u.uses.shared[v] {
+		if v, ok := u.src.info.Uses[id].(*types.Var); ok && u.known[v] == nil && u.refs[v] == nil && u.splits[v] == nil && u.around(v) && !u.uses.shared[v] {
 			p := u.variable(v)
 			return capture{typ: p.Type(), stable: true, from: p, expr: func() ast.Expr { return u.c.use(p, id.Pos()) }}
 		}
@@ -335,6 +335,8 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 		} else if v := u.values[o]; v != nil {
 			key.known += fmt.Sprintf("%s=%s;", o.Name(), v.Value.ExactString())
 			free = append(free, freeVar{from: o, value: v})
+		} else if u.splits[o] != nil {
+			free = append(free, freeVar{from: o, split: true})
 		} else if u.pointees[o] != nil {
 			free = append(free, freeVar{from: o, points: true})
 		} else if _, ok := u.constants[o]; ok {
@@ -367,7 +369,7 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 	v := &functionValue{code: code}
 	for _, f := range free {
 		switch {
-		case f.value != nil:
+		case f.value != nil, f.split:
 		case f.points:
 			v.captures = append(v.captures, u.addressOf(u.pointees[f.from], lit.Pos()))
 		case f.known != nil:

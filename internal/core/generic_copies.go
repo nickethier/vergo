@@ -190,7 +190,7 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	if args == nil {
 		args = defaultArguments(obj.Signature())
 	}
-	other, elements, problem := g.specialized(f, true, moreCopies{}, args, false)
+	other, elements, problem := g.specialized(f, true, moreCopies{shares: true}, args, false)
 	var held lockError
 	if errors.As(problem, &held) {
 		return nil, problem
@@ -202,7 +202,7 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	if other == nil || problem != nil {
 		return nil, err
 	}
-	p, problem := g.lowerCopy(f, other, elements, true, moreCopies{}, args)
+	p, problem := g.lowerCopy(f, other, elements, true, moreCopies{shares: true}, args)
 	if problem != nil {
 		var sort sortError
 		var order *instructionError
