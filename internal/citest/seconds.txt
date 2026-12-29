@@ -407,6 +407,7 @@ vergo TestFalseAddressRules 230
 vergo TestFalseRulesAreNotProved 32
 vergo TestFalseSeveralLoopRules 206
 vergo TestFieldsRules 383
+vergo TestFlagRules 130
 vergo TestFloatLoopRules 87
 vergo TestFloatRules 165
 vergo TestFoundRules 761
@@ -491,6 +492,7 @@ vergo TestSearchRules 63
 vergo TestSetupBuildsLibrary 5
 vergo TestSeveralLoopRules 117
 vergo TestSharedVariableRules 92
+vergo TestShortSliceRules 32
 vergo TestShorteningRules 189
 vergo TestShrinkCall 5
 vergo TestShrinkTrace 9
