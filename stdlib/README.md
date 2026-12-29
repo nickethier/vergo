@@ -1,6 +1,6 @@
 # Proofs about Go's own library
 
-These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are three exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr), [`io.ReadAll`](#reading-everything) and [numbers in `fmt`](#numbers-in-fmt). When your code calls one of these functions, the proof is a reason to trust it.
+These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are four exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr), [`io.ReadAll`](#reading-everything), [numbers in `fmt`](#numbers-in-fmt) and [`slices.CompactFunc`](#removing-repeated-elements). When your code calls one of these functions, the proof is a reason to trust it.
 
 ## Check them
 
@@ -50,6 +50,8 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `slices-sort-stable-func` | `SortStableFunc` always ends, and returns the same elements in the order of the comparison. Elements that compare as equal keep their order. [More below](#sorting-other-types) |
 | | `slices-is-sorted` | `IsSorted` is true exactly for lists of `uint64` in order |
 | | `slices-binary-search` | `BinarySearch` finds the first place for a number in a sorted `[]uint64` |
+| | `slices-compact-func` | `CompactFunc` always returns, without a panic. It keeps the first element, and each other one unless it is equal to the one before it in the list that the function got. This holds for any comparison, also for one that contradicts itself. It covers `Compact` too, and is about [Go's source with a few changes](#removing-repeated-elements) |
+| | `slices-compact-func-short` | The same for the shorter code that Vergo puts in place of `CompactFunc` |
 | | `slices-reverse` | `Reverse` reverses a `[]uint64` |
 | | `slices-compare`, `slices-contains`, `slices-equal`, `slices-index`, `slices-max`, `slices-min` | Each matches its definition on lists of `uint64` |
 | `strconv` | `strconv-itoa` | `Itoa` always returns the decimal text: the digits without a zero in front, after a minus sign if the number is negative |
@@ -147,6 +149,26 @@ The proof is about [number.go](fmt/number/number.go), which is a part of Go's `f
 [number_test.go](fmt/number/number_test.go) has every edit, with the reason why the result stays the same. Lean does not check these reasons. The test makes the file again from the installed Go release and fails if a character differs. It also compares the result with `fmt.Sprintf`.
 
 These steps come before the code in the proof, and Vergo still assumes them: `fmt` reads the format, finds the type of the argument, and passes on the number and the width.
+
+## Removing repeated elements
+
+`slices.Compact` and `slices.CompactFunc` move elements down in the same loop in which they read them. Vergo cannot read this code when your program calls it, so it uses [shorter code](../internal/core/slice_sources.go) that copies the list first, and assumes that both give the same result. Two targets support this. `slices-compact-func` is about Go's code and `slices-compact-func-short` is about the shorter code. Both follow the same rule, which leaves one possible result, so the two return the same elements.
+
+Go's code is [compact.go](slices/compact/compact.go), after three edits:
+
+- the function works on a copy of its argument, and gets the comparison as a table
+- the second name for a part of the list, `s2`, is gone: `s2[i]` is written as `s[from+i]`, which is the same place in memory
+- `clear` is a loop
+
+[compact_test.go](slices/compact/compact_test.go) has every edit, with the reason why the result stays the same. Lean does not check these reasons. The test makes the file again from the installed Go release and fails if a character differs. It also compares both functions with Go on 200,000 lists. `TestCompactShort` checks that the shorter code is the one that Vergo uses.
+
+**Other types and `Compact`.** The proof is about `uint32` numbers, but the comparison is a table with any answers. Take any list and any comparison. Give each element its position as a number, and put the answers of the comparison into the table. The code only moves elements and compares them, so it makes the same moves. As the table can hold any answers, this covers comparisons that are not transitive, and floats, where NaN is not equal to itself. `Compact` is the same code with `==` as the comparison, which the test checks. This argument is ours, and Lean does not check it. The table must fit in a list, so it covers lists of up to 3 billion elements on a 64-bit processor, and up to 46,340 on a 32-bit one.
+
+What is not covered:
+
+- a comparison that panics, that changes the list or anything else, or that gives different answers for the same two elements
+- what is left in the list behind the result. Go sets those elements to zero. Vergo refuses code that reads them later
+- whether an empty result is nil
 
 ## Functions written in assembly
 

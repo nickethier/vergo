@@ -179,6 +179,18 @@ targets:
     proof: slices/IsSorted.proof
     helper_proofs:
       - cmp/Less.proof
+  # Go's slices.CompactFunc in a form that Vergo can read, and the shorter code that
+  # Vergo uses instead. See slices/compact/short.go.
+  - name: slices-compact-func
+    package: ./slices/compact
+    func: Original
+    contract: slices/compact/Compact.lean
+    proof: slices/compact/OriginalProof.lean
+  - name: slices-compact-func-short
+    package: ./slices/compact
+    func: Short
+    contract: slices/compact/Compact.lean
+    proof: slices/compact/ShortProof.lean
   - name: slices-reverse
     package: slices
     func: Reverse
