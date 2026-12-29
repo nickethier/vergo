@@ -146,13 +146,29 @@ func (w *sourceWriter) write(t types.Type) string {
 		if path == w.path {
 			return ""
 		}
-		w.ok = w.ok && !slices.Contains(strings.Split(path, "/"), "vendor")
+		w.ok = w.ok && importable(path, w.path)
 		if w.names[path] == "" {
 			w.names[path] = fmt.Sprintf("vergo_held%d", len(w.names))
 		}
 		w.imports[path] = w.names[path]
 		return w.names[path]
 	})
+}
+
+// importable reports whether a file of package from can import path. Only code
+// beside an internal directory can import what is in it.
+func importable(path, from string) bool {
+	parts := strings.Split(path, "/")
+	if slices.Contains(parts, "vendor") {
+		return false
+	}
+	for i, part := range slices.Backward(parts) {
+		if part == "internal" {
+			parent := strings.Join(parts[:i], "/")
+			return parent != "" && strings.HasPrefix(strings.TrimSuffix(from, "_test")+"/", parent+"/")
+		}
+	}
+	return true
 }
 
 func (w *sourceWriter) list(prefix string, vars *types.Tuple, variadic bool) string {
