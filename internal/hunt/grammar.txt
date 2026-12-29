@@ -1885,7 +1885,7 @@ int => smallest(map[string]*visitor{"a": {<int>, 1}, <string>: {<int>, 2}})
 <+string>, <+[]byte> := <string>, <[]byte>; <+[]byte> := make([]byte, len(<1>)+len(<2>)); <+int> := copy(<3>, <1>); <4> += copy(<3>[<4>:], <2>)
 <+[]int> := <[]int>; <+[]int> := make([]int, len(<1>)); copy(<2>, <1>); if len(<2>) > 0 { <2>[0] = <int> }
 <+[]int> := <[]int>; if <bool> { <-[]int> := <1>; <1> = make([]int, len(<2>)); copy(<1>, <2>) }; if len(<1>) > 1 { <1>[1]++ }
-{ m := map[string]*visitor{}; for <-int>, <-string> := range <[]string> { m[<2>] = &visitor{<1>, <int>} }; <&int> += smallest(m)&15 + len(m) }
-{ m := map[string]*visitor{}; for _, <-string> := range <[]string> { if m[<1>] == nil { m[<1>] = &visitor{} } }; <&int> += len(m) }
-{ m := map[string]int{"a": <int>, <string>: <int>}; most := <int>; for _, <-int> := range m { most = max(most, <1>) }; <&int> += most }
-{ m := map[string]int{"a": <int>, <string>: <int>}; least, n := <int>, 0; for _, <-int> := range m { n++; if <1> < least { least = <1> } }; <&int> += least*5 + n }
+{ m := map[string]*visitor{}; for i, s := range <[]string> { m[s] = &visitor{i, len(m)} }; <&int> += smallest(m)&15 + len(m) }
+{ m := map[string]*visitor{}; for _, s := range <[]string> { if m[s] == nil { m[s] = &visitor{} } }; <&int> += len(m) }
+{ m := map[string]int{"a": <int>, <string> + "b": <int>}; most := <int>; for _, v := range m { most = max(most, v) }; <&int> += most }
+{ m := map[string]int{"a": <int>, <string> + "b": <int>}; least, n := <int>, 0; for _, v := range m { n++; if v < least { least = v } }; <&int> += least*5 + n }
