@@ -45,9 +45,20 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
   (try simp only [` + result + `, reduceCtorEq, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]) <;> first
   | contradiction | omega | ((repeat' split_if) <;> first | omega | settle)))
 `
+	if strings.Contains(model, "def indexByte ") && !loops {
+		last = absentByte + last
+		proof = strings.Replace(proof, "  try run_steps [", "  try run_steps [index_absent, ", 1)
+	}
 	proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport RuleSteps\n", 1)
 	return beforeTheorem(proof, last), append(library[:len(library):len(library)], stepsModule)
 }
+
+// absentByte lets the steps find out that a text has no such byte.
+const absentByte = `theorem index_absent (xs : List (BitVec 8)) (c : BitVec 8) (h : c ∉ xs) : Vergo.indexByte xs c = -1 := by
+  have : xs.findIdx? (· == c) = none := by
+    rw [List.findIdx?_eq_none_iff]; intro x hx; simp only [beq_eq_false_iff_ne]; intro same; exact h (same ▸ hx)
+  simp only [Vergo.indexByte, this]
+`
 
 // provedTheorem finds the theorem of a proof, with the names that it opens.
 var provedTheorem = regexp.MustCompile(`(?m)^(open \w+ in\n)*theorem proved `)
