@@ -283,6 +283,7 @@ vergo TestCallbackRules 200
 vergo TestCaseRules 200
 vergo TestChangeReplay 8
 vergo TestChangingObjectRules 36
+vergo TestChecksumRules 200
 vergo TestChoosePivotCLI 25
 vergo TestChoosePivotSourceMutation 28
 vergo TestCollectedListRules 615

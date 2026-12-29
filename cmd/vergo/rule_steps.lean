@@ -888,7 +888,8 @@ def attempt (code : NameSet) (lemmas : Array (TSyntax ``Lean.Parser.Tactic.simpL
 that knows about bytes gets more steps. -/
 elab "run_steps " long:(&"long ")? "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
   let (code, values, aboutBytes) ← prepare lemmas.getElems
-  if (← getMainTarget).isAppOf ``Exists then
+  let loops := (← getMainTarget).isAppOf ``Exists
+  if loops then
     -- More passes than a loop with a constant limit usually has.
     evalTactic (← `(tactic| refine ⟨12, ?_⟩))
   -- The rule itself is a step even if it only returns a bool.
@@ -905,7 +906,8 @@ elab "run_steps " long:(&"long ")? "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]"
   if cuts then
     -- Where a text is cut depends on the first place of a byte in it.
     if large then return ← attempt code texts 150000 (some 4000000) (texts := true)
-    try return ← attempt code texts 100000 (some 2000000) (texts := true) catch _ => pure ()
+    -- Most rules about loops need another proof, and that one can take long.
+    try return ← attempt code texts (if loops then 20000 else 100000) (some 2000000) (texts := true) catch _ => pure ()
   if large then
     -- A long function without loops, as one that writes the 26 characters of an
     -- id. Its checks all need these facts, so nothing else can work.

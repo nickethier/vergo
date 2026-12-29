@@ -141,7 +141,6 @@ const callbackTests = `package pay
 
 import (
 	"context"
-	"crypto/sha256"
 	"time"
 )
 
@@ -154,7 +153,6 @@ func RuleSend(l Ledger, xs []int, k int) bool { n, _ := Send(l, xs, k); return n
 func RuleAsk(ctx context.Context, l Ledger, id int) bool { n, _ := Ask(ctx, l, id); return n >= 0 }
 func RuleWait(ctx context.Context, d time.Duration) bool { ok, err := Wait(ctx, d); return ok == (err == nil) }
 func RuleOpen(n int) bool                   { return context.Background().Err() == nil }
-func RuleKeySame(a, b string) bool          { return Key(a, b) == Key(a, b) }
 func RuleOther(l Ledger) bool               { n := Close(l); return n == 0 || n == 1 }
 
 // The function can run never, once or often, and get anything.
@@ -183,6 +181,13 @@ func RuleFalseTimeout(l Ledger) bool {
 // Any ledger can have another method.
 func RuleFalseNoOther(l Ledger) bool        { return Close(l) == 0 }
 func RuleFalseOther(l Ledger) bool          { return Close(l) == 1 }
+`
+
+const checksumTests = `package pay
+
+import "crypto/sha256"
+
+func RuleKeySame(a, b string) bool          { return Key(a, b) == Key(a, b) }
 
 // Two texts can have one checksum, as far as Vergo knows.
 func RuleFalseCollide(a, b string) bool     { return a == b || sha256.Sum256([]byte(a)) != sha256.Sum256([]byte(b)) }
@@ -192,4 +197,10 @@ func RuleFalseKey(a, b string) bool         { return Key(a, b) == Key(b, a) }
 
 func TestCallbackRules(t *testing.T) {
 	proveRules(t, callbackSource, callbackTests, strings.Count(callbackTests, "\nfunc Rule"))
+}
+
+// The rules about checksums have a test of their own, because Vergo looks for a
+// proof of RuleFalseKey for minutes.
+func TestChecksumRules(t *testing.T) {
+	proveRules(t, callbackSource, checksumTests, strings.Count(checksumTests, "\nfunc Rule"))
 }
