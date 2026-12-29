@@ -1,6 +1,6 @@
 # Milestone 137 — Rules about sessions, contexts and stores
 
-[Example](../../testdata/rules/shop/visitors.go) · [Its rules](../../testdata/rules/shop/visitors_test.go) · [Rule tests](../../cmd/vergo/prove_visitors_test.go) · [How it works](../../internal/core/unfold.go) · [Comparison with real Go](../../internal/core/unfold_test.go) · [Compared functions](../../internal/core/testdata/unfolded/code.go) · [Loops that fill a map](../../internal/core/order_writes.go) · [Base64](../../internal/core/base64_text.go) · [Comparing errors](../../internal/core/error_equality.go)
+[Example](../../testdata/rules/shop/visitors.go) · [Its rules](../../testdata/rules/shop/visitors_test.go) · [Rule tests](../../cmd/vergo/prove_visitors_test.go) · [How it works](../../internal/core/unfold.go) · [Comparison with real Go](../../internal/core/unfold_test.go) · [Compared functions](../../internal/core/testdata/unfolded) · [Loops that fill a map](../../internal/core/order_writes.go) · [Base64](../../internal/core/base64_text.go) · [Comparing errors](../../internal/core/error_equality.go)
 
 ```go
 func RuleVisitorReadsBack(language, name, value string) bool {
@@ -38,7 +38,7 @@ One wrong model came up on the way: a rule could use a table of package unicode 
 
 ## Checks
 
-A wrong step here could prove a false rule, so the written code is compared with the original as compiled Go. The test holds more than 250 functions, chosen to go wrong: two names for one struct, writes in the middle of an expression, deferred calls after a panic, closures in loops, lists that share memory. Each one runs with 400 inputs in both versions. A review with these functions and about 20,000 generated ones found 21 mistakes before the merge, and all are fixed. Go leaves the order of some operands open, and there Vergo refuses the rule.
+A wrong step here could prove a false rule, so the written code is compared with the original as compiled Go. The test holds about 280 functions, chosen to go wrong: two names for one struct, writes in the middle of an expression, deferred calls after a panic, closures in loops, lists that share memory. Each one runs with 400 inputs in both versions. Reviews with these functions and about 30,000 generated ones found 27 kinds of mistakes before the merge, and all are fixed or refused. One of them, a nil interface compared with a nil pointer, could prove a false rule. Go leaves the order of some operands open, and there Vergo refuses the rule.
 
 No assumption is new. Rules with contexts state the one from [milestone 125](milestone-125.md).
 
