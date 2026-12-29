@@ -1,17 +1,5 @@
 package shorter
 
-// Filter writes the slice that it reads. It would be right, because it never
-// writes an element that it has not read, but Vergo does not know that.
-func Filter(xs []int) []int {
-	out := xs[:0]
-	for _, x := range xs {
-		if x > 0 {
-			out = append(out, x)
-		}
-	}
-	return out
-}
-
 // Original returns a slice after writing over its elements.
 func Original(xs []int) ([]int, []int) {
 	out := append(xs[:0], 1)

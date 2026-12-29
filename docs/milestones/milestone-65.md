@@ -48,8 +48,8 @@ Writes such as `out[i] = x` to an argument are still rejected, because the calle
 |---|---|
 | Forks, Calls, Mixed, Returned | Two appends to one argument, also through calls |
 | Copies, Values | Appends to two copies of a struct |
-| Shared | An append to a field that another field may share |
-| Element | An append to a slice inside an element |
+| Shared | An append to a field that another field may share. Since [milestone 124](milestone-124.md), it works if only one of them grows |
+| Element | An append to a slice inside an element. Since [milestone 124](milestone-124.md), it works |
 | Written | A write to an element of an argument |
 | Buffer.Push | An append that may write an array in the same struct |
 | Item.Move | A method on a struct that a slice may contain |

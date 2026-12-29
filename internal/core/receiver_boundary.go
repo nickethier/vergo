@@ -145,14 +145,6 @@ func validateReadOnlyReceiver(p *Program, details map[string]recordDetails) erro
 	return validateSnapshot(p, details, "read-only")
 }
 
-// receiverPart reports whether e selects a field of a read-only receiver.
-func (p *Program) receiverPart(e *Expr) bool {
-	for e != nil && e.Op == "field" && len(e.Args) == 1 {
-		e = e.Args[0]
-	}
-	return p.ReadOnlyReceiver && e != nil && e.Op == "arg" && e.ID == 0
-}
-
 // Both method shapes have already checked that input zero exists.
 func validateSnapshot(p *Program, details map[string]recordDetails, kind string) error {
 	id := p.Inputs[0]
