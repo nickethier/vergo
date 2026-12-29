@@ -24,6 +24,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 |---|---|---|
 | `cmp` | `cmp-compare` | `Compare` returns -1, 0 or 1 as `uint64` numbers are ordered |
 | | `cmp-less` | `Less` is the order of `uint64` numbers |
+| `crypto/sha256` | `sha256-sums` | The checksum is the one that the standard FIPS 180-4 defines, for a message of any length. So it depends only on the bytes, not on how they are divided over calls of `Write`, and a call of `Sum` does not change later results. The code always returns, without a panic. This is about [Go's source with a few changes](#sha-256), not about the assembly that runs on most processors |
 | `encoding/binary` | `binary-little16`, `binary-little32`, `binary-little64` | Reading a number puts the first byte last, and panics if there are too few bytes |
 | | `binary-big16`, `binary-big32`, `binary-big64` | The same with the first byte first |
 | `errors` | `errors-new` | `New` never returns nil. It returns a pointer to a new struct |
@@ -199,6 +200,29 @@ The proofs do not cover
 - slices whose lengths together do not fit an `int`
 
 The proofs are about elements of type `uint64`. The code only moves elements and never looks at them, so it does the same for every type. This too is our argument.
+
+## SHA-256
+
+When your code makes a checksum with `crypto/sha256`, Vergo [assumes](../docs/modules.md) only that the same bytes have the same checksum. The target `sha256-sums` proves more about Go's own Go code. [Its rule](crypto/sha256/Sums.lean) writes down SHA-256 as the standard [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) defines it, and says that the code returns exactly that.
+
+The code in the proof writes any number of pieces, of any lengths, to one hash, and asks for the checksum after each piece. Every one of these checksums is that of the bytes written so far.
+
+The proof is about [digest.go](crypto/sha256/digest.go), which is Go's source after a few edits:
+
+- the bytes that wait for a full block are in a text, where Go's source has an array and a count
+- the padding and the result are slices that grow, where Go's source fills arrays
+- the call that notes the use of an approved algorithm is left out
+
+[sha256_test.go](crypto/sha256/sha256_test.go) has every edit, with the reason why the result stays the same. Lean does not check these reasons. The test makes the file again from the installed Go release and fails if a character differs. It also compares the checksums with `crypto/sha256`, for messages in thousands of divisions and up to several hundred thousand bytes.
+
+The proof does not cover
+
+- **the assembly** that Go runs on amd64, arm64 and most other processors, often with special instructions for SHA-256. It replaces the function that works on the blocks. We assume that it gives the same answers
+- the steps from `sha256.Sum256` and `sha256.New` to this code. They are short, but can also hand the work to BoringCrypto if a program was built for that
+- saving and restoring the state of a hash, SHA-224 and other hash functions
+- whether two messages can have the same checksum. No proof can rule that out
+
+The standard defines no checksum for messages of 2<sup>61</sup> bytes or more. For these, the rule says what Go does: it keeps the lowest 64 bits of the length.
 
 ## Functions written in assembly
 

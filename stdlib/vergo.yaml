@@ -15,6 +15,12 @@ targets:
     profile: ordered
     spec: less
     proof: cmp/Less.proof
+  # Go's SHA-256 in a form that Vergo can read. See crypto/sha256/sha256.go.
+  - name: sha256-sums
+    package: ./crypto/sha256
+    func: Sums
+    contract: crypto/sha256/Sums.lean
+    proof: crypto/sha256/SumsProof.lean
   - name: binary-little16
     package: encoding/binary
     func: littleEndian.Uint16

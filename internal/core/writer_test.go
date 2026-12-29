@@ -68,6 +68,24 @@ func TestWriterOracle(t *testing.T) {
 	}
 }
 
+// A helper of a loop can take and give back a struct that has an array.
+func TestArrayInHelperOfLoop(t *testing.T) {
+	enterProbeModule(t, `package p
+type hash struct { h [2]uint32; n int }
+func (d *hash) write(p []byte) { for _, b := range p { d.h[0] += uint32(b); d.n++ } }
+func Sum(p []byte) uint32 { d := &hash{}; for range 3 { d.write(p) }; return d.h[0] }
+`)
+	p := evalLoad(t, ".", ".", "Sum")
+	_, abi, err := core.RenderWithInterface(p, "auto")
+	if err != nil || !abi.ValidScalarHelpers() {
+		t.Fatalf("array boundary: %v", err)
+	}
+	abi.Callees[0].Results[0].Fields[0].Value.Max = "3"
+	if abi.ValidScalarHelpers() {
+		t.Fatal("accepted an array of another length")
+	}
+}
+
 func TestWriterBoundary(t *testing.T) {
 	p := evalLoad(t, writerFixture, ".", "Transfer")
 	_, abi, err := core.RenderWithInterface(p, "auto")
