@@ -107,9 +107,9 @@ features:
   - id: builtin.delete
     accepted: [DeleteKey]
   - id: builtin.new
+    accepted: [NewRecord]
     rejected:
       - {probe: New, stage: extraction, code: unsupported_operation}
-      - {probe: NewRecord, stage: extraction, code: unsupported_operation}
   - id: builtin.print
     rejected:
       - {probe: Print, stage: extraction, code: unsupported_operation}
@@ -184,10 +184,10 @@ features:
     rejected:
       - {probe: InterfaceFillRead, stage: extraction, code: unsupported_operation, feature: type.pointer}
   - id: func.closure
-    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that comes from outside, in a parameter or a field, can return any value. One that depends on a branch is not followed.
-    accepted: [ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions, ClosureResult, ClosureUnknown]
+    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that comes from outside, in a parameter or a field, can return any value. A branch can choose the function or add it to a list, and a package variable that nothing changes can hold a table of them.
+    accepted: [ClosureBranch, ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions, ClosureResult, ClosureTable, ClosureUnknown]
     rejected:
-      - {probe: ClosureBranch, stage: extraction, code: unsupported_operation}
+      - {probe: ClosureLoop, stage: extraction, code: unsupported_operation}
   - id: func.recursion
     note: A function that computes a value can call itself, if it has no loop of its own. Functions can call each other as the last thing that they do. Code that writes can call itself only in slice transformers with a loop.
     accepted: [Even, Odd, Fib]

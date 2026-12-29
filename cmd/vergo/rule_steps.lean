@@ -1,4 +1,5 @@
 import RuleArithmetic
+import Lean.Elab.Tactic.Omega
 
 /- Runs the code of a rule step by step, as Go does, for rules without loops.
    The other proofs first unfold every function and then look at the cases. That
@@ -23,7 +24,221 @@ theorem has_cons' {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : �
 theorem has_filter' {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (m : List (α × β)) (k : α) :
     ((m.filter fun e => !(e.1 == a)).lookup k).isSome = if k = a then false else (m.lookup k).isSome := by
   rw [look_filter]; split <;> rfl
+theorem cast_min' (a b : Nat) : ((min a b : Nat) : Int) = min (a : Int) b := by omega
+theorem cast_sub' (a b : Nat) : ((a - b : Nat) : Int) = max ((a : Int) - b) 0 := by omega
+/- A number put together from its bytes, as binary.BigEndian.PutUint32 and Uint32
+do. The two byte orders give the same term. -/
+set_option linter.unusedSimpArgs false in
+theorem bytes2 (g : BitVec 16) :
+    BitVec.ofNat 16 (BitVec.ofNat 8 g.toNat).toNat |||
+      BitVec.ofNat 16 (BitVec.ofNat 8 (g >>> 8).toNat).toNat <<< 8 = g := by
+  simp only [BitVec.ofNat_toNat]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i h
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
+  generalize g.getLsbD = f
+  have c : (0 ≤ i ∧ i < 8) ∨ (8 ≤ i ∧ i < 16) := by omega
+  rcases c with c | c
+  · simp [h, show i < 8 by omega]
+  · simp [h, show ¬ i < 8 by omega, show i - 8 < 8 by omega, show i - 8 < 16 by omega, show 8 + (i - 8) = i by omega]
+
+set_option linter.unusedSimpArgs false in
+theorem bytes4 (g : BitVec 32) :
+    BitVec.ofNat 32 (BitVec.ofNat 8 g.toNat).toNat |||
+      BitVec.ofNat 32 (BitVec.ofNat 8 (g >>> 8).toNat).toNat <<< 8 |||
+      BitVec.ofNat 32 (BitVec.ofNat 8 (g >>> 16).toNat).toNat <<< 16 |||
+      BitVec.ofNat 32 (BitVec.ofNat 8 (g >>> 24).toNat).toNat <<< 24 = g := by
+  simp only [BitVec.ofNat_toNat]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i h
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
+  generalize g.getLsbD = f
+  have c : (0 ≤ i ∧ i < 8) ∨ (8 ≤ i ∧ i < 16) ∨ (16 ≤ i ∧ i < 24) ∨ (24 ≤ i ∧ i < 32) := by omega
+  rcases c with c | c | c | c
+  · simp [h, show i < 8 by omega, show i < 16 by omega, show i < 24 by omega]
+  · simp [h, show ¬ i < 8 by omega, show i - 8 < 8 by omega, show i - 8 < 32 by omega, show 8 + (i - 8) = i by omega, show i < 16 by omega, show i < 24 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show i - 16 < 8 by omega, show i - 16 < 32 by omega, show 16 + (i - 16) = i by omega, show i < 24 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show ¬ i - 16 < 8 by omega, show ¬ i < 24 by omega, show i - 24 < 8 by omega, show i - 24 < 32 by omega, show 24 + (i - 24) = i by omega]
+
+set_option linter.unusedSimpArgs false in
+theorem bytes8 (g : BitVec 64) :
+    BitVec.ofNat 64 (BitVec.ofNat 8 g.toNat).toNat |||
+      BitVec.ofNat 64 (BitVec.ofNat 8 (g >>> 8).toNat).toNat <<< 8 |||
+      BitVec.ofNat 64 (BitVec.ofNat 8 (g >>> 16).toNat).toNat <<< 16 |||
+      BitVec.ofNat 64 (BitVec.ofNat 8 (g >>> 24).toNat).toNat <<< 24 |||
+      BitVec.ofNat 64 (BitVec.ofNat 8 (g >>> 32).toNat).toNat <<< 32 |||
+      BitVec.ofNat 64 (BitVec.ofNat 8 (g >>> 40).toNat).toNat <<< 40 |||
+      BitVec.ofNat 64 (BitVec.ofNat 8 (g >>> 48).toNat).toNat <<< 48 |||
+      BitVec.ofNat 64 (BitVec.ofNat 8 (g >>> 56).toNat).toNat <<< 56 = g := by
+  simp only [BitVec.ofNat_toNat]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i h
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
+  generalize g.getLsbD = f
+  have c : (0 ≤ i ∧ i < 8) ∨ (8 ≤ i ∧ i < 16) ∨ (16 ≤ i ∧ i < 24) ∨ (24 ≤ i ∧ i < 32) ∨ (32 ≤ i ∧ i < 40) ∨ (40 ≤ i ∧ i < 48) ∨ (48 ≤ i ∧ i < 56) ∨ (56 ≤ i ∧ i < 64) := by omega
+  rcases c with c | c | c | c | c | c | c | c
+  · simp [h, show i < 8 by omega, show i < 16 by omega, show i < 24 by omega, show i < 32 by omega, show i < 40 by omega, show i < 48 by omega, show i < 56 by omega]
+  · simp [h, show ¬ i < 8 by omega, show i - 8 < 8 by omega, show i - 8 < 64 by omega, show 8 + (i - 8) = i by omega, show i < 16 by omega, show i < 24 by omega, show i < 32 by omega, show i < 40 by omega, show i < 48 by omega, show i < 56 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show i - 16 < 8 by omega, show i - 16 < 64 by omega, show 16 + (i - 16) = i by omega, show i < 24 by omega, show i < 32 by omega, show i < 40 by omega, show i < 48 by omega, show i < 56 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show ¬ i - 16 < 8 by omega, show ¬ i < 24 by omega, show i - 24 < 8 by omega, show i - 24 < 64 by omega, show 24 + (i - 24) = i by omega, show i < 32 by omega, show i < 40 by omega, show i < 48 by omega, show i < 56 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show ¬ i - 16 < 8 by omega, show ¬ i < 24 by omega, show ¬ i - 24 < 8 by omega, show ¬ i < 32 by omega, show i - 32 < 8 by omega, show i - 32 < 64 by omega, show 32 + (i - 32) = i by omega, show i < 40 by omega, show i < 48 by omega, show i < 56 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show ¬ i - 16 < 8 by omega, show ¬ i < 24 by omega, show ¬ i - 24 < 8 by omega, show ¬ i < 32 by omega, show ¬ i - 32 < 8 by omega, show ¬ i < 40 by omega, show i - 40 < 8 by omega, show i - 40 < 64 by omega, show 40 + (i - 40) = i by omega, show i < 48 by omega, show i < 56 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show ¬ i - 16 < 8 by omega, show ¬ i < 24 by omega, show ¬ i - 24 < 8 by omega, show ¬ i < 32 by omega, show ¬ i - 32 < 8 by omega, show ¬ i < 40 by omega, show ¬ i - 40 < 8 by omega, show ¬ i < 48 by omega, show i - 48 < 8 by omega, show i - 48 < 64 by omega, show 48 + (i - 48) = i by omega, show i < 56 by omega]
+  · simp [h, show ¬ i < 8 by omega, show ¬ i - 8 < 8 by omega, show ¬ i < 16 by omega, show ¬ i - 16 < 8 by omega, show ¬ i < 24 by omega, show ¬ i - 24 < 8 by omega, show ¬ i < 32 by omega, show ¬ i - 32 < 8 by omega, show ¬ i < 40 by omega, show ¬ i - 40 < 8 by omega, show ¬ i < 48 by omega, show ¬ i - 48 < 8 by omega, show ¬ i < 56 by omega, show i - 56 < 8 by omega, show i - 56 < 64 by omega, show 56 + (i - 56) = i by omega]
 theorem has_nil' {α β : Type} [BEq α] (k : α) : (([] : List (α × β)).lookup k).isSome = false := rfl
+
+theorem word_int (w : Nat) (x : Int) (h : 0 < w) (l : -(2 ^ (w - 1) : Nat) ≤ x) (u : x < (2 ^ (w - 1) : Nat)) :
+    (BitVec.ofInt w x).toInt = x := by
+  obtain ⟨n, rfl⟩ : ∃ n, w = n + 1 := ⟨w - 1, by omega⟩
+  have p : (2 ^ (n + 1) : Nat) = 2 * 2 ^ n := by rw [Nat.pow_succ]; omega
+  rw [BitVec.toInt_ofInt, Int.bmod_def]
+  simp only [Nat.add_sub_cancel] at l u
+  rw [p]
+  have := Int.emod_emod_of_dvd x (Int.dvd_refl ((2 * 2 ^ n : Nat) : Int))
+  generalize (2 ^ n : Nat) = k at *
+  by_cases neg : 0 ≤ x
+  · rw [Int.emod_eq_of_lt neg (by omega)]; split <;> omega
+  · rw [← Int.add_emod_right, Int.emod_eq_of_lt (by omega) (by omega)]; split <;> omega
+theorem word_nat (w n : Nat) (h : 0 < w) (u : n < 2 ^ (w - 1)) : (BitVec.ofNat w n).toInt = n := by
+  rw [← BitVec.ofInt_natCast]
+  exact word_int w n h (by omega) (by exact_mod_cast u)
+theorem int_bounds {w : Nat} (x : BitVec w) : -(2 ^ (w - 1) : Nat) ≤ x.toInt ∧ x.toInt < (2 ^ (w - 1) : Nat) := by
+  have := x.isLt
+  rcases w with _ | n
+  · simp [BitVec.toInt, BitVec.of_length_zero]
+  · have p : (2 ^ (n + 1) : Nat) = 2 * 2 ^ n := by rw [Nat.pow_succ]; omega
+    rw [BitVec.toInt]; simp only [Nat.add_sub_cancel]; rw [p] at *; split <;> omega
+theorem min_l {a b : Int} (h : a ≤ b) : min a b = a := Int.min_eq_left h
+theorem min_r {a b : Int} (h : b ≤ a) : min a b = b := Int.min_eq_right h
+theorem max_l {a b : Int} (h : b ≤ a) : max a b = a := Int.max_eq_left h
+theorem max_r {a b : Int} (h : a ≤ b) : max a b = b := Int.max_eq_right h
+theorem nat_min_l {a b : Nat} (h : a ≤ b) : min a b = a := Nat.min_eq_left h
+theorem nat_min_r {a b : Nat} (h : b ≤ a) : min a b = b := Nat.min_eq_right h
+
+partial def comparesNumbers (e : Expr) : MetaM Bool := do
+  match e.getAppFnArgs with
+  | (``Not, #[p]) => comparesNumbers p
+  | (``And, #[p, q]) | (``Or, #[p, q]) => return (← comparesNumbers p) && (← comparesNumbers q)
+  | (``Eq, #[t, _, _]) | (``Ne, #[t, _, _]) | (``LT.lt, #[t, _, _, _]) | (``LE.le, #[t, _, _, _])
+  | (``GT.gt, #[t, _, _, _]) | (``GE.ge, #[t, _, _, _]) => return t.isConstOf ``Int || t.isConstOf ``Nat
+  | _ => return false
+
+partial def _root_.Lean.Expr.collectOuter (e : Expr) (p : Expr → Bool) (out : Array Expr := #[]) : Array Expr :=
+  if p e then (if out.contains e then out else out.push e) else match e with
+  | .app f a => a.collectOuter p (f.collectOuter p out)
+  | .lam _ t b _ | .forallE _ t b _ => b.collectOuter p (t.collectOuter p out)
+  | .mdata _ b | .proj _ _ b => b.collectOuter p out
+  | _ => out
+
+/-- The words in `e` whose number omega would take apart. -/
+def wordsIn (e : Expr) (found : Array Expr) : Array Expr :=
+  let test (x : Expr) := (x.isAppOfArity ``BitVec.toNat 2 || x.isAppOfArity ``BitVec.toInt 2) && !x.hasLooseBVars
+  Id.run do
+    let mut out := found
+    for x in (e.collectOuter test) do
+      unless out.contains x do out := out.push x
+    return out
+
+/-- Prove a fact about whole numbers from the hypotheses. For omega, each word is
+just a number of its size. -/
+def number? (p : Expr) : MetaM (Option Expr) := do
+  let saved ← saveState
+  try
+    let mut hyps : Array Expr := #[]
+    for d in (← getLCtx) do
+      unless d.isImplementationDetail do
+        if ← comparesNumbers d.type then hyps := hyps.push d.toExpr
+    let mut goal ← instantiateMVars p
+    for h in hyps.reverse do goal ← mkArrow (← instantiateMVars (← inferType h)) goal
+    let words := wordsIn goal #[]
+    let mut args : Array Expr := #[]
+    for w in words do
+      let x := w.getAppArgs[1]!
+      let n := w.getAppArgs[0]!
+      let t ← inferType w
+      let body := goal.replace fun e => if e == w then some (.fvar ⟨`word⟩) else none
+      let isNat := w.isAppOf ``BitVec.toNat
+      let low ← if isNat then mkAppM ``BitVec.isLt #[x] else mkAppM ``int_bounds #[x]
+      let size := (← getNatValue? n).getD 0
+      let v := Expr.fvar ⟨`word⟩
+      let bound ← if isNat then mkLt v (mkNatLit (2 ^ size)) else
+        pure (mkAnd (← mkLe (mkIntLit (-(2 ^ (size - 1) : Nat))) v) (← mkLt v (mkIntLit (2 ^ (size - 1) : Nat))))
+      goal := .forallE `word t (Expr.forallE `size (bound.abstract #[v]) ((body.liftLooseBVars 0 0).abstract #[v] |>.liftLooseBVars 0 1) .default) .default
+      args := args ++ #[low, w]
+    let g ← mkFreshExprSyntheticOpaqueMVar goal
+    let (_, g') ← g.mvarId!.intros
+    let some g' ← g'.falseOrByContra | return some (mkAppN (← instantiateMVars g) (args.reverse ++ hyps))
+    g'.withContext do Omega.omega (← getLocalHyps).toList g' {}
+    return some (mkAppN (← instantiateMVars g) (args.reverse ++ hyps))
+  catch _ =>
+    saved.restore
+    return none
+
+def rewriteIf (name : Name) (args : Array Expr) (conditions : Nat) : MetaM (Option Simp.Result) := do
+  let mut h := mkAppN (mkConst name) args
+  for _ in [:conditions] do
+    let .forallE _ p _ _ ← whnfR (← inferType h) | return none
+    let some q ← number? (← instantiateMVars p) | return none
+    h := mkApp h q
+  let some (_, _, new) := (← inferType h).eq? | return none
+  return some { expr := new, proof? := some h }
+
+simproc_decl wordInt (BitVec.toInt _) := fun e => do
+  match e.getAppArgs[1]!.getAppFnArgs with
+  | (``BitVec.ofInt, #[w, x]) =>
+    let some n ← Nat.fromExpr? w | return .continue
+    if n == 0 then return .continue
+    let half := mkIntLit (2 ^ (n - 1) : Nat)
+    let some l ← number? (← mkLe (mkIntLit (-(2 ^ (n - 1) : Nat))) x) | return .continue
+    let some u ← number? (← mkLt x half) | return .continue
+    let h := mkAppN (mkConst ``word_int) #[w, x, ← mkDecideProof (← mkLt (mkNatLit 0) w)]
+    let .forallE _ p _ _ ← inferType h | return .continue
+    let h := mkApp h (← mkExpectedTypeHint l p)
+    let .forallE _ p _ _ ← inferType h | return .continue
+    return .visit { expr := x, proof? := some (mkApp h (← mkExpectedTypeHint u p)) }
+  | (``BitVec.ofNat, #[w, x]) =>
+    let some n ← Nat.fromExpr? w | return .continue
+    if n == 0 || (← Nat.fromExpr? x).isSome then return .continue
+    let some u ← number? (← mkLt x (mkNatLit (2 ^ (n - 1)))) | return .continue
+    let h := mkAppN (mkConst ``word_nat) #[w, x, ← mkDecideProof (← mkLt (mkNatLit 0) w)]
+    let .forallE _ p _ _ ← inferType h | return .continue
+    let h := mkApp h (← mkExpectedTypeHint u p)
+    return .visit { expr := ← mkAppOptM ``Nat.cast #[mkConst ``Int, none, x], proof? := some h }
+  | _ => return .continue
+
+simproc_decl smaller (min _ _) := fun e => do
+  let #[t, _, a, b] := e.getAppArgs | return .continue
+  let names := if t.isConstOf ``Int then [``min_l, ``min_r] else if t.isConstOf ``Nat then [``nat_min_l, ``nat_min_r] else []
+  for n in names do
+    if let some r ← rewriteIf n #[a, b] 1 then return .visit r
+  return .continue
+
+simproc_decl larger (max _ _) := fun e => do
+  let #[t, _, a, b] := e.getAppArgs | return .continue
+  if t.isConstOf ``Int then
+    for n in [``max_l, ``max_r] do
+      if let some r ← rewriteIf n #[a, b] 1 then return .visit r
+  return .continue
+
+simproc_decl natInt (Nat.cast (Int.toNat _)) := fun e => do
+  let some x := e.getAppArgs.back? | return .continue
+  unless e.getAppArgs[0]!.isConstOf ``Int do return .continue
+  if let some r ← rewriteIf ``Int.toNat_of_nonneg #[x.getAppArgs[0]!] 1 then return .visit r
+  return .continue
+
+/-- `ite c a b` is one of its branches, given a proof about `c`. -/
+def choose (e proof : Expr) (yes : Bool) : MetaM Simp.Result := do
+  let args := e.getAppArgs
+  let h := mkAppN (mkConst (if yes then ``if_pos else ``if_neg) e.getAppFn.constLevels!) #[args[1]!, args[2]!, proof, args[0]!, args[3]!, args[4]!]
+  return { expr := if yes then args[3]! else args[4]!, proof? := some h }
+
+/-- One branch of an `if` about sizes. -/
+simproc_decl knownIf (ite _ _ _) := fun e => do
+  let #[_, c, _, _, _] := e.getAppArgs | return .continue
+  if c.hasLooseBVars || !(← comparesNumbers c) then return .continue
+  for yes in [true, false] do
+    if let some h ← number? (if yes then c else mkNot c) then return .visit (← choose e h yes)
+  return .continue
 
 /-- Settles what the last step of the code returns. -/
 syntax "last_step" : tactic
@@ -34,6 +249,9 @@ structure Rules where
   procs : Simp.SimprocsArray
   /-- The functions that the steps go through. -/
   code : NameSet
+  /-- Give up on a goal that is larger than this when written out. Code that keeps
+  a struct in a loop can double it with every pass. -/
+  largest : Option Nat := none
 
 def factsOf : MetaM (Array LocalDecl) := do
   (← getLCtx).decls.toArray.reduceOption.filterM fun d =>
@@ -48,14 +266,6 @@ def Rules.eval (r : Rules) (e : Expr) : MetaM Simp.Result := do
 
 def isTruth (e : Expr) : Option Bool :=
   if e.isConstOf ``True then some true else if e.isConstOf ``False then some false else none
-
-partial def comparesNumbers (e : Expr) : MetaM Bool := do
-  match e.getAppFnArgs with
-  | (``Not, #[p]) => comparesNumbers p
-  | (``And, #[p, q]) | (``Or, #[p, q]) => return (← comparesNumbers p) && (← comparesNumbers q)
-  | (``Eq, #[t, _, _]) | (``Ne, #[t, _, _]) | (``LT.lt, #[t, _, _, _]) | (``LE.le, #[t, _, _, _])
-  | (``GT.gt, #[t, _, _, _]) | (``GE.ge, #[t, _, _, _]) => return t.isConstOf ``Int || t.isConstOf ``Nat
-  | _ => return false
 
 def prove? (p : Expr) : TacticM (Option Expr) := do
   let saved ← saveState
@@ -81,12 +291,6 @@ def Rules.decide? (r : Rules) (c : Expr) : TacticM (Except Expr (Expr × Bool)) 
     if let some p ← prove? (mkNot v.expr) then return .ok (← back p false, false)
     if let some p ← prove? v.expr then return .ok (← back p true, true)
   return .error v.expr
-
-/-- `ite c a b` is one of its branches, given a proof about `c`. -/
-def choose (e proof : Expr) (yes : Bool) : MetaM Simp.Result := do
-  let args := e.getAppArgs
-  let h := mkAppN (mkConst (if yes then ``if_pos else ``if_neg) e.getAppFn.constLevels!) #[args[1]!, args[2]!, proof, args[0]!, args[3]!, args[4]!]
-  return { expr := if yes then args[3]! else args[4]!, proof? := some h }
 
 /-- Go through the conditions in `a` whose value is known, until `b` is left. -/
 partial def Rules.leadsTo (r : Rules) (a b : Expr) : TacticM (Option Expr) := do
@@ -182,7 +386,11 @@ def Rules.step (r : Rules) (g : MVarId) : TacticM Next := g.withContext do
     | .ok (h, yes) => return .go (← replace (← choose x h yes))
     | .error c =>
       if let some new ← r.join? x then return .go (← replace new)
-      return .split g ((firstIf? c).elim c (·.getArg! 1))
+      let some inner := (firstIf? c).map (·.getArg! 1) | return .split g c
+      -- A condition inside of the condition can be known.
+      let .ok (h, yes) ← r.decide? inner | return .split g inner
+      let (_, g) ← (← g.assert `h (if yes then inner else mkNot inner) h).intro1
+      return .go g
   let some name := x.getAppFn.constName? | return .finish g
   let own ← inferType x
   let arguments : MetaM Simp.Result := do
@@ -236,6 +444,8 @@ partial def Rules.run (r : Rules) (g : MVarId) (steps : Nat) : TacticM (List MVa
     g.assign (mkConst ``True.intro)
     return []
   checkSystem "steps"
+  if let some n := r.largest then
+    if (← instantiateMVars (← g.getType)).sizeWithoutSharing > n then throwError "the goal is too large"
   match ← r.step g with
   | .go g => r.run g (steps - 1)
   | .split g c =>
@@ -250,6 +460,11 @@ partial def Rules.run (r : Rules) (g : MVarId) (steps : Nat) : TacticM (List MVa
     setGoals [g]
     evalTactic (← `(tactic| last_step))
     getGoals
+def lemmasOf (call : TSyntax `tactic) : Array (TSyntax ``Lean.Parser.Tactic.simpLemma) :=
+  match call with
+  | `(tactic| simp only [$lemmas,*]) => lemmas.getElems.map (⟨·.raw⟩)
+  | _ => #[]
+
 /-- Run the rule with these definitions, and prove it. -/
 elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
   let env ← getEnv
@@ -272,31 +487,47 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
   -- The rule itself is a step even if it only returns a bool.
   if let some (_, lhs, _) := (← instantiateMVars (← getMainTarget)).eq? then
     if let some n := lhs.getAppFn.constName? then code := code.insert n
-  let stx ← `(tactic| simp only [$values,*, has_cons', has_filter', has_nil', get_cons, get_union, get_filter, get_nil, eq_self,
-    ↓reduceIte, ne_eq, not_true_eq_false, not_false_eq_true, decide_true, decide_false, decide_eq_true_eq, Bool.not_true, Bool.not_false,
-    Bool.not_eq_true', decide_eq_false_iff_not, Bool.and_eq_true, Bool.or_eq_true, Bool.true_eq_false, Bool.false_eq_true, reduceCtorEq,
-    Option.isSome_some, Option.isSome_none, Option.getD_some, Option.getD_none, ite_self,
-    true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false, and_self, or_self,
-    gt_iff_lt, ge_iff_le, Int.reduceAdd, Int.reduceSub, Int.reduceMul, Int.reduceNeg, Int.reduceLT, Int.reduceLE, Int.reduceEq,
-    Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceEqDiff, Nat.reducePow, Nat.reduceMod,
-    Int.reduceToNat, Int.cast_ofNat_Int, BitVec.reduceOfInt, BitVec.reduceToInt, BitVec.reduceOfNat, BitVec.reduceEq,
-    Int.zero_add, Int.add_zero])
-  let { ctx, simprocs, .. } ← mkSimpContext stx (eraseLocal := false)
-  let g ← getMainGoal
-  let saved ← saveState
-  let used ← IO.getNumHeartbeats
-  -- Lean checks the lemmas that tactics add in the background. If it refused one
-  -- there after this attempt has failed, the whole proof would fail.
-  try
-    withOptions (Elab.async.set · false) <| withCurrHeartbeats <| tryCatchRuntimeEx
-      (withTheReader Core.Context ({ · with maxHeartbeats := 100000 * 1000 }) do
-        setGoals (← Rules.run { ctx, procs := simprocs, code } g 4000))
-      (fun _ => throwError "no proof")
-    Tactic.done
-  catch e =>
-    saved.restore
-    -- The next attempts have as many steps as without this one.
-    IO.setNumHeartbeats used
-    throw e
+  values := values ++ lemmasOf (← `(tactic| simp only [
+    has_cons', has_filter', has_nil', get_cons, get_union, get_filter, get_nil, eq_self, ↓reduceIte, ne_eq,
+    not_true_eq_false, not_false_eq_true, decide_true, decide_false, decide_eq_true_eq, Bool.not_true,
+    Bool.not_false, Bool.not_eq_true', decide_eq_false_iff_not, Bool.and_eq_true, Bool.or_eq_true,
+    Bool.true_eq_false, Bool.false_eq_true, reduceCtorEq, Option.isSome_some, Option.isSome_none,
+    Option.getD_some, Option.getD_none, ite_self, true_and, and_true, false_and, and_false, true_or, or_true,
+    false_or, or_false, and_self, or_self, gt_iff_lt, ge_iff_le, Int.reduceAdd, Int.reduceSub, Int.reduceMul,
+    Int.reduceNeg, Int.reduceLT, Int.reduceLE, Int.reduceEq, Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul,
+    Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceEqDiff, Nat.reducePow, Nat.reduceMod, Int.reduceToNat,
+    Int.cast_ofNat_Int, BitVec.reduceOfInt, BitVec.reduceToInt, BitVec.reduceOfNat, BitVec.reduceEq,
+    Int.zero_add, Int.add_zero]))
+  -- Facts about lists of bytes and their lengths, for code that takes messages
+  -- apart. Omega decides many small questions there, which takes long if the steps
+  -- lead nowhere, so that attempt has far fewer steps.
+  let aboutBytes := lemmasOf (← `(tactic| simp only [
+    knownIf, wordInt, smaller, larger, natInt, List.cons_append, BitVec.reduceToNat, BitVec.reduceShiftLeft,
+    BitVec.zero_shiftLeft, BitVec.or_zero, BitVec.zero_or, Nat.min_self, cast_min', cast_sub',
+    List.length_replicate, List.length_nil, List.length_cons, List.length_append, List.length_take,
+    List.length_drop, List.length_set, bytes2, bytes4, bytes8, List.take_succ_cons, List.drop_succ_cons,
+    List.take_zero, List.set_cons_zero, List.set_cons_succ, List.drop_zero, List.take_nil, List.drop_nil,
+    List.nil_append, List.append_nil, List.getElem?_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    List.length_eq_zero_iff, List.isEmpty_iff, Int.toNat_zero, Int.toNat_natCast, Int.natCast_add,
+    Int.natCast_zero, Int.sub_zero, Nat.sub_zero, List.getElem?_take, List.getElem?_drop, List.reduceReplicate]))
+  let attempt (lemmas : Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) (limit : Nat) (largest : Option Nat := none) : TacticM Unit := do
+    let { ctx, simprocs, .. } ← mkSimpContext (← `(tactic| simp only [$lemmas,*])) (eraseLocal := false)
+    let g ← getMainGoal
+    let saved ← saveState
+    let used ← IO.getNumHeartbeats
+    -- Lean checks the lemmas that tactics add in the background. If it refused one
+    -- there after this attempt has failed, the whole proof would fail.
+    try
+      withOptions (Elab.async.set · false) <| withCurrHeartbeats <| tryCatchRuntimeEx
+        (withTheReader Core.Context ({ · with maxHeartbeats := limit * 1000 }) do
+          setGoals (← Rules.run { ctx, procs := simprocs, code, largest } g 4000))
+        (fun _ => throwError "no proof")
+      Tactic.done
+    catch e =>
+      saved.restore
+      -- The next attempts have as many steps as without this one.
+      IO.setNumHeartbeats used
+      throw e
+  try attempt values 100000 catch _ => attempt (values ++ aboutBytes) 20000 (some 2000000)
 
 end RuleSteps

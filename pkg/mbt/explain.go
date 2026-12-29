@@ -58,6 +58,14 @@ func driverMessage(d *DriverFailure) string {
 	return d.Err.Error()
 }
 
+// shortFile names a file relative to wd, or by its last directory.
+func shortFile(wd, file string) string {
+	if rel, err := filepath.Rel(wd, file); err == nil && filepath.IsLocal(rel) {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(filepath.Join(filepath.Base(filepath.Dir(file)), filepath.Base(file)))
+}
+
 func explainViolation(v *quint.InvariantError, invariant string) (*conformance.Failure, []TimelineStep) {
 	f := &conformance.Failure{Kind: conformance.FailModel, Message: fmt.Sprintf("The invariant %s must be true in every state of the model. Fix the model, or the invariant if this state is fine.", invariant)}
 	if v.Trace == "" {
@@ -123,13 +131,7 @@ func panicCalls() []string {
 			return calls
 		case !panicking || strings.HasPrefix(name, "runtime.") || strings.Contains(name, "/pkg/mbt.Bind[") || strings.Contains(name, "/pkg/mbt.Dispatcher."):
 		default:
-			file := frame.File
-			if rel, err := filepath.Rel(wd, file); err == nil && filepath.IsLocal(rel) {
-				file = rel
-			} else {
-				file = filepath.Join(filepath.Base(filepath.Dir(file)), filepath.Base(file))
-			}
-			calls = append(calls, fmt.Sprintf("%s:%d %s", filepath.ToSlash(file), frame.Line, name[strings.LastIndex(name, "/")+1:]))
+			calls = append(calls, fmt.Sprintf("%s:%d %s", shortFile(wd, frame.File), frame.Line, name[strings.LastIndex(name, "/")+1:]))
 		}
 		if !more {
 			return calls

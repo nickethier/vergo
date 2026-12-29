@@ -1,19 +1,32 @@
 # ![Vergo — Go beyond tests.](docs/assets/vergo.jpg)
 
-**Your tests try some inputs. Vergo checks all of them.** Write a rule about your code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.
+**Your tests try some inputs. Vergo tries to prove your rule for all of them. A proof is strong evidence, so keep your tests too.** Write a rule about your code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.
 
-[Website](https://nickethier.github.io/vergo/) · [Try it](#try-it) · [Write your first rule](#write-your-first-rule) · [Where Vergo fits](#where-vergo-fits) · [Properties beyond Go rules](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [What a pass means](#what-a-pass-means)
+**Some bugs need events in the wrong order**, such as a late timer, a lost message or a crash. For those, describe how your service should behave in a short [Quint](https://quint-lang.org) model. Vergo plays random runs of the model against your real Go code and shows the steps where the two disagree.
 
-## Try it
+[Website](https://nickethier.github.io/vergo/) · [Rules](#check-one-function-with-a-rule) · [Models](#test-the-order-of-events-with-a-model) · [Which one?](#rule-or-model) · [Coding agents](#work-with-coding-agents) · [Run in CI](#run-in-ci) · [What a pass means](#what-a-pass-means) · [Documentation](#documentation)
 
-You need Go 1.26 or newer.
+## Install
+
+You need Go 1.26 or newer, and nothing else to start.
 
 ```sh
 go install github.com/nickethier/vergo/cmd/vergo@latest
-vergo demo
 ```
 
-The demo takes this function, whose tests pass.
+| To do this | You also need | Install it with |
+| --- | --- | --- |
+| Find inputs that break a rule | Nothing | |
+| Prove a rule | Lean | `vergo setup` |
+| Test code against a model | Quint, and a C compiler on Linux | `vergo setup -quint -lean=false -guide=false` |
+
+[`vergo setup`](docs/setup.md) downloads the right version for Vergo's own use. It supports Linux and macOS, shows you the plan and asks first.
+
+## Check one function with a rule
+
+Run `vergo demo` to watch this example.
+
+It takes this function, whose tests pass.
 
 ```go
 func CanRefund(paid, refunded, amount uint64) bool {
@@ -38,21 +51,11 @@ Vergo finds an input that breaks it.
 RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)
 ```
 
-`refunded+amount` is too big for a `uint64` and wraps around to 0, so the function allows an enormous refund. The fix is to compare without adding: `refunded <= paid && amount <= paid-refunded`. With Lean 4.22.0, which [`vergo setup`](docs/setup.md) installs for you, the demo then proves that the fixed function follows the rule for every combination of the three inputs.
+`refunded+amount` is too big for a `uint64` and wraps around to 0, so the function allows an enormous refund. The fix is to compare without adding: `refunded <= paid && amount <= paid-refunded`. With Lean installed, the demo then proves that the fixed function follows the rule for every combination of the three inputs.
 
-## Write your first rule
+### Write your first rule
 
-To prove rules, and to let coding agents work with them, run this once in your module.
-
-```sh
-vergo setup
-```
-
-`vergo setup` needs Vergo v0.2.0 or newer. `vergo version` shows yours.
-
-It installs the version of Lean that Vergo needs (a 394 MB download on Linux) and writes a [skill for coding agents](docs/setup.md#the-skill-for-coding-agents). It shows you the plan and asks first. You can skip it for now, because `vergo rules` and `vergo try` need only Go.
-
-Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. `vergo scan` picks a few functions in your module and writes a first rule for each. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds.
+Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. `vergo scan` picks a few functions in your module and writes a first rule for each. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds. It imports nothing from Vergo, so your `go.mod` stays as it is.
 
 | Command | What it does | Needs Lean |
 | --- | --- | --- |
@@ -61,76 +64,106 @@ Start with a small decision where a mistake would be expensive: a limit, a permi
 | `vergo try` | Looks for inputs that break them. Add `-save` to keep a failure as a Go test. | No |
 | `vergo verify ./...` | Tries to prove them for every input. You write no Lean. | Yes |
 
-Each rule ends up `proved`, `broken` with a failing input, `unproved` if Vergo found neither, or `blocked` if Vergo cannot model the code it calls. `vergo try` still tests the last two. The [guide to Go rules](docs/rules.md) covers these commands and how to avoid a rule that says too little.
+After `vergo verify`, each rule is `proved`, `broken` with a failing input, `unproved` if Vergo found neither, or `blocked` if Vergo cannot model the code it calls. Vergo models [a subset of Go](docs/language-coverage.md). `vergo try` can often still test the rules that are blocked.
 
-## Where Vergo fits
+The [guide to Go rules](docs/rules.md) covers these commands and how to avoid a rule that says too little.
 
-Vergo fits best where the rule is easy to state independently of the code. Keep tests and fuzzing for callers, integration behavior and cases you haven't thought to specify.
+## Test the order of events with a model
 
-These examples use contracts and proofs written in Lean.
+This code keeps a seat for a customer for ten minutes while they pay. Its tests pass.
 
-| Engineering question | Example | What the proof covers |
+```go
+// Hold keeps the seat for a customer for ten minutes.
+func (s *Seat) Hold(customer string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.holder != "" || s.owner != "" {
+		return false
+	}
+	s.holder = customer
+	time.AfterFunc(10*time.Minute, s.Release)
+	return true
+}
+```
+
+A model says what should happen, without saying how the code does it. It has one action for each thing that can happen, and time is one of them.
+
+```quint
+// Five minutes pass. A hold ends after ten.
+action wait = all {
+  minutes' = if (minutes > 5) minutes - 5 else 0,
+  holder' = if (minutes > 5) holder else "",
+  owner' = owner,
+  paying' = paying,
+}
+```
+
+Vergo runs the model's steps against the code and compares the two after each one.
+
+```console
+$ vergo verify
+…
+✗ seat-go: the code and the model disagree
+  3 of 50 sequences of steps failed. This is the first:
+…
+    1  wait()            (no change)
+    2  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
+    3  wait()            minutes = 5
+    4  release()         holder = "", minutes = 0
+    5  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
+    6  wait()            minutes = 5   <-- they differ here
+…
+  After step 6:
+    holder   model "ann"   code ""
+```
+
+Bob gave the seat back, but the timer from his hold kept running. Five minutes into Ann's hold, it takes the seat away from her. The waiting costs no real time, because the test has its own clock, which moves on when all of your code is waiting.
+
+### Write your first model
+
+The [models guide](https://nickethier.github.io/vergo/models.html) builds this example from the start and needs no experience with Quint. For your own code, write a model with a named action for each step and let `vergo connect` write the Go test. You fill in how to start your code, what each action calls and how to read the state back. The test imports a Vergo package, so this adds Vergo to your `go.mod`. You can [keep it in a module of its own](docs/quint-testing.md#keep-the-test-in-a-module-of-its-own).
+
+| Command | What it does |
+| --- | --- |
+| `vergo init-quint` | Creates a small example with a bug to find and fix. |
+| `vergo connect` | Writes the Go test that [connects your model](docs/quint-testing.md#connect-your-own-model) to your code. |
+| `vergo verify` | Checks the model, then tests your code against it. |
+| `vergo hunt` | [Searches longer](docs/quint-testing.md#search-for-longer) for rare failures. |
+| `vergo shrink` | Finds fewer steps that fail in the same way. |
+| `vergo regress add` | [Keeps a failure](docs/quint-testing.md#keep-a-failure-as-a-test) as a test that runs first from then on. |
+
+This also works for services that talk over a network. Vergo has a [simulated network and clocks](docs/quint-messages.md), so a model can lose, repeat and delay messages, or restart a server. These examples are ready to run.
+
+- [hashicorp/raft](examples/distributed/raft): three real servers of an existing library, unchanged, through elections, lost messages and restarts.
+- [Payments over HTTP](examples/distributed/payment) and [a gRPC service](examples/distributed/grpc), with connections that break.
+- [A durable outbox](examples/distributed/outbox) and [a lease with an expired writer](examples/distributed/fenced), with crashes and slow clocks.
+
+[Test distributed services](docs/distributed.md) has the rest.
+
+## Rule or model?
+
+| | Rule | Model |
 | --- | --- | --- |
-| Can a rejected request change quota? | [Quota.Take](testdata/module) | Rejection preserves state. Success deducts exactly the request. |
-| Can a sequence of operations lose capacity? | [Reservation state machine](examples/reservation) | Across every finite sequence of reserve, commit, release and cancel, the three buckets still sum to the original capacity. |
-| What happens with duplicate keys? | [Binary search](docs/ordered.md) | For sorted `uint64` inputs, search returns the earliest insertion point and reports membership correctly. |
-| Can a sort silently drop a duplicate? | [Slice sorting](docs/mutation.md#sorting-replay) | Under the documented size bound, the result is sorted and preserves the count of each value. |
-| Can a mixed flag pass as a valid page? | [bbolt page headers](docs/milestones/milestone-7-results.md) | For a stable, non-nil page, the classifier accepts exactly four values. It rejects combinations like `0x03`. |
-| Can an increment corrupt another field? | [bbolt header updates](docs/milestones/milestone-8-results.md) | The sequence wraps at 64 bits and the bucket root stays unchanged under exclusive access to a non-nil receiver. |
-| Can replacing the root change the freelist decision? | [bbolt metadata](docs/milestones/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
-| Can the verifier report success on an incomplete run? | [Vergo’s own checks](docs/examples.md#check-vergo-itself) | The acceptance decision requires a positive check count, matching totals and zero failures. The counting logic has separate tests. |
+| **The question** | Is this true for every input? | Does my code do the right thing in any order of events? |
+| **Typical bugs** | Overflow, a wrong limit, a missed case | A late timer, a repeated message, a restart at a bad moment |
+| **You write** | A short Go function that returns a `bool` | A model in Quint, and a Go test that connects it |
+| **A pass means** | Proved for every input, according to Vergo's model of Go | Code and model agreed in every run that was tried |
+| **A failure shows** | An input that breaks the rule | The steps that led to the first difference |
 
-Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](docs/modules.md#read-only-pointer-methods) on [nested value records](docs/milestones/milestone-31.md) with a stable, non-nil receiver. Direct scalar helpers can [compose with typed loops, conditional maps and pointer snapshots](docs/milestones/milestone-24.md). [Interface dispatch](docs/milestones/milestone-21.md) is limited to closed sets of supported types. Selected loops and slice algorithms have [specialized profiles](docs/examples.md#choose-a-profile).
+Many services need both: prove the decision, and test the story around it. [Rules, models or both](https://nickethier.github.io/vergo/choose.html) has examples. Keep ordinary tests for the cases you know and for what neither covers.
 
-## Adopt in a Go module
+## Work with coding agents
 
-Go rules need nothing from this section. It is for properties that a Go rule cannot express or that Vergo does not prove by itself, such as a rule about every sequence of calls. You write the contract in Lean, and you or a coding agent write the proof.
-
-Your module needs no Vergo dependency. To replay a complete example first, run `(cd testdata/module && vergo verify)` from a Vergo checkout.
-
-### 1. Find a candidate
-
-In your own module, run the following. Replace `.:Quota.Take` with a function from `vergo scan --all`.
-
-```sh
-vergo doctor
-vergo scan --all ./...
-vergo explain .:Quota.Take
-```
-
-`scan` works without Lean. With `--all` it lists every function Vergo can model for this build and reports the first blocker for unsupported code. Without it, `scan` [suggests a few Go rules](docs/rules.md#find-a-place-to-start) to begin with. Use `explain` to review how inputs and results are represented before deciding what to prove.
-
-### 2. Agree on the rule
-
-For a module with no manifest yet, initialize it and register the target.
-
-```sh
-vergo init
-vergo add .:Quota.Take --name take
-vergo verify take
-```
-
-**Expect the first check to fail.** The scaffold gives you two files to complete. Writing a new proof requires Lean. Running an existing proof only requires the toolchain.
-
-- In `verify/take/Contract.lean`, define the behavior reviewers expect. For example, should a request for exactly the remaining quota succeed? The [example contract](testdata/module/verify/Take.lean) says yes.
-- In `verify/take/Proof.lean`, show why the generated model meets that contract. A teammate or coding agent can work on the [proof](testdata/module/verify/TakeProof.lean) while reviewers keep the contract fixed.
-
-To compare the compiled Go method with the generated Lean model on concrete inputs, run `vergo conform -target take`. The [native conformance guide](docs/native-conformance.md) also covers independent specifications, bounded domains, stateful traces, replay and [exporting reviewed failures as Go tests](docs/native-conformance.md#export-a-reviewed-counterexample).
-
-Rerun `vergo verify take`. If it fails, the output shows where the proof stopped and what Lean still needs. Agents can use `vergo verify take --json` for the same facts. A failed proof does not show that the code is wrong. A warning that the rule is always true means the pass says nothing about your code. The [module guide](docs/modules.md) walks through both files. For more complex proofs, [inspect the steps that need justification](docs/obligations.md) alongside their Go source locations.
-
-### 3. Review changes against the same contract
-
-For a refactor, rerun the existing proof first. If the proof depends on the old implementation, update it against the same rule. If the intended behavior changes, review the contract change explicitly.
-
-In the [quota experiment](docs/milestones/milestone-5-results.md), changing `<` to `<=` broke both the method and machine proofs. Reversing the operands and the comparison together preserved both proofs.
+`vergo setup` also adds a [skill for coding agents](docs/setup.md#the-skill-for-coding-agents) to your module. It covers rules and models. A rule is short enough to review, and it holds the code to what you meant. The skill tells agents never to weaken a rule or a model that you have accepted to make a check pass.
 
 ## Run in CI
 
-On GitHub, the [Vergo action](docs/github-action.md) checks the rules on every pull request. It says which rules hold, which broke and with what input, which are not proved yet, and which rules the pull request itself changed.
+On GitHub, the [Vergo action](docs/github-action.md) checks the rules on every pull request. It says which rules hold, which broke and with what input, which are not proved yet, and which rules the pull request itself changed. With `quint: true` it also [tests your code against your models](docs/github-action.md#test-against-quint-models).
 
 ```yaml
       - uses: nickethier/vergo@v0.4.1
+        with:
+          quint: true # only if you have models
 ```
 
 The [guide](docs/github-action.md) has the whole workflow. It needs no secrets and only read access, so it is safe on pull requests from forks.
@@ -145,23 +178,27 @@ vergo verify ./...
 vergo verify --json --full > vergo-report.json
 ```
 
-`setup` installs Lean in `~/.vergo`, which you can cache between runs. The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`. Keep only the one you use.
+`setup` installs Lean in `~/.vergo`, which you can cache between runs. The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`, which include your models. Keep only the one you use. For models, add `-quint` to `setup`.
 
 Commit your rules, and `vergo.yaml`, contracts, proofs and helpers if you have them. Ignore `.vergo/`. Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
 
-## Test distributed services
-
-Vergo can also drive tests of a Go service from a [Quint](https://quint-lang.org) model, with message loss, crashes and clock changes. It answers a different question and needs more tools, so it has [its own page](docs/distributed.md).
-
 ## What a pass means
 
-Vergo reads the selected Go function and its supported dependencies, translates them into a program Lean can run, and checks two things.
+**A proof** covers every input, for Vergo's model of your code. Vergo translates the Go function and the code it calls into a program that Lean can run, and Lean checks the proof about that program. You still rely on Vergo's translation, and on the assumptions that the report lists. Concurrency, databases and the compiled binary are outside it. [What Lean checks](docs/consolidation.md#what-lean-checks) has the details.
 
-1. **Translation agreement.** The generated model agrees with Vergo’s interpreter for the translated program. Where supported, `validate` checks this alone. Even the [loop that skips an addition](docs/examples.md#verify-a-loop) passes this step.
-2. **Behavior.** `check` also asks Lean to verify the proof against the selected contract. `verify` runs the configured checks across your module’s target and platform matrix.
+**A model test** runs your real code, goroutines included, but only for the runs that were tried. It is not a proof. It says nothing about events that the model leaves out, and `vergo verify` names the actions that no run reached.
 
-The guarantee applies to the model under the contract’s assumptions. You still rely on Vergo’s Go extraction, translation and interpretation of Go behavior. A proof about a reservation method leaves concurrency, persistence, callers and the compiled binary outside its scope.
+Both compare your code with what you wrote down. Neither can tell you that the rule or the model is what you wanted, so review them as carefully as code.
 
-[Trust boundary](docs/consolidation.md#what-lean-checks) · [Commands](docs/commands.md) · [CLI examples](docs/examples.md) · [Go language coverage](docs/language-coverage.md) · [Standard library coverage](docs/roadmap.md) · [Research findings](research/findings.md)
+## Contracts in Lean
 
-The Scholar pays homage to the Go gopher designed by Renée French.
+Some properties do not fit in a Go rule, such as one about every sequence of calls. For these you write a contract in Lean, and you or a coding agent write the proof. The [module guide](docs/modules.md) takes you through it, and the [examples](docs/examples.md#what-contracts-can-say) range from quotas to sorting and bbolt's page headers. To see one pass, run `(cd testdata/module && vergo verify)` in a checkout of this repository.
+
+## Documentation
+
+- **Rules:** [Go rules](docs/rules.md) · [Go language coverage](docs/language-coverage.md) · [Standard library coverage](docs/stdlib-coverage.md)
+- **Models:** [Quint testing](docs/quint-testing.md) · [Code that sends messages](docs/quint-messages.md) · [Distributed services](docs/distributed.md) · [Reference](docs/quint-reference.md)
+- **Contracts in Lean:** [Module guide](docs/modules.md) · [Examples](docs/examples.md) · [Compare Go with its Lean model](docs/native-conformance.md)
+- **Project:** [Commands](docs/commands.md) · [Setup](docs/setup.md) · [Roadmap](docs/roadmap.md) · [Releases](https://github.com/nickethier/vergo/releases) · [Research findings](research/findings.md)
+
+Vergo is open source under the [MIT license](LICENSE). The Scholar pays homage to the Go gopher designed by Renée French.

@@ -277,7 +277,7 @@ func (v *view) term(e *Expr) string {
 		return par("~~~" + x)
 	}
 	y := v.term(e.Args[1])
-	if floatArithmetic(e) {
+	if floatArithmetic(e) || floatOrders(e.Op) {
 		return par(leanFloat(e.Type) + "." + strings.TrimPrefix(e.Op, "float-") + " " + x + " " + y)
 	}
 	if e.Op == "store" || e.Op == "put" || e.Op == "read" {

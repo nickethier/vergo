@@ -3,14 +3,8 @@ name: m60_searches
 features: [type.string, func.call]
 packages:
   - path: example.org/vergo/conformance/m60
-    candidates: [Multiline, Setting, Lines, Position, Base, Dotted, Listed, Both, Everywhere, First, Fields]
+    candidates: [Multiline, Setting, Lines, Position, Base, Dotted, Listed, Both, Everywhere, First, Fields, field, Unknown]
     blockers:
-      - selector: field
-        code: unsupported_callee
-        feature: func.call
-      - selector: Unknown
-        code: unsupported_callee
-        feature: func.call
       - selector: Wide
         code: unsupported_callee
         feature: func.call

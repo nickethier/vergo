@@ -40,13 +40,26 @@ type Options struct {
 	Budget time.Duration // search time per rule
 }
 
-// Statuses of a tried rule. Passed means only that no failure was found.
+// Statuses of a tried rule. Passed means only that no failure was found, and
+// BarelyTested that almost no input got far enough to find one, see Barely.
 const (
-	Passed      = "passed"
-	Broken      = "broken"
-	Unsupported = "unsupported"
-	Crashed     = "crashed"
+	Passed       = "passed"
+	BarelyTested = "barely_tested"
+	Broken       = "broken"
+	Unsupported  = "unsupported"
+	Crashed      = "crashed"
 )
+
+// enoughInputs is how many inputs must get past the early returns of a rule
+// for it to count as tested, unless they are most of those that were tried.
+const enoughInputs = 100
+
+// Barely reports whether so few of the tried inputs got past the early returns
+// of a rule that finding no failure says little.
+func Barely(tried, early int) bool {
+	rest := tried - early
+	return early != 0 && rest < enoughInputs && rest <= tried/10
+}
 
 type Result struct {
 	Package  string        `json:"package"`
@@ -169,6 +182,11 @@ func Run(ctx context.Context, root string, rules []core.Rule, constants *core.Co
 		}
 		if r.Status == "" {
 			r.Status, r.Message = Crashed, "the rule ended the process: "+message
+		}
+	}
+	for i := range results {
+		if r := &results[i]; r.Status == Passed && Barely(r.Tried, r.Early) {
+			r.Status = BarelyTested
 		}
 	}
 	return results, nil

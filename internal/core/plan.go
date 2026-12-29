@@ -74,25 +74,6 @@ type RenderValue struct {
 	Valid    string         `json:"valid,omitempty"`   // a Lean predicate that a rule assumes of its inputs
 }
 
-// sameDomain compares two elements of collections. A caller can assume more of its
-// inputs than a function that it calls.
-func sameDomain(caller, callee *RenderValue) bool {
-	if caller == nil || callee == nil {
-		return caller == callee
-	}
-	a, b := *caller, *callee
-	if b.Valid == "" {
-		a.Valid = ""
-	}
-	if !sameDomain(a.Element, b.Element) || !slices.EqualFunc(a.Fields, b.Fields, func(x, y RenderBinder) bool {
-		return x.Name == y.Name && sameDomain(&x.Value, &y.Value)
-	}) {
-		return false
-	}
-	a.Element, b.Element, a.Fields, b.Fields = nil, nil, nil, nil
-	return reflect.DeepEqual(a, b)
-}
-
 type planPolicy struct {
 	goNames                                          bool     // name inputs after the Go parameters
 	scope                                            []string // names in scope where a machine applies the root
@@ -484,6 +465,8 @@ const (
 	supportDigest
 	supportAnswers
 	supportSort
+	supportFloatOrder
+	supportCompact
 )
 
 func (v *view) requiredSupport() renderSupport {
@@ -506,6 +489,9 @@ func (v *view) requiredSupport() renderSupport {
 	if v.p.UsesDigest() {
 		needs |= supportDigest
 	}
+	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == sortedList && sorters[e.Value].order == compaction }) {
+		needs |= supportCompact
+	}
 	if v.p.writesNumbers() {
 		needs |= supportDecimal
 	}
@@ -517,6 +503,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if v.p.calculatesFloats() {
 		needs |= supportFloatArith
+	}
+	if visitExpressions(v.p, func(e *Expr) bool { return floatOrders(e.Op) }) {
+		needs |= supportFloatOrder
 	}
 	if v.p.stepwise() {
 		needs |= supportStepwise
@@ -622,7 +611,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
 		}
 		if (isCollection(t) || isList(t) || isMap(t)) && (caller.Min != callee.Min || caller.Max != callee.Max ||
-			!sameDomain(caller.Element, callee.Element)) {
+			!sameElements(caller, callee)) {
 			return fail(fmt.Sprintf("%s %d has inconsistent collection domain for %s", position, i+1, t))
 		}
 		if caller.LeanType != callee.LeanType {
@@ -646,6 +635,26 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		}
 	}
 	return nil
+}
+
+// sameElements compares what two collections hold. Only a rule says that its
+// times are valid. The functions that it calls take any time, valid or not.
+func sameElements(a, b RenderValue) bool {
+	return reflect.DeepEqual(anyTimes(a).Element, anyTimes(b).Element)
+}
+
+// anyTimes returns a copy of v that does not say which times are valid.
+func anyTimes(v RenderValue) RenderValue {
+	v.Valid = ""
+	if v.Element != nil {
+		element := anyTimes(*v.Element)
+		v.Element = &element
+	}
+	v.Fields = slices.Clone(v.Fields)
+	for i := range v.Fields {
+		v.Fields[i].Value = anyTimes(v.Fields[i].Value)
+	}
+	return v
 }
 
 const MemoryOutcomeAdapter = "memory-outcome"

@@ -3,11 +3,8 @@ name: m71_floats
 features: [type.float]
 packages:
   - path: example.org/vergo/conformance/m71
-    candidates: [Clamp, Order, Order32, Ratio.Valid, Grade, Finite, Magnitude, Opposite, Opposite32, Next, Range.Raise, Largest, Above, Rate, Step]
+    candidates: [Clamp, Order, Order32, Ratio.Valid, Grade, Finite, Magnitude, Opposite, Opposite32, Next, Range.Raise, Largest, Above, Rate, Smaller, Step]
     blockers:
-      - selector: Smaller
-        code: unsupported_operation
-        feature: builtin.min_max
       - selector: Same
         code: unsupported_operation
         feature: expr.float_arith

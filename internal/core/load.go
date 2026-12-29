@@ -154,7 +154,7 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, loggers: g.loggers, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
 }
 
 // root leaves out what code stores in skipped fields only in a function that has
@@ -182,14 +182,14 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 // model, so that this changes no earlier one.
 func (g *graph) outside(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if g.unknown == nil && callsHole(f) {
-		g.unknown = f // No other model has holes.
+		g.unknown, g.loggers = f, usesLogger(f) // No other model has holes.
 	}
 	p, err := g.known(f, args...)
 	if err == nil || g.unknown != nil || g.pointers || g.values || g.copied || !callsUnknown(f) {
 		return p, err
 	}
 	h := g.fresh()
-	h.rule, h.unknown = g.rule, f
+	h.rule, h.unknown, h.loggers = g.rule, f, usesLogger(f)
 	q, other := h.known(f, args...)
 	if other == nil {
 		return q, nil
@@ -234,7 +234,7 @@ func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
 
 // copyRootWith also says whether the copy depends on shares, see allHanded.
 func (g *graph) copyRootWith(f *ssa.Function, err error, shares bool) (p *Program, again bool, problem error) {
-	other, elements, problem := g.specialized(f, false, shares, nil)
+	other, elements, problem := g.specialized(f, false, shares, nil, false)
 	again = elements.shares
 	var held lockError
 	if errors.As(problem, &held) {
@@ -250,13 +250,9 @@ func (g *graph) copyRootWith(f *ssa.Function, err error, shares bool) (p *Progra
 	if other == nil {
 		return nil, again, err
 	}
-	h := g.fresh()
-	h.rule, h.copied = g.rule, true
-	q, problem := h.direct(other)
+	q, problem := g.lowerCopy(f, other, elements, false, shares, nil)
 	if problem == nil {
-		if elements.locks {
-			q.Erased |= erasedLocks
-		}
+		elements.record(q)
 		if err := elements.check(q, f.Prog.Fset); err != nil {
 			return nil, again, err
 		}
@@ -268,6 +264,23 @@ func (g *graph) copyRootWith(f *ssa.Function, err error, shares bool) (p *Progra
 		return nil, again, err // The error of the original names the code that the user wrote.
 	}
 	return q, again, problem
+}
+
+// lowerCopy lowers a copy of f. If the copy has many branches about functions,
+// it first tries one that is smaller.
+func (g *graph) lowerCopy(f, other *ssa.Function, about elementCalls, generic, shares bool, args []types.Type) (*Program, error) {
+	if about.large {
+		if small, _, err := g.specialized(f, generic, shares, args, true); small != nil && err == nil {
+			h := g.fresh()
+			h.rule, h.copied = g.rule, true
+			if p, err := h.direct(small); err == nil {
+				return p, nil
+			}
+		}
+	}
+	h := g.fresh()
+	h.rule, h.copied = g.rule, true
+	return h.direct(other)
 }
 
 // stopsAtElement reports whether the root itself has an address of an element
@@ -332,7 +345,7 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 	}
 	// The last attempts also trust that other packages add no types. Errors are
 	// flags as long as that is enough.
-	var asked *variantSet
+	var asked, plain *variantSet
 	var trusts, asks [2]bool // whether trust and answers matter, without and with the other
 	for i := range 4 {
 		trust, answers := i%2 == 1, i >= 2
@@ -351,7 +364,10 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 		if !answers {
 			asks[i%2] = questions
 		}
-		if i == 2 {
+		switch i {
+		case 0:
+			plain = set
+		case 2:
 			asked = set
 		}
 		if set == nil || trust && len(set.trusted)+len(set.foreign) == 0 {
@@ -379,7 +395,36 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 	if q, other := g.answered(f, asked, args...); other == nil {
 		return q, nil
 	}
+	return g.storesInterfaces(f, plain, err, args...)
+}
+
+// storesInterfaces tries a model in which functions can change structs that they
+// lend to each other, and maps in them can hold interfaces. Pointers are no
+// values in it. err says why the other attempts failed.
+func (g *graph) storesInterfaces(f *ssa.Function, set *variantSet, err error, args ...types.Type) (*Program, error) {
+	if set == nil || !set.writes {
+		return nil, err
+	}
+	h := g.fresh()
+	if concrete, undo := knownInterfaces(f); concrete != nil {
+		defer undo()
+		h.readOnly.concrete = concrete
+	}
+	h.rule, h.variants = g.rule, set
+	p, other := h.checked(f, args...)
+	if other == nil {
+		return p, nil
+	}
+	if stopsAtInterface(err) {
+		return nil, other
+	}
 	return nil, err
+}
+
+// stopsAtInterface reports whether err is about a map or a field that can hold
+// interfaces.
+func stopsAtInterface(err error) bool {
+	return unmodeledMap.MatchString(err.Error()) || strings.Contains(err.Error(), writesOtherMap)
 }
 
 // answered tries a model in which errors have answers and functions can still
@@ -454,7 +499,13 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 		if p, err = g.withMapFields(f, err, args...); err == nil {
 			return p, nil
 		}
-		return g.withPartFields(f, err, args...)
+		if p, err = g.withPartFields(f, err, args...); err == nil {
+			return p, nil
+		}
+		if p, err = g.withInnerMaps(f, err, args...); err == nil {
+			return p, nil
+		}
+		return g.withOpaqueMaps(f, err, args...)
 	}
 	if err := g.loudValue(); err != nil {
 		return nil, err
@@ -499,6 +550,7 @@ type graph struct {
 	copied      bool          // the root is a copy made by specialized
 	owned       bool          // the root is in a package made by ownedRoot
 	unknown     *ssa.Function // the root, if calls to unknown code have a model
+	loggers     bool          // Loggers from outside have a model too.
 	calls       int           // how many calls have a number until the tree is complete
 	lends       bool          // the root borrows the struct behind its first parameter
 	frameDepth  int
@@ -531,7 +583,9 @@ type graph struct {
 	older       bool                     // see fieldRules
 	newer       *bool                    // see fieldRules
 	fieldParts  bool                     // Structs can hold lists and maps of structs that have skipped fields.
+	opaqueMaps  bool                     // Maps can have elements without a model. See opaqueMap.
 	heldMaps    bool                     // Methods can write to them, see held_maps.go.
+	innerMaps   bool                     // Maps in maps can change too, see inner_maps.go.
 	pointerRoot bool                     // what skips assumes about the root
 	codeParams  map[ssa.Value]types.Type // error parameters that hold integers
 	// fmt.Errorf gets an error whose type nothing shows, and the methods of an
@@ -548,12 +602,13 @@ type graph struct {
 }
 
 func (g *graph) fieldRules() fieldRules {
-	return fieldRules{maps: g.fieldMaps, unknown: g.unknown != nil, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
+	return fieldRules{maps: g.fieldMaps, bareMaps: g.opaqueMaps, unknown: g.unknown != nil, loggers: g.loggers, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
 }
 
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
+	innerPlaces []innerPlace
 	resume      frameContinuation[bindings, frameResult]
 	joins       map[*ssa.BasicBlock]*join
 	messages    map[ssa.Value]bool
@@ -701,6 +756,9 @@ func (l *lowering) typ(t types.Type) string {
 	if typ := primitive(actual); typ != "" {
 		return typ
 	}
+	if l.graph != nil && l.unknown != nil && l.loggers && isLogger(actual) {
+		return dependencyFlag
+	}
 	if l.graph != nil && l.pointers {
 		if elem := valuePointer(actual); elem != nil {
 			return l.pointerRecord(elem)
@@ -727,6 +785,12 @@ func (l *lowering) argument(t types.Type) string {
 		elem = l.typ(u.Elem())
 	case *types.Map:
 		key, elem := l.typ(u.Key()), l.argument(u.Elem())
+		if l.graph != nil && l.innerMaps && isGoMap(u.Elem()) {
+			elem = l.heldMapField(u.Elem())
+		}
+		if !l.p.mapElement(elem) {
+			elem = l.opaque(u.Elem())
+		}
 		if !mapKey(key) || !l.p.mapElement(elem) {
 			return ""
 		}
@@ -825,6 +889,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if f.Pkg == nil || f.Parent() != nil && literal == nil {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
+	if isTextCompare(f) {
+		return g.compareTexts(f), nil
+	}
 	buildBody(f)
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
@@ -875,6 +942,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
 		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldRules(), localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
+	}
+	if err := l.checkOpaque(); err != nil {
+		return nil, err
 	}
 	g.missedMap = g.missedMap || g.skips != nil && g.skips.missed
 	g.readOnly.skips = g.skips
@@ -950,6 +1020,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		p.Erased |= erasedMapClone
 	}
 	p.Erased |= readTrust(f)
+	if isSetStand(f) {
+		p.Erased |= erasedSets
+	}
 	l.callees = map[*ssa.Function]int{}
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
 	l.increment = map[*ssa.Phi]*ssa.BinOp{}
@@ -1208,7 +1281,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return nil, err
 		}
 	}
-	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && !(l.variants != nil && l.decided) && len(l.seen) != len(f.Blocks) {
+	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && !((l.variants != nil || l.graph.copied) && l.decided) && len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
 	if q := p.sharedCallee(); q != nil && p.Step == nil {
@@ -1435,6 +1508,11 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {
 		return nil
 	}
+	if held, inner := l.innerHeld(env, v); inner && held != nil {
+		return l.field(held, heldEntries)
+	} else if inner {
+		return nil
+	}
 	if a, address := v.(*ssa.IndexAddr); address && !l.kept[a] || l.refs[v] != nil {
 		return nil // A position is not a value, because it does not name its table.
 	}
@@ -1464,7 +1542,7 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if e := l.folded(v); v != nil && e != nil {
 		return e
 	}
-	if f, ok := v.(*ssa.Function); ok && l.graph != nil && l.unknown != nil && timeCall(f) == "Now" {
+	if f, ok := v.(*ssa.Function); ok && l.graph != nil && l.unknown != nil && (timeCall(f) == "Now" || environmentCall(f) != "") {
 		return &Expr{Op: "const", Type: dependencyFlag, Value: "true"} // Its calls are unknown code.
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
@@ -1656,12 +1734,16 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		case "min", "max":
 			// SSA evaluates the arguments before the builtin. Fold the
 			// resulting values into the IR's binary min and max operations.
-			if len(e.Args) == 0 || !number(e.Type) {
-				return nil, l.fail(c, "expected integer min/max arguments")
+			if len(e.Args) == 0 || !number(e.Type) && !float(e.Type) {
+				return nil, l.fail(c, "expected number min/max arguments")
 			}
 			acc := e.Args[0]
 			for _, arg := range e.Args[1:] {
-				acc = &Expr{Op: b.Name(), Type: e.Type, Args: []*Expr{acc, arg}}
+				op := b.Name()
+				if float(e.Type) {
+					op = "float-" + op
+				}
+				acc = &Expr{Op: op, Type: e.Type, Args: []*Expr{acc, arg}}
 			}
 			return acc, nil
 		case "len":
@@ -1765,7 +1847,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, err
 	}
 	results := callee.Results
-	if local != nil && callee.Step != nil && !l.p.plainValue(callee.Inputs[0]) {
+	if local != nil && callee.Step != nil && !l.p.readableValue(callee.Inputs[0]) {
 		return nil, l.fail(c, "method with a loop called on a local struct with an array")
 	}
 	if callee.WritableReceiver {
@@ -2325,7 +2407,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			// Error construction has no residual call, so a loop body may build
 			// one on an exit path without a scalar helper.
-			if l.p.genericLoop() && l.eraseErrorCall(env, v) {
+			if (l.p.genericLoop() || writesLog(v.Call.StaticCallee())) && l.eraseErrorCall(env, v) {
 				continue
 			}
 			if l.p.pointerCalls() {
@@ -2444,6 +2526,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				return l.walkSegment(b, b.Succs[i], env, checks, stores)
 			}
+			if there, ok := l.presence(env, v.Cond); ok {
+				l.decided = true
+				i := 0
+				if !there {
+					i = 1
+				}
+				return l.walkSegment(b, b.Succs[i], env, checks, stores)
+			}
 			return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 				facts := l.facts
 				defer func() { l.facts = facts }()
@@ -2544,6 +2634,7 @@ func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) 
 			return 0, l.fail(i, "unresolved phi")
 		}
 		env[phi] = e
+		l.bindInner(prior, env, phi, edge)
 		start++
 	}
 	return start, nil

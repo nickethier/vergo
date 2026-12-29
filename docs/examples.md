@@ -6,6 +6,23 @@ For a project of your own, start with the [module guide](modules.md). The [comma
 
 [Profiles](#choose-a-profile) · [Value methods](#verify-a-value-method) · [State machines](#verify-a-multi-method-state-machine) · [Loops](#verify-a-loop) · [Slices](#verify-standard-library-slices) · [Sorting](#verify-public-slicessort) · [Search](#verify-standard-library-binary-search)
 
+## What contracts can say
+
+These examples use contracts and proofs written in Lean.
+
+| Engineering question | Example | What the proof covers |
+| --- | --- | --- |
+| Can a rejected request change quota? | [Quota.Take](../testdata/module) | Rejection preserves state. Success deducts exactly the request. |
+| Can a sequence of operations lose capacity? | [Reservation state machine](../examples/reservation) | Across every finite sequence of reserve, commit, release and cancel, the three buckets still sum to the original capacity. |
+| What happens with duplicate keys? | [Binary search](ordered.md) | For sorted `uint64` inputs, search returns the earliest insertion point and reports membership correctly. |
+| Can a sort silently drop a duplicate? | [Slice sorting](mutation.md#sorting-replay) | Under the documented size bound, the result is sorted and preserves the count of each value. |
+| Can a mixed flag pass as a valid page? | [bbolt page headers](milestones/milestone-7-results.md) | For a stable, non-nil page, the classifier accepts exactly four values. It rejects combinations like `0x03`. |
+| Can an increment corrupt another field? | [bbolt header updates](milestones/milestone-8-results.md) | The sequence wraps at 64 bits and the bucket root stays unchanged under exclusive access to a non-nil receiver. |
+| Can replacing the root change the freelist decision? | [bbolt metadata](milestones/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
+| Can the verifier report success on an incomplete run? | [Vergo’s own checks](#check-vergo-itself) | The acceptance decision requires a positive check count, matching totals and zero failures. The counting logic has separate tests. |
+
+Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](modules.md#read-only-pointer-methods) on [nested value records](milestones/milestone-31.md) with a stable, non-nil receiver. Direct scalar helpers can [compose with typed loops, conditional maps and pointer snapshots](milestones/milestone-24.md). [Interface dispatch](milestones/milestone-21.md) is limited to closed sets of supported types. Selected loops and slice algorithms have [specialized profiles](#choose-a-profile).
+
 ## Check one function against a contract
 
 ```go

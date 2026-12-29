@@ -125,17 +125,36 @@ func ClosureMutable(x uint64) uint64 {
 	f := func() uint64 { x++; return x }
 	return f()
 }
+func ClosureBranch(limit, n int, more bool) bool {
+	checks := []func(int) bool{settings{limit: limit}.over}
+	if more {
+		checks = append(checks, func(n int) bool { return n%2 == 0 })
+	}
+	for _, f := range checks {
+		if !f(n) {
+			return false
+		}
+	}
+	return true
+}
+
+var table = map[string]func(int) int{"next": func(n int) int { return n + 1 }, "same": func(n int) int { return n }}
+
+func ClosureTable(name string, n int) int { return table[name](n) }
+func ClosureLoop(n int) int {
+	var fs []func(int) int
+	for i := range n {
+		fs = append(fs, func(x int) int { return x + i })
+	}
+	for _, f := range fs {
+		n = f(n)
+	}
+	return n
+}
 func ClosureResult(x uint64) (y uint64) {
 	f := func() { y = x }
 	f()
 	return y
-}
-func ClosureBranch(x uint64, double bool) uint64 {
-	f := func() uint64 { return x }
-	if double {
-		f = func() uint64 { return 2 * x }
-	}
-	return f()
 }
 
 // func.recursion

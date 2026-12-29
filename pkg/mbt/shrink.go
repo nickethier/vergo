@@ -230,7 +230,7 @@ func shrinkFailure[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 		return err
 	}
 	if got := replayTrace(t, "replay", "", 0, again, cfg); got.Steps != res.Steps || !repeats(got, res) {
-		return errors.New("the failure did not reproduce: the same steps ended in another way the second time")
+		return errors.New("the failure did not reproduce: the same steps ended in another way the second time. It also depends on something other than the steps, such as the order in which goroutines run, or a clock outside the test")
 	}
 	s := shrinker[S]{t: t, cfg: cfg, want: res, budget: req.Budget, tried: map[string]bool{}, best: tr, raw: req.Trace, steps: res.Steps, seed: p.Seed}
 	if s.steps > 1 && cfg.Spec != "" {

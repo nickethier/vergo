@@ -32,7 +32,7 @@ const UnknownCallsKey = "unknown_calls"
 // These texts have everything that Vergo trusts about unknown code.
 const (
 	unknownCallsText  = "These calls run code that Vergo does not know: %s. The proof lets each of them return any value of its type, unrelated to all other calls. Vergo assumes that every such call returns, which excludes a panic, and that it changes nothing that the checked code uses."
-	unknownInputsText = "An interface or function that a rule gets as an input, also inside a struct, is not nil."
+	unknownInputsText = "An interface, function or logger that a rule gets as an input, also inside a struct, is not nil."
 )
 
 // unknownCallsAssumption is the assumption about these calls, and about the
@@ -217,7 +217,7 @@ func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 					continue
 				}
 				kind, _ := standFor(callee)
-				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || isHole(callee) {
+				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || environmentCall(callee) != "" || logMethod(callee) || isHole(callee) {
 					if (asks || isHole(callee)) && !yield(c) {
 						return
 					}
@@ -311,10 +311,19 @@ func handedPart(t types.Type, outer []types.Type) string {
 	return "a value of type " + t.String()
 }
 
-// leads reports whether a value of type t leads to a variable.
-func leads(t types.Type) bool {
+// sharedPart names a part of a value of type t that leads to a variable, or "".
+func sharedPart(t types.Type) string {
 	refs, _ := references(t)
-	return len(refs) != 0
+	if len(refs) == 0 {
+		return ""
+	}
+	switch refs[0].kind {
+	case 's':
+		return "a slice"
+	case 'm':
+		return "a map"
+	}
+	return "a pointer"
 }
 
 // unknownCall lowers a call to code that Vergo does not know. A nil dependency
@@ -331,12 +340,13 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 	if !ok {
 		return nil, false, nil
 	}
+	callee := c.Call.Value
 	if f := c.Call.StaticCallee(); f != nil {
 		if isHole(f) {
 			env[c], err = l.unknownAnswer(c, f.Name(), c.Type())
 			return nil, true, err
 		}
-		if name := addressQuestion(f); name != "" {
+		if name := cmp.Or(addressQuestion(f), environmentCall(f)); name != "" {
 			env[c], err = l.unknownAnswer(c, name, c.Type())
 			return nil, true, err
 		}
@@ -344,19 +354,31 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 			n, err := l.standStep(b, j, c, env, *checks, stores)
 			return n, true, err
 		}
-		return nil, timeCall(f) != "", l.timeAnswer(env, c, checks)
+		if l.loggers && defaultLogger(f) {
+			env[c] = &Expr{Op: "const", Type: dependencyFlag, Value: "true"}
+			return nil, true, nil
+		}
+		if !logMethod(f) {
+			return nil, timeCall(f) != "", l.timeAnswer(env, c, checks)
+		}
+		callee = c.Call.Args[0]
 	}
-	if _, builtin := c.Call.Value.(*ssa.Builtin); builtin || l.typ(c.Call.Value.Type()) != dependencyFlag {
+	if _, builtin := callee.(*ssa.Builtin); builtin || l.typ(callee.Type()) != dependencyFlag {
 		return nil, false, nil
 	}
 	if _, literal := c.Call.Value.(*ssa.MakeClosure); literal || l.callsCallback(c) || l.functions[c.Call.Value] != nil || l.factoryCode != nil {
 		return nil, false, nil
 	}
-	flag := l.value(env, c.Call.Value)
+	flag := l.value(env, callee)
 	if flag == nil || flag.Type != dependencyFlag {
 		return nil, false, nil
 	}
-	if err := l.exchange(env, c); err != nil {
+	log := logMethod(c.Call.StaticCallee())
+	if !log {
+		if err := l.exchange(env, c); err != nil {
+			return nil, true, err
+		}
+	} else if err := l.writeLog(env, c); err != nil {
 		return nil, true, err
 	}
 	known := &Expr{Op: "!=", Type: "bool", Args: []*Expr{flag, {Op: "const", Type: dependencyFlag, Value: "false"}}}
@@ -381,6 +403,9 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 			return l.walkTail(b, j, path, nil, nil)
 		})
 		return n, true, err
+	}
+	if log {
+		return nil, true, nil
 	}
 	env[c], err = l.unknownAnswer(c, l.unknownName(c), c.Type())
 	return nil, true, err
@@ -1001,6 +1026,9 @@ func ranges(c *ssa.Call) bool {
 // refusedExchange says what a call to unknown code hands over, or gets, that has
 // no model. A type parameter for which resolve has no type can be anything.
 func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
+	if logMethod(c.Call.StaticCallee()) {
+		return "" // See logProblem.
+	}
 	for _, a := range c.Call.Args {
 		t := resolve(a.Type())
 		if _, parameter := t.(*types.TypeParam); parameter || isFunctionType(t) && !madeFunction(a) || onlyValues(a) {

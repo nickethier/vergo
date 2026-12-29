@@ -20,7 +20,10 @@ type SkippedField struct {
 	Type  string `json:"type"`
 }
 
-const skippedFieldsKey = "skipped_fields."
+const (
+	skippedFieldsKey  = "skipped_fields."
+	skippedFieldsText = " has fields that are not modeled: "
+)
 
 // Skipping is sound because every use of such a field is rejected, here and
 // for a second time in Validate. Two receivers that agree on the modeled
@@ -28,11 +31,14 @@ const skippedFieldsKey = "skipped_fields."
 // skipped fields hold or point to.
 func skippedAssumption(record string, skipped []SkippedField) (key, text string) {
 	name := strings.TrimPrefix(record, "record:")
+	if strings.HasPrefix(record, opaqueRecord) {
+		return skippedFieldsKey + name, opaqueAssumption(record)
+	}
 	fields := make([]string, len(skipped))
 	for i, f := range skipped {
 		fields[i] = fmt.Sprintf("%s (%s)", f.Name, f.Type)
 	}
-	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads them. It can set them, or copy them with the struct that holds them, but nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
+	return skippedFieldsKey + name, fmt.Sprintf("%s"+skippedFieldsText+"%s. The code never reads them. It can set them, or copy them with the struct that holds them, but nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
 }
 
 // exchanges reports whether a value of record id goes into or out of p. Only
@@ -160,7 +166,9 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 // fieldRules says which fields have a model in this attempt.
 type fieldRules struct {
 	maps     bool        // maps, see mapField
+	bareMaps bool        // maps with elements that have no model, see opaqueMap
 	unknown  bool        // dependencies, see isDependency
+	loggers  bool        // loggers too, see logMethod
 	parts    bool        // lists and maps of structs with skipped fields, see partialElement
 	variants *variantSet // interfaces with a model
 
@@ -262,7 +270,7 @@ func (s *skipSet) partialElement(t types.Type) bool {
 	switch u := types.Unalias(t).Underlying().(type) {
 	case *types.Slice:
 		named, ok := types.Unalias(u.Elem()).(*types.Named)
-		if !ok || !declaredType(named) || isTime(named) {
+		if !ok || !declaredType(named) {
 			return false
 		}
 		_, ok = named.Underlying().(*types.Struct)
@@ -548,11 +556,12 @@ func (s *skipSet) visit(t types.Type) bool {
 	if partial, ok := s.partial[key]; ok {
 		return partial
 	}
+	s.partial[key] = false // A map in the struct can lead back to it.
 	partial := false
 	for f := range st.Fields() {
 		if !s.models(t, f.Type()) {
 			partial = true
-			s.missed = s.missed || (mapField(f.Type()) || s.parts && isGoMap(f.Type()) && s.partialElement(f.Type())) && !s.outside[key]
+			s.missed = s.missed || (s.mapField(t, f.Type()) || s.parts && isGoMap(f.Type()) && s.partialElement(f.Type())) && !s.outside[key]
 			continue
 		}
 		if s.linked && leadsBack(t, f.Type()) {
@@ -561,8 +570,8 @@ func (s *skipSet) visit(t types.Type) bool {
 		part := f.Type()
 		if list, ok := part.Underlying().(*types.Slice); ok && (s.values || s.parts) {
 			part = list.Elem()
-		} else if m, ok := part.Underlying().(*types.Map); ok && s.parts {
-			part = m.Elem()
+		} else if m, ok := part.Underlying().(*types.Map); ok && (s.parts || s.maps) {
+			part = innerElement(m)
 		}
 		if named := structPointer(part); named != nil {
 			part = named
@@ -573,6 +582,23 @@ func (s *skipSet) visit(t types.Type) bool {
 	}
 	s.partial[key] = partial
 	return partial
+}
+
+// innerElement returns the type of the elements of m, or of the maps in it. For a
+// slice, it is that of the slice's elements.
+func innerElement(m *types.Map) types.Type {
+	t := m.Elem()
+	for range maxIRDepth {
+		inner, ok := t.Underlying().(*types.Map)
+		if !ok {
+			break
+		}
+		t = inner.Elem()
+	}
+	if list, ok := t.Underlying().(*types.Slice); ok {
+		return list.Elem()
+	}
+	return t
 }
 
 // covers reports whether t is one of the structs with a shared schema.

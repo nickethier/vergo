@@ -170,17 +170,22 @@ theorem sub_gap : sub t u = if gap t u < -9223372036854775808 then -922337203685
     else if 9223372036854775807 < gap t u then 9223372036854775807 else gap t u := by
   unfold sub; rw [hide_eq]; exact if_pos ⟨h, k⟩
 
+theorem compare_gap : Vergo.Time.compare t u = if gap t u < 0 then -1 else if 0 < gap t u then 1 else 0 := by
+  have a := h.1; have b := k.1
+  have c : 0 ≤ nanosecond t := by unfold nanosecond; omega
+  have d : 0 ≤ nanosecond u := by unfold nanosecond; omega
+  unfold Vergo.Time.compare gap order; simp only [hide_eq, total_eq]
+  repeat' split
+  all_goals omega
+
 theorem before_gap : before t u = decide (gap t u < 0) := by
-  unfold before; rw [hide_eq]; exact if_pos ⟨h, k⟩
+  unfold before; rw [compare_gap h k]; exact decide_eq_decide.mpr (by repeat' split <;> omega)
 
 theorem after_gap : after t u = decide (0 < gap t u) := by
-  unfold after; rw [hide_eq]; exact if_pos ⟨h, k⟩
+  unfold after; rw [compare_gap h k]; exact decide_eq_decide.mpr (by repeat' split <;> omega)
 
 theorem equal_gap : equal t u = decide (gap t u = 0) := by
-  unfold equal; rw [hide_eq]; exact if_pos ⟨h, k⟩
-
-theorem compare_gap : Vergo.Time.compare t u = if gap t u < 0 then -1 else if 0 < gap t u then 1 else 0 := by
-  unfold Vergo.Time.compare; rw [hide_eq]; exact if_pos ⟨h, k⟩
+  unfold equal; rw [compare_gap h k]; exact decide_eq_decide.mpr (by repeat' split <;> omega)
 
 end
 

@@ -72,13 +72,13 @@ func TestSavedTraceIdentity(t *testing.T) {
 		}
 	}
 	t.Setenv(conformance.EnvTarget, "other")
-	reject("differs")
+	reject("another version of")
 	t.Setenv(conformance.EnvTarget, id.Target)
 	for _, c := range []struct{ old, new, reason string }{
-		{id.Test, "other", "differs"},
-		{`"safe"`, `"unsafe"`, "differs"},
-		{`"counter"`, `"other"`, "differs"},
-		{`"x"`, `"y"`, "differs"},
+		{id.Test, "other", "another version of"},
+		{`"safe"`, `"unsafe"`, "another version of"},
+		{`"counter"`, `"other"`, "another version of"},
+		{`"x"`, `"y"`, "another version of"},
 		{`"2"`, `"3"`, "execution differs"},
 		{`"source_sha256"`, `"unrecognized"`, "unknown"},
 		{`"target": "counter-go"`, `"target": null`, "invalid"},
@@ -93,7 +93,7 @@ func TestSavedTraceIdentity(t *testing.T) {
 	}
 	writeFile(t, dir, name, string(data))
 	writeFile(t, dir, "counter.qnt", "module counter { val safe = false }")
-	reject("differs")
+	reject("another version of")
 }
 
 func TestHistoricalCasesCannotSatisfyDefaultGeneratedGate(t *testing.T) {

@@ -38,7 +38,7 @@ func Several(x int, c chan int) int { // Several
 }
 
 func Calls(xs []string, i int) string {
-	name := os.Getenv("NAME") // Calls
+	name := os.TempDir() // Calls
 	return name + helper(xs, i)
 }
 

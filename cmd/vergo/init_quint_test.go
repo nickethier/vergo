@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -123,4 +124,38 @@ func TestInitQuintWalkthrough(t *testing.T) {
 			t.Fatalf("%s: %+v", cmd, r)
 		}
 	}
+
+	// A new version of the model needs its saved steps computed again.
+	saved := func() []string {
+		t.Helper()
+		files, err := filepath.Glob("quintstarter/regressions/case-*.itf.json")
+		if err != nil || len(files) == 0 {
+			t.Fatal(files, err)
+		}
+		return files
+	}
+	before := saved()
+	const model = "quintstarter/deadline.qnt"
+	text := readModuleFile(t, root, model)
+	update := []string{"update", "-target", "deadline-go"}
+	writeModuleFile(t, root, model, "// Another version.\n"+text)
+	if _, msg, err := verifyModule(root, nil, false, nil); err == nil || !strings.Contains(msg, "vergo regress update -target deadline-go -test") {
+		t.Fatal(msg, err)
+	}
+	fixed := readModuleFile(t, root, path)
+	writeModuleFile(t, root, path, strings.Replace(fixed, "r.Polls >= 2", "r.Polls > 2", 1))
+	if _, _, err := dispatchModule("regress", update, nil); !errors.Is(err, errDivergence) {
+		t.Fatalf("kept steps that the code fails: %v", err)
+	}
+	writeModuleFile(t, root, path, fixed)
+	writeModuleFile(t, root, model, strings.Replace(text, "not(pending), pending' = true", "pending, pending' = true", 1))
+	if _, _, err := dispatchModule("regress", update, nil); err == nil || !strings.Contains(err.Error(), "no longer allows these steps") {
+		t.Fatal(err)
+	}
+	if after := saved(); !slices.Equal(after, before) {
+		t.Fatalf("a refused update changed %v to %v", before, after)
+	}
+	writeModuleFile(t, root, model, "// Another version.\n"+text)
+	moduleJSON(t, "", append([]string{"regress"}, update...)...)
+	moduleJSON(t, "", "regress", "check", "-target", "deadline-go")
 }

@@ -15,7 +15,6 @@ func TestIteratorRejections(t *testing.T) {
 	for dir, functions := range map[string]map[string]string{
 		"../../testdata/conformance/m116_iterators": {
 			"Finished": yield, "First": order, "Stopped": order, "Inverse": order,
-			"Swapped": "field Of of type func(int) int is not modeled",
 		},
 		"../hunt/testdata/iterators": {"Forever": yield, "Goto": "goto beside function values", "Cleanup": yield},
 		"../hunt/testdata/orders": {

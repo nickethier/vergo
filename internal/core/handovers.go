@@ -916,7 +916,7 @@ func keepsPointer(sig *types.Signature) bool {
 // from outside.
 func (l *lowering) handsOver(c *ssa.Call) error {
 	for _, a := range c.Call.Args {
-		if !leads(l.resolve(a.Type())) {
+		if sharedPart(l.resolve(a.Type())) == "" {
 			continue
 		}
 		if structPointer(a.Type()) != nil && !l.pointers {

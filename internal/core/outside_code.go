@@ -425,13 +425,13 @@ func (u *copyUnit) runs(name string, handed []ast.Expr, x ast.Node) []ast.Stmt {
 		return append(out, code...)
 	}
 	var body []ast.Stmt
-	u.perhaps(func() { body = pass(handed) })
-	return u.repeats(name, body, x)
+	u.inner(true, func() { body = pass(handed) })
+	return u.repeated(name, body, x)
 }
 
-// repeats runs body as often as code from outside wants. A range over the count
+// repeated runs body as often as code from outside wants. A range over the count
 // would test it after each pass, which proofs handle less well.
-func (u *copyUnit) repeats(name string, body []ast.Stmt, x ast.Node) []ast.Stmt {
+func (u *copyUnit) repeated(name string, body []ast.Stmt, x ast.Node) []ast.Stmt {
 	pos, integer := x.Pos(), types.Type(types.Typ[types.Int])
 	count, vars := u.defineResults(u.stand(standTimes, name, nil, false, []types.Type{integer}, nil, pos), []types.Type{integer}, "times")
 	pass := types.NewVar(pos, u.pkg.pkg, "pass", integer)
@@ -504,7 +504,7 @@ func (u *copyUnit) eachOutside(x *ast.RangeStmt, label types.Object) []ast.Stmt 
 		}
 		body = append(body, u.block(x.Body.List)...)
 	})
-	loop := u.repeats(name, body, x)
+	loop := u.repeated(name, body, x)
 	if label != nil {
 		loop[1] = &ast.LabeledStmt{Label: u.c.definition(u.object(label)), Colon: pos, Stmt: loop[1]}
 	}

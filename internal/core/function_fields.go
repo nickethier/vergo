@@ -78,10 +78,24 @@ func (u *copyUnit) followed(e ast.Expr, held bool) (out *functionVar) {
 // onlyReads reports whether the declaration around this copy only reads fields
 // of o, calls its methods or passes o on, so that the copy needs no such variable.
 func (u *copyUnit) onlyReads(o types.Object) bool {
-	if o == nil || u.uses.assigned[o] != 1 || u.uses.shared[o] {
+	if o == nil || u.uses.shared[o] {
 		return false
 	}
 	info, ok := u.src.info, true
+	assigned := u.uses.assigned[o]
+	grows := map[*ast.Ident]bool{} // on the left of xs = append(xs, x)
+	ast.Inspect(u.decl, func(n ast.Node) bool {
+		if x, is := n.(*ast.AssignStmt); is && x.Tok == token.ASSIGN && len(x.Lhs) == 1 && len(x.Rhs) == 1 {
+			if id, is := ast.Unparen(x.Lhs[0]).(*ast.Ident); is && info.Uses[id] == o && selfAppend(info, id, x.Rhs[0]) != nil {
+				grows[id] = true
+				assigned--
+			}
+		}
+		return true
+	})
+	if assigned != 1 || len(grows) != 0 && u.uses.captured[o] {
+		return false
+	}
 	named := func(e ast.Expr) bool {
 		id, is := ast.Unparen(e).(*ast.Ident)
 		return is && info.Uses[id] == o
@@ -111,13 +125,17 @@ func (u *copyUnit) onlyReads(o types.Object) bool {
 			changed(x.X)
 		case *ast.SelectorExpr:
 			sel := info.Selections[x]
-			if sel != nil && sel.Kind() == types.MethodVal && isPointerType(sel.Obj().(*types.Func).Signature().Recv().Type()) {
-				changed(x.X)
+			reads := false // Its method does not change what it is about.
+			if sel != nil && sel.Kind() == types.MethodVal {
+				m := sel.Obj().(*types.Func)
+				if reads = !isPointerType(m.Signature().Recv().Type()) || u.c.readsOnly(m); !reads {
+					changed(x.X)
+				}
 			}
 			if sel == nil || len(sel.Index()) != 1 {
 				break
 			}
-			if m, method := sel.Obj().(*types.Func); !method || sel.Kind() == types.MethodVal && !isPointerType(m.Signature().Recv().Type()) {
+			if _, method := sel.Obj().(*types.Func); !method || reads {
 				mark(x.X)
 			}
 		case *ast.IndexExpr:
@@ -134,8 +152,17 @@ func (u *copyUnit) onlyReads(o types.Object) bool {
 		case *ast.AssignStmt:
 			mark(x.Rhs...)
 			changed(x.Lhs...)
+		case *ast.BinaryExpr:
+			// A receiver such as r in r == nil.
+			if (x.Op == token.EQL || x.Op == token.NEQ) && isPointerType(o.Type()) {
+				if info.Types[x.Y].IsNil() {
+					mark(x.X)
+				} else if info.Types[x.X].IsNil() {
+					mark(x.Y)
+				}
+			}
 		case *ast.Ident:
-			ok = ok && (info.Uses[x] != o || read[x])
+			ok = ok && (info.Uses[x] != o || read[x] || grows[x])
 		}
 		return ok
 	})
@@ -268,14 +295,18 @@ func (u *copyUnit) recordAt(e ast.Expr) *functionValue {
 	var v *functionValue
 	switch x := ast.Unparen(e).(type) {
 	case *ast.Ident:
-		if known := u.known[u.src.info.Uses[x]]; known != nil && !known.list {
+		if known := u.holds(x); known != nil && !known.list {
+			v = known.elements[0]
+		}
+	case *ast.SelectorExpr:
+		if known := u.holds(x); known != nil && !known.list {
 			v = known.elements[0]
 		}
 	case *ast.IndexExpr:
 		if known := u.listVariable(x.X); known != nil {
-			if i, ok := u.index(x.Index); ok && i >= 0 && i < int64(len(known.elements)) {
-				v = known.elements[i]
-			}
+			v = u.elementAt(known, x)
+		} else {
+			v = u.entryAt(x)
 		}
 	}
 	if v == nil || v.code == nil || v.code.record == nil {
@@ -286,6 +317,12 @@ func (u *copyUnit) recordAt(e ast.Expr) *functionValue {
 
 // functionField returns the functions in the field that x reads, or nil.
 func (u *copyUnit) functionField(x *ast.SelectorExpr) *functionVar {
+	if o := u.objectAt(x.X); o != nil {
+		return o.functions[x.Sel.Name]
+	}
+	if u.src.info.Selections[x] == nil {
+		return nil
+	}
 	if v := u.recordAt(x.X); v != nil {
 		known, _ := v.field(x.Sel.Name)
 		return known
@@ -295,6 +332,12 @@ func (u *copyUnit) functionField(x *ast.SelectorExpr) *functionVar {
 
 // valueField copies x if it reads a field without functions.
 func (u *copyUnit) valueField(x *ast.SelectorExpr) ast.Expr {
+	if u.src.info.Selections[x] == nil {
+		return nil
+	}
+	if e := u.objectField(x); e != nil {
+		return e
+	}
 	if v := u.recordAt(x.X); v != nil {
 		if _, c := v.field(x.Sel.Name); c != nil {
 			if !c.stable {
@@ -348,21 +391,25 @@ func (u *copyUnit) adds(code *functionCode, o types.Object) bool {
 	if code.src == nil {
 		return true
 	}
-	n := &copyUnit{src: code.src, decl: code.decl, uses: code.src.variableUses(code.decl)}
+	n := &copyUnit{c: u.c, src: code.src, decl: code.decl, uses: code.src.variableUses(code.decl)}
 	return !n.onlyReads(o)
 }
 
 // rangesOver reports whether the loop variable of x can be a struct in parts.
 func (u *copyUnit) rangesOver(x *ast.RangeStmt) bool {
-	if x.Value == nil {
+	element := x.Value
+	if _, _, values := listIterator(u.src.info, x); values {
+		element = x.Key
+	}
+	if element == nil || isFunctionList(u.src.info.TypeOf(x.X)) {
 		return true
 	}
-	id, ok := x.Value.(*ast.Ident)
+	id, ok := element.(*ast.Ident)
 	if !ok {
 		return false
 	}
 	o := u.src.info.Defs[id]
-	return id.Name == "_" || o != nil && u.onlyReads(o)
+	return id.Name == "_" || o != nil && (isFunctionType(o.Type()) || u.onlyReads(o))
 }
 
 // madeByLiteral reports whether the call e returns a function literal.

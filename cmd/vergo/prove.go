@@ -66,8 +66,10 @@ type provedRule struct {
 	Failure *try.Failure `json:"failure,omitempty"`
 	// Reason says why there is no proof. Tried counts the inputs that ran
 	// without finding a failure.
-	Reason      *ruleReason    `json:"reason,omitempty"`
-	Tried       int            `json:"tried,omitempty"`
+	Reason *ruleReason `json:"reason,omitempty"`
+	Tried  int         `json:"tried,omitempty"`
+	// Early counts those that ended at an early return true.
+	Early       int            `json:"early_returns,omitempty"`
 	Warnings    []checkWarning `json:"warnings,omitempty"`
 	Assumptions []string       `json:"assumptions,omitempty"`
 	// Variables are the package variables that the proof reads as constants.
@@ -90,7 +92,7 @@ type ruleReason struct {
 // contain no dots or slashes.
 func namesPackages(args []string) bool {
 	return slices.ContainsFunc(args, func(s string) bool {
-		return s == "." || strings.Contains(s, "/") || strings.Contains(s, "...") || slices.ContainsFunc([]string{"-run", "--run", "-timeout", "--timeout"}, func(flag string) bool { return strings.HasPrefix(s, flag) })
+		return s == "." || strings.Contains(s, "/") || strings.Contains(s, "...") || slices.ContainsFunc([]string{"-run", "--run", "-timeout", "--timeout", "-assumptions", "--assumptions"}, func(flag string) bool { return strings.HasPrefix(s, flag) })
 	})
 }
 
@@ -108,6 +110,7 @@ func activePlatform() (string, error) {
 func verifyRules(root string, args []string, live io.Writer) (any, string, error) {
 	f := flag.NewFlagSet("verify", flag.ContinueOnError)
 	limit := f.Duration("timeout", ruleTimeLimit, "time that Lean spends on each rule")
+	every := f.Bool("assumptions", false, "print every assumption in full")
 	run, patterns, err := parseRuleArgs(f, args)
 	if err != nil {
 		return nil, "", err
@@ -188,8 +191,8 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 				finish()
 				continue
 			}
-			if result.Status == try.Passed {
-				r.Tried = result.Tried
+			if result.Status == try.Passed || result.Status == try.BarelyTested {
+				r.Tried, r.Early = result.Tried, result.Early
 				if result.Message != "" {
 					r.Warnings = append(r.Warnings, checkWarning{"rule_memory", result.Message})
 				}
@@ -276,7 +279,11 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 	if counts[ruleProved] != 0 {
 		fmt.Fprintln(&out, "Proved means the rule holds for every input, according to Vergo's model of the code.")
 	}
-	for _, a := range assumptions.Lines() {
+	lines := assumptions.Lines
+	if *every {
+		lines = assumptions.Full
+	}
+	for _, a := range lines() {
 		fmt.Fprintf(&out, "Assumes: %s\n", a)
 	}
 	switch {
@@ -308,7 +315,7 @@ func (r *provedRule) text(tried try.Result) string {
 		}
 		fmt.Fprintf(out, "  %-8s %s\n           %s: %s\n", status, r.Name, scanLocation(at), r.Reason.Message)
 		if r.Tried != 0 {
-			fmt.Fprintf(out, "           No failing input in %d tries.\n", r.Tried)
+			fmt.Fprintf(out, "           %s\n", try.NoFailure(r.Tried, r.Early))
 		}
 	}
 	for _, w := range r.Warnings {
@@ -341,7 +348,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		return
 	}
 	var spent time.Duration
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], needsShortStrings(p, interfaces.Functions[0]), &spent)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], lengthLimits{strings: needsShortStrings(p, interfaces.Functions[0])}, &spent)
 	r.Seconds = spent.Round(10 * time.Millisecond).Seconds()
 }
 
@@ -351,6 +358,12 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
+		if shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+			// The number of a flag is 64 times an index, which wraps around in a
+			// slice that is too long. Leave time for the attempt without those,
+			// unless the rule is about shorter ones anyway.
+			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
+		}
 		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
 		return withSteps(model, contract, proof, library, true)
 	case calculatesFloats(model):
@@ -369,15 +382,18 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	return withSteps(model, contract, proof, library, false)
 }
 
-// proveModel looks for a proof of a rule with the given model. If short is set,
-// the proof assumes that no string of the input is longer than any computer can
-// hold. It adds the time that Lean spends on the rule to spent, which counts
-// towards the limit.
-func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short bool, spent *time.Duration) {
+// proveModel looks for a proof of a rule with the given model. The proof assumes
+// that no string or slice of the input is longer than any computer can hold, if
+// short says so. It adds the time that Lean spends on the rule to spent, which
+// counts towards the limit.
+func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short lengthLimits, spent *time.Duration) {
 	p := rule.Program
-	if short {
-		for i := range root.Binders {
+	for i := range root.Binders {
+		if short.strings {
 			shortenStrings(&root.Binders[i].Value)
+		}
+		if short.slices {
+			shortenSlices(&root.Binders[i].Value)
 		}
 	}
 	contract, err := ruleContract(root, p.JoinedTexts()...)
@@ -415,14 +431,27 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		r.Reason.Step = at
 		return
 	}
-	// Go panics if an int cannot hold the length of a text that it builds. Most
-	// rules hold without this assumption, so it is only a second attempt.
+	// Go panics if an int cannot hold the length of a text that it builds, and a
+	// number such as len(xs)+1 can wrap. Most rules hold without these assumptions,
+	// so there is another attempt with each of them only if there is no proof.
 	again := func() bool {
-		return !short && *spent < limit && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) })
+		if *spent >= limit {
+			return false
+		}
+		next := short
+		switch {
+		case !short.strings && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }):
+			next.strings = true
+		case !short.slices && p.Bits == 64 && calculatesLengths(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }):
+			next.slices = true
+		default:
+			return false
+		}
+		r.proveModel(ctx, limit, rule, step, model, root, next, spent)
+		return true
 	}
 	if err != nil && strings.Contains(output, check.StepLimit) {
 		if at == "Proof" && again() {
-			r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 			return
 		}
 		r.fail("step_limit", fmt.Sprintf("Lean %s when it had used all the steps that Vergo allows. The rule may still be true. More time would not help.", stepNames(at)), nil)
@@ -432,7 +461,6 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	if err != nil {
 		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
 			if again() {
-				r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 				return
 			}
 			r.fail("no_automatic_proof", "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help.", nil)
@@ -455,8 +483,11 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 			assumptions[k] = "Nothing else changes a struct behind a rule's pointer input while the rule runs."
 		}
 	}
-	if short {
+	if short.strings {
 		assumptions["string_length"] = shortStringsAssumption
+	}
+	if short.slices {
+		assumptions["slice_length"] = shortSlicesAssumption
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
 	r.Variables = p.PackageVariables()
@@ -615,6 +646,11 @@ var floatDefinitions = []string{
 	"Vergo.Float32.isNaN", "Vergo.Float32.lt", "Vergo.Float32.le", "Vergo.Float32.eq", "Vergo.Float32.neg",
 	"Vergo.Float.isNaN", "Vergo.Float.lt", "Vergo.Float.le", "Vergo.Float.eq", "Vergo.Float.rank",
 }
+
+// floatOrders are the builtin min and max on floating-point values.
+var floatOrders = []string{"Vergo.Float64.min", "Vergo.Float64.max", "Vergo.Float32.min", "Vergo.Float32.max"}
+
+func ordersFloats(model string) bool { return strings.Contains(model, "Vergo.Float64\ndef min ") }
 
 // floatNumbers are what a proof uses to calculate with those bits.
 var floatNumbers = []string{"BitVec.ofNat_eq_ofNat", "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte"}
@@ -893,7 +929,14 @@ func changesMaps(model string) bool {
 // changes, such as the settings of a user over the default ones.
 func changedMaps(model, contract, settle string) string {
 	result := caseResult(model, contract) + ", decide_eq_true_eq"
-	return `  | attempt (
+	inner := ""
+	if strings.Contains(model, "× (GoRecords.«HeldMap") {
+		inner = `  | attempt (
+      (try simp only [` + result + `])
+      (repeat' first | open_inner_maps | split_if) <;> (try simp only [` + result + `] at *) <;> ` + settle + `)
+`
+	}
+	return inner + `  | attempt (
       (try simp only [` + result + `])
       open_maps
       (try union_sizes)
@@ -938,7 +981,11 @@ func splitCases(model, contract, settle string) string {
 	if strings.Contains(model, "m.filter fun entry") {
 		deleted = "      (try simp only [RuleArithmetic.look_filter, reduceIte] at *)\n"
 	}
-	return deleted + `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+	called := ""
+	if strings.Contains(model, "Option.elim ") {
+		called = "Option.elim_some, Option.elim_none, "
+	}
+	return deleted + `      (try simp only [` + called + `List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
         List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
         Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
       (try simp only [ne_eq, ite_not] at *)
@@ -1041,6 +1088,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if imports != "" && usesTimes(model) {
 		lemmas += timeFacts(model)
+	}
+	if ordersFloats(model) {
+		names = append(names, floatOrders...)
 	}
 	switch {
 	case calculatesFloats(model):

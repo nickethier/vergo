@@ -3,7 +3,7 @@ name: m107_tables
 features: [type.map, type.slice, decl.global, func.generic, builtin.delete, stmt.range_map]
 packages:
   - path: example.org/vergo/conformance/m107
-    candidates: [Order.Move, Allowed, Can, Fee, Has, Keys, KeysByHand, Most, Names, Overlay, Page, Roles, SortedKeys, With, Without, set]
+    candidates: [Order.Move, Allowed, Can, Fee, Floats, Has, Keys, KeysByHand, Most, Names, Overlay, Page, Roles, SortedKeys, With, Without, set]
     blockers:
       - selector: Append
         code: unsupported_operation
@@ -13,9 +13,6 @@ packages:
         feature: decl.global
       - selector: CopyArgument
         code: unsupported_operation
-        feature: func.call
-      - selector: Floats
-        code: unsupported_callee
         feature: func.call
       - selector: Generic
         code: unsupported_operation

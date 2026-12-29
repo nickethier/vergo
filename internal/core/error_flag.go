@@ -33,6 +33,9 @@ const (
 	erasedPadding     // see PaddedText
 	erasedReadLimited // see readLimitedTrust
 	erasedReadStruct  // see readStructTrust
+	erasedSets        // not translated, see setTrust
+	erasedCompare     // not translated, see compareTrust
+	erasedLog         // not translated, see logTrust
 	erasedDigest      // see DigestText
 )
 
@@ -76,7 +79,7 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 	for _, use := range *refs {
 		switch x := use.(type) {
 		case *ssa.Call:
-			format := l.formats(x) != nil && x.Call.Args[0] == v
+			format := l.formats(x) != nil && printedMessage(x) == v
 			if !standardCall(x, "errors", "New") && !format {
 				return false
 			}
@@ -117,6 +120,8 @@ func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
 		}
 	case textConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]) && l.messageOnly(c):
 		l.p.Erased |= erasedSprintf
+	case writesLog(c.Call.StaticCallee()) && !logMethod(c.Call.StaticCallee()):
+		return l.eraseLog(env, c)
 	default:
 		return false
 	}

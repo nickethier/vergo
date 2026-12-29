@@ -793,7 +793,7 @@ func (f *frame) word(e operation) (uint64, error) {
 	if byteSearch(e.Op) {
 		return searchBytes(e.Op, a.Slice, y), nil
 	}
-	if floatArithmetic(e.Expr) {
+	if floatArithmetic(e.Expr) || floatOrders(e.Op) {
 		return calculateFloats(e.Op, e.Type, x, y), nil
 	}
 	if e.Op == "next-offset" || e.Op == "decode-rune" {

@@ -36,22 +36,13 @@ func Deeper(s string) bool               { return Deep(s) }
 func Cell(i, j int) int                  { return grid[i][j] }
 func (l Loader) Do(x int) int            { xs := []int{x}; n := l.Load(xs); return n + xs[0] }
 func read(n int, r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
-func Half(x float64) float64           { return min(x, 1) }
+func Half(x float64) float64           { return real(complex(x, 1)) }
 func Header(data []byte) byte {
 	var r io.ByteReader = bytes.NewReader(data)
 	if len(data) > 3 {
 		r = strings.NewReader("abc")
 	}
 	return read(1, r)
-}
-func Split(s string) string {
-	parts := strings.Split(s, s)
-	for i := 0; i < 3; i++ {
-		if i < len(parts) && parts[i] == "x" {
-			return "x"
-		}
-	}
-	return ""
 }
 
 var grid = [2][2]int{{1, 2}, {3, 4}}
@@ -66,7 +57,6 @@ func RuleCell(i, j int) bool { return Cell(i, j) == 0 }
 func RuleDo(l Loader, x int) bool { return l.Do(x) == 0 }
 func RuleHalf(x float64) bool { return Half(x) == 0 }
 func RuleHeader(b []byte) bool { return Header(b) == 0 }
-func RuleSplit(s string) bool  { return Split(s) == "" }
 func RuleAny(n int) bool {
 	for i := n; i < 10; i++ {
 		if Any(i) != nil {
@@ -94,7 +84,6 @@ func RuleAny(n int) bool {
 		"RuleLibrary": "", // The reason may change with language support, but not its form.
 		"RuleHeader":  "",
 		"RuleHalf":    "",
-		"RuleSplit":   "",
 		"RuleAny":     `a function with a loop cannot make this call yet: Any(i)`,
 	}
 	ssaName := regexp.MustCompile(`\bt[0-9]+\b|\[#|<-|SSA|phi|extract`)

@@ -48,17 +48,20 @@ func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
 		case *types.Func:
 			return &functionValue{code: u.c.declared(o, u.typeArguments(x), nil, x.Pos())}
 		default:
-			if known := u.known[o]; known != nil && !known.list {
+			if known := u.knownVariable(o); known != nil && !known.list {
 				return known.elements[0]
 			}
 		}
 	case *ast.IndexExpr:
 		if known := u.listVariable(x.X); known != nil {
-			i, ok := u.index(x.Index)
-			if !ok || i < 0 || i >= int64(len(known.elements)) {
+			v := u.elementAt(known, x)
+			if v == nil {
 				u.fail(x.Pos(), "Vergo cannot tell which function of the list this is")
 			}
-			return known.elements[i]
+			return v
+		}
+		if v := u.entryAt(x); v != nil {
+			return v
 		}
 		return u.instance(x.X, held)
 	case *ast.IndexListExpr:
@@ -69,10 +72,16 @@ func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
 			if f, ok := info.Uses[x.Sel].(*types.Func); ok {
 				return &functionValue{code: u.c.declared(f, u.typeArguments(x.Sel), nil, x.Pos())}
 			}
+			if known := u.holds(x); known != nil && !known.list {
+				return known.elements[0]
+			}
 			return nil
 		}
 		if sel.Kind() == types.MethodVal {
 			return u.method(x, sel)
+		}
+		if lit := u.expression(x, sel); lit != nil {
+			return u.literal(lit, held)
 		}
 		if known := u.functionField(x); known != nil && !known.list {
 			return known.elements[0]
@@ -126,7 +135,79 @@ func (u *copyUnit) index(e ast.Expr) (int64, bool) {
 		i, ok := u.constants[u.src.info.Uses[id]]
 		return i, ok
 	}
+	if x, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && (x.Op == token.ADD || x.Op == token.SUB) {
+		// such as len(fs)-1-i
+		a, ok := u.index(x.X)
+		b, other := u.index(x.Y)
+		if x.Op == token.SUB {
+			b = -b
+		}
+		return a + b, ok && other
+	}
+	if u.src.info.Types[e].Value == nil {
+		return u.length(e)
+	}
 	return 0, false
+}
+
+// expression returns the function literal that T.M stands for, as in
+//
+//	slices.SortFunc(times, time.Time.Compare)
+//
+// where it is func(t, u time.Time) int { return t.Compare(u) }.
+func (u *copyUnit) expression(x *ast.SelectorExpr, sel *types.Selection) *ast.FuncLit {
+	if sel.Kind() != types.MethodExpr {
+		return nil
+	}
+	if lit := u.src.expressions[x]; lit != nil {
+		return lit
+	}
+	m := sel.Obj().(*types.Func)
+	sig := sel.Type().(*types.Signature)
+	if len(sel.Index()) != 1 || sig.Variadic() || sig.Results().Len() == 0 || genericReceiver(m) || types.IsInterface(sel.Recv()) {
+		return nil
+	}
+	info, pos := u.src.info, x.Pos()
+	typed := func(t types.Type) *ast.Ident {
+		id := &ast.Ident{NamePos: pos, Name: "_"}
+		info.Types[id] = types.TypeAndValue{Type: t}
+		return id
+	}
+	params, results := &ast.FieldList{Opening: pos, Closing: pos}, &ast.FieldList{Opening: pos, Closing: pos}
+	for v := range sig.Results().Variables() {
+		results.List = append(results.List, &ast.Field{Type: typed(v.Type())})
+	}
+	var declared []*types.Var
+	var names []ast.Expr
+	for i := range sig.Params().Len() {
+		v := types.NewParam(pos, u.pkg.pkg, fmt.Sprintf("x%d", i), sig.Params().At(i).Type())
+		def, use := &ast.Ident{NamePos: pos, Name: v.Name()}, &ast.Ident{NamePos: pos, Name: v.Name()}
+		info.Defs[def], info.Uses[use] = v, v
+		info.Types[use] = types.TypeAndValue{Type: v.Type()}
+		declared = append(declared, v)
+		names = append(names, use)
+		params.List = append(params.List, &ast.Field{Names: []*ast.Ident{def}, Type: typed(v.Type())})
+	}
+	name := &ast.Ident{NamePos: pos, Name: m.Name()}
+	info.Uses[name] = m
+	method := &ast.SelectorExpr{X: names[0], Sel: name}
+	info.Selections[method] = types.NewMethodSet(sel.Recv()).Lookup(m.Pkg(), m.Name())
+	info.Types[method] = types.TypeAndValue{Type: m.Signature()}
+	call := &ast.CallExpr{Fun: method, Lparen: pos, Args: names[1:], Rparen: pos}
+	info.Types[call] = types.TypeAndValue{Type: sig.Results()}
+	if sig.Results().Len() == 1 {
+		info.Types[call] = types.TypeAndValue{Type: sig.Results().At(0).Type()}
+	}
+	lit := &ast.FuncLit{
+		Type: &ast.FuncType{Func: pos, Params: params, Results: results},
+		Body: &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{&ast.ReturnStmt{Return: pos, Results: []ast.Expr{call}}}, Rbrace: x.End() - 1},
+	}
+	info.Types[lit] = types.TypeAndValue{Type: types.NewSignatureType(nil, nil, nil, types.NewTuple(declared...), sig.Results(), false)}
+	if u.src.expressions == nil {
+		u.src.expressions = map[*ast.SelectorExpr]*ast.FuncLit{}
+	}
+	u.src.expressions[x] = lit
+	return lit
 }
 
 // method returns x.M as a value. Go evaluates x when it makes the value, and
@@ -136,6 +217,9 @@ func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionVa
 		return v
 	}
 	m := sel.Obj().(*types.Func)
+	if o := u.objectAt(x.X); o != nil {
+		return u.objectMethod(o, x, m)
+	}
 	recv := m.Signature().Recv().Type()
 	if part := u.part(partMethod(u.src.info, x)); part != nil && (u.c.generic || !genericReceiver(m)) {
 		recv := u.typ(recv, x.Pos())
@@ -146,7 +230,7 @@ func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionVa
 		return nil
 	}
 	recv = u.typ(recv, x.Pos())
-	if v := u.recordAt(x.X); v != nil && !isPointerType(recv) {
+	if v := u.recordAt(x.X); v != nil && (!isPointerType(recv) || u.c.readsOnly(m)) {
 		if out := u.recordMethod(v, m, recv, x.Pos()); out != nil {
 			return out
 		}
@@ -341,7 +425,9 @@ func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
 			u.fail(e.Pos(), "a function that returns a function calls itself")
 		}
 		cp.started = true
+		later := cp.unit.parameterSite(body)
 		before := cp.unit.block(body.List[:len(body.List)-1])
+		before = append(later(), before...)
 		cp.unit.roots = last.Results
 		cp.result = cp.unit.mustValue(last.Results[0], false)
 		before = append(before, cp.unit.take()...)
@@ -394,7 +480,7 @@ func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
 				x.typ, x.from = c.typ, nil
 			}
 		} else if used[i] || i < order {
-			u.fail(e.Pos(), "a function that keeps a value twice or in another order")
+			return inline(e.Pos(), "a function that keeps a value twice or in another order")
 		} else {
 			order = i
 		}
@@ -403,7 +489,7 @@ func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
 	}
 	for i, a := range args {
 		if !used[i] && u.repeatable(a) == nil {
-			u.fail(a.Pos(), "a function that does not keep the result of this expression")
+			return inline(a.Pos(), "a function that does not keep the result of this expression")
 		}
 	}
 	return v
@@ -442,17 +528,33 @@ func (u *copyUnit) repeatable(e ast.Expr) *capture {
 }
 
 func (u *copyUnit) listVariable(e ast.Expr) *functionVar {
-	if id, ok := ast.Unparen(e).(*ast.Ident); ok {
-		if known := u.known[u.src.info.Uses[id]]; known != nil && known.list {
-			return known
-		}
-	}
-	if x, ok := ast.Unparen(e).(*ast.SelectorExpr); ok {
-		if known := u.functionField(x); known != nil && known.list {
-			return known
-		}
+	if known := u.holds(e); known != nil && known.list && !known.mapped {
+		return known
 	}
 	return nil
+}
+
+// elementAt returns the element of the list that x selects, or nil if that
+// depends on the run.
+func (u *copyUnit) elementAt(known *functionVar, x *ast.IndexExpr) *functionValue {
+	if id, ok := ast.Unparen(x.Index).(*ast.Ident); ok {
+		if p := u.positions[u.src.info.Uses[id]]; p != nil {
+			if p.in(u, known) {
+				return known.elements[p.at]
+			}
+			return nil
+		}
+	}
+	i, ok := u.index(x.Index)
+	if !ok || i < 0 || i >= int64(len(known.elements)) {
+		return nil
+	}
+	for j := range i + 1 {
+		if known.guard(int(j)) != nil {
+			return nil
+		}
+	}
+	return known.elements[i]
 }
 
 // list returns the functions that the slice e always has, or nil.
@@ -493,26 +595,7 @@ func (u *copyUnit) list(e ast.Expr) *functionVar {
 		if from == nil {
 			return nil
 		}
-		out := &functionVar{list: true, elements: slices.Clone(from.elements)}
-		if x.Ellipsis.IsValid() {
-			more := u.mustList(x.Args[1])
-			out.elements = append(out.elements, more.elements...)
-		} else {
-			for _, a := range x.Args[1:] {
-				out.elements = append(out.elements, u.mustValue(a, true))
-			}
-		}
-		if len(out.elements) == len(from.elements) {
-			return from // Nothing was added, so it is the same list.
-		}
-		if r := from.room; r != nil {
-			if r.used && (r.by != x || r.pass != u.c.passes) {
-				u.fail(x.Pos(), "a second append to the same list of functions, which can overwrite the element that the first one added")
-			}
-			r.used, r.by, r.pass = true, x, u.c.passes
-		}
-		out.room = &spareRoom{}
-		return out
+		return u.joined(from, u.appended(x), x)
 	}
 	return nil
 }

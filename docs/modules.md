@@ -57,6 +57,14 @@ theorem proved : Contract := by
 
 Use normal helper lemmas. `vergo verify take` shows the first error at its position in your file, with the goal Lean still needs. Add `--json` for the same facts in a form that tools can read. A failed tactic alone provides no counterexample. To share a contract, pass an existing module-relative file to `--contract` on the next add, leaving each target its own proof. Use `--proof` for an existing proof. Add refuses duplicate IDs and preserves edits.
 
+To compare the compiled Go method with the generated Lean model on concrete inputs, run `vergo conform -target take`. The [native conformance guide](native-conformance.md) also covers independent specifications, bounded domains, stateful traces, replay and [exporting reviewed failures as Go tests](native-conformance.md#export-a-reviewed-counterexample).
+
+A failed proof does not show that the code is wrong. A warning that the rule is always true means the pass says nothing about your code. For more complex proofs, [inspect the steps that need justification](obligations.md) alongside their Go source locations.
+
+## Review changes against the same contract
+
+For a refactor, rerun the existing proof first. If the proof depends on the old implementation, update it against the same contract. If the intended behavior changes, review the contract change explicitly. In the [quota experiment](milestones/milestone-5-results.md), changing `<` to `<=` broke both the method and machine proofs. Reversing the operands and the comparison together preserved both proofs.
+
 ## Read-only pointer methods
 
 Select a declared method as `Type.Method`, including when Go declares it on `*Type`. For example, with the [bbolt benchmark](../research/m7/README.md) checked out, run these commands from its module root.
@@ -139,7 +147,7 @@ These have no model:
 
 - `xs == nil` for a slice. The model does not tell nil from an empty slice.
 - A type declared inside a generic function.
-- Functions that change the elements of a slice of strings or structs, such as `slices.Reverse`, unless they only [sort it](#sort-a-slice). `slices.Concat`, `slices.Insert` and `slices.Compact` have no model for these types either.
+- Functions that change the elements of a slice of strings or structs, unless they only [sort, reverse or compact it](#sort-a-slice). `slices.Concat` and `slices.Insert` have no model for these types either.
 - A generic type that refers to itself, if the function reads that field.
 
 [Milestone 101](milestones/milestone-101.md) has examples and proofs.
@@ -534,7 +542,7 @@ Vergo cannot know what `Get` does, so the model lets it return any `int` with an
 - It changes nothing that the checked code uses.
 - An interface or function in the input of a rule is not nil. If your code leaves one out, as in `Service{}`, a call still counts as a panic.
 
-`time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract.
+`time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract. `os.Getenv` and `os.LookupEnv` return any text, and any Boolean with it. Two reads of one variable can differ, because other code can change it in between. The model does not know that `os.LookupEnv` returns an empty text for a missing variable.
 
 An argument can be a number, a string, an error, an interface, or a struct or array of these. It can also be [a slice, map or pointer that the code is done with](#hand-over-a-list-map-or-pointer), [a function](#hand-over-a-function) or [a context](#contexts). For an argument of type `any`, as in `log.Info("sent", "id", id)`, Vergo has to see a plain value, such as a number or a string. A result can be a number, a string, a Boolean, an error, another interface with methods, an iterator, a slice, a struct of these or a pointer to one. Vergo rejects a result that is an array, map, channel, `any` or any other function, and a slice of slices or of errors.
 
@@ -753,13 +761,23 @@ Vergo rejects:
 
 A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, except for searches in a string.
 
+The functions of package unicode for one character, such as `unicode.IsLetter`, `unicode.IsPrint` and `unicode.In`, work as well. Their tables are large, so `vergo verify` often runs out of steps for a rule about code that uses them.
+
 ### Search a string
 
 Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
 
-With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. [Milestone 60](milestones/milestone-60.md) has the details.
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte` and `ContainsRune` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. [Milestone 60](milestones/milestone-60.md) has the details.
 
-`strings.Contains`, `Index`, `Cut`, `Count` and `Split` also work for a longer constant, as in `strings.Contains(url, "://")`. For these, Vergo assumes that `strings.Index` returns the first position of the text, or -1. Reports state this as a separate assumption, and tests compare it with real Go. A text that is an input is rejected. [Milestone 90](milestones/milestone-90.md) has examples and proofs.
+`strings.Contains`, `Index`, `Cut`, `Count` and `Split` also work for a longer constant, as in `strings.Contains(url, "://")`. For these, Vergo assumes that `strings.Index` returns the first position of the text, or -1. Reports state this as a separate assumption, and tests compare it with real Go. The text can also be an input, as in `strings.Split(line, sep)`, under the same assumption. [Milestone 90](milestones/milestone-90.md) has examples and proofs.
+
+`strings.IndexAny`, `LastIndexAny` and `ContainsAny`, and those of package bytes, look for any character of a set, as in `strings.ContainsAny(name, " \t/")`. The set can be a constant or an input. Vergo does not translate their code, which uses assembly and a table of bits. It assumes that they return what a plain loop over the characters returns, and the report says so. Tests compare the loop with Go for all short texts, also with bytes that are not UTF-8. With a set of one ASCII character, `IndexAny` and `ContainsAny` for strings need only the assumption about searches for one byte.
+
+### Write to a log
+
+A function can call `log.Printf`, `log.Println`, `slog.Info` and the like, or the same methods of a `*log.Logger` or `*slog.Logger` in a struct or a parameter. A log has no place in the model. Vergo assumes that such a call returns and changes nothing that the checked code uses, and reports say so. A method of a `nil` logger panics, as in Go, so a rule about such code needs a logger that is not nil.
+
+The values can be numbers, Booleans, strings, errors, and other values without methods of their own that print them. These are still rejected: a list of values, as in `log.Printf(format, values...)`, attributes such as `slog.String("key", v)`, `logger.With`, `log.Fatal`, and a `defer` that writes to a log. A rule cannot say what the log contains.
 
 ### Parse a number
 
@@ -783,7 +801,7 @@ A function can write to a local `strings.Builder`, also in a loop, with `WriteSt
 
 ### Pass a function
 
-Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it, and write to a map that the function made. It cannot change a named result, or a variable from the header of a loop or `if`.
+Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, a method named by its type such as `slices.IsSortedFunc(runs, time.Time.Compare)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it, and write to a map that the function made. It cannot change a named result, or a variable from the header of a loop or `if`.
 
 The function can come from another one that keeps a count or changes its argument first:
 
@@ -800,7 +818,23 @@ func WithPort(p int) Option {
 
 A struct can hold functions too, as in `Option{apply: func(c *Config) { … }}` or a list of `Check{Name: "empty", OK: notEmpty}`. Vergo follows such a struct if nothing changes it after it is made. The code can read its fields, call its functions and its methods, compare a function with `nil` and pass the struct on.
 
-A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. A function that depends on a branch, that a package variable holds, or that comes back beside another result is rejected. [Milestone 94](milestones/milestone-94.md) and [Milestone 116](milestones/milestone-116.md) have examples and proofs.
+The code can also choose the functions while it runs:
+
+```go
+checks := []Check{notEmpty}
+if policy.MaxLength > 0 {
+	checks = append(checks, shorterThan(policy.MaxLength))
+}
+for _, check := range checks { … }
+```
+
+- A list can get functions on some paths, outside loops. Two appends to one list, as in `a := append(checks, x); b := append(checks, y)`, are rejected, because the second one can write to the same place.
+- A branch can assign another function to a variable, a parameter or a field, as in `if !ok { run = fallback }`.
+- A map can lead from constants or texts to functions. A call of a missing or `nil` function panics.
+- A package variable can hold a list, a table of rules or a map with functions, if the code of the package never changes it. The report lists it as an assumption.
+- Methods can add functions to a struct that the function made, as in `mux.Handle("size", size)` or `chain.Use(trim).Use(lower)`. The code can then only use its fields and call its methods. It cannot copy the struct, pass it to another function or use it in a function literal.
+
+A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. A list or map of functions that grows in a loop is rejected, and so is a function that comes back beside another result. [Milestone 94](milestones/milestone-94.md) and [Milestone 116](milestones/milestone-116.md) have examples and proofs.
 
 ### Loop over an iterator
 
@@ -833,7 +867,7 @@ If the loop can stop early, the iterator has to return as soon as `yield` return
 
 ### Sort a slice
 
-Vergo models `slices.Sort`, `slices.SortFunc`, `slices.SortStableFunc`, `sort.Slice`, `sort.SliceStable`, `sort.Ints` and `sort.Strings`:
+Vergo models `slices.Sort`, `slices.SortFunc`, `slices.SortStableFunc`, `sort.Slice`, `sort.SliceStable`, `sort.Ints`, `sort.Float64s` and `sort.Strings`:
 
 ```go
 func ByPrice(items []Item) []Item {
@@ -845,7 +879,11 @@ func ByPrice(items []Item) []Item {
 
 It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. A test shows that `sort.Slice` and `sort.SliceStable` run the same code. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
-The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. Use `cmp.Compare` for strings, because `strings.Compare` has no model. Floating-point numbers, `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have none either. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
+The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. It can use `cmp.Compare` or `strings.Compare` for strings. Vergo does not translate the second one, which is assembly on most platforms. It assumes that the result is -1, 0 or 1 in the order of `<`, and the report says so. `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have no model. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
+
+Floating-point numbers sort in the order of `cmp.Less`, so every NaN comes first. The numbers 0 and -0 compare as equal, and so do any two NaNs, so the model says nothing about their order.
+
+`slices.Reverse` and `slices.Compact` also change a slice of the function's own, and `sort.SearchInts`, `sort.SearchStrings` and `sort.SearchFloat64s` search in any slice. After `ys := slices.Compact(xs)`, use only `ys`. Vergo rejects code that reads the old slice `xs` again, because its elements have moved. The elements for `slices.Compact` are strings, Booleans or integers.
 
 ### Read a table
 
@@ -872,6 +910,10 @@ A function can take a map that it only reads, such as `env map[string]string`. I
 In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map. The function can fill and return [a map of its own](milestones/milestone-99.md).
 
 A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. A pointer method [can write to the map](#maps-that-a-method-changes) if nothing else uses it. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
+
+An element can also be a list, an interface, a pointer, or another map, as in `map[string][]string`, `map[string]any` and `map[string]map[string]int`. An element that is a map or a list has to be read or replaced, not changed, unless the function or the struct [owns the map](#maps-that-a-method-changes). A pointer in a map can only be read through.
+
+The elements can also be of a type that has no model, such as `*big.Int`, a function, a channel or an interface. The function can then ask for `len(m)`, loop over the keys and look for one with `_, ok := m[k]`. Every use of an element is rejected, and the report says that the elements are not modeled.
 
 A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. [Milestone 78](milestones/milestone-78.md) has the details.
 
@@ -939,6 +981,19 @@ func RuleCache(c Cache, key string, v int) bool { c.Put(key, v); return c.Get(ke
 The method can also call `delete` and `clear`, replace the map, and compare the field with nil. A write to a nil map counts as a panic, so a rule about `Put` without the `if` is broken until it says that the map is not nil. In Lean such a field has two parts: `Made` is false for a nil map, and `Entries` is the list of pairs.
 
 A write shows under every name of a map. Vergo therefore rejects the write if the map may have a second name, as after `m := c.items` in code that uses both, `d := c`, or `Cache{items: m}` with a map from the caller. It also rejects a method with a value receiver that writes, two structs from the caller with maps of the same type, and a loop over a map that the code writes to.
+
+The elements of such a map can be lists and maps. The code can add to them, as in `s.rows[place][item] += n` and `s.names[key] = append(s.names[key], name)`:
+
+```go
+row, ok := s.rows[place]
+if !ok {
+	row = map[string]int{}
+	s.rows[place] = row
+}
+row[item] += n
+```
+
+Here the change shows in the outer map too, and the model follows that. It assumes that a map that comes from the caller has no inner map under two keys, and that adding to a list in it does not write to memory that another list uses. Reports state both. Maps inside maps inside maps, an inner map that the code puts under two keys, and `maps.Clone` of a map whose inner maps change are rejected.
 
 ### Locks
 

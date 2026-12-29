@@ -127,6 +127,21 @@ func Find(xs []int, x int) int {
 	return sort.Search(len(xs), func(i int) bool { return xs[i] >= x })
 }
 
+type count int
+
+func (c count) even() bool            { return c%2 == 0 }
+func (c count) distance(to count) int { return int(to - c) }
+
+// Even passes methods as functions that take the receiver first.
+func Even(xs []int, x int) int {
+	counts := []count{count(x)}
+	for _, x := range xs {
+		counts = append(counts, count(x))
+	}
+	place, _ := slices.BinarySearchFunc(counts, 0, count.distance)
+	return 10*place + slices.IndexFunc(counts, count.even)
+}
+
 // Trimmed calls a literal from the standard library.
 func Trimmed(s string, c byte) string {
 	return strings.TrimFunc(s, func(r rune) bool { return r == rune(c) })
@@ -435,3 +450,15 @@ func Kept(x int) int {
 	j := job{run: offset(1), at: x}
 	return j.run(j.at)
 }
+
+// Chosen decides which function to call.
+func Chosen(up bool, x int) int {
+	f := offset(1)
+	if up {
+		f = offset(2)
+	}
+	return f(x)
+}
+
+// Absent calls a nil function, which panics.
+func Absent(x int) int { return apply(nil, x) }

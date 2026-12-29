@@ -38,6 +38,7 @@ type inlineState struct {
 	inside   *copyUnit     // the unit whose code this is a part of, or nil
 	code     *functionCode // what goes there
 	direct   bool          // All literals of the unit go inline, so they share its variables.
+	fluent   bool          // It returns its receiver, see chain.
 	leave    *types.Label  // for a return statement, or nil if there can be none
 	results  []*types.Var  // variables for the results
 	iterates *loopBody     // the loop, if the code is its iterator
@@ -183,6 +184,9 @@ func (u *copyUnit) pure(x ast.Expr, later bool) bool {
 		if !ok {
 			return true // a function, or _
 		}
+		if u.c.packageTable(u, o) != nil {
+			return true
+		}
 		return u.around(o) && !u.uses.shared[o] && u.refs[o] == nil && u.states[o].state == nil
 	case *ast.FuncLit:
 		return true
@@ -202,8 +206,8 @@ func (u *copyUnit) pure(x ast.Expr, later bool) bool {
 	case *ast.SelectorExpr:
 		sel := info.Selections[x]
 		if sel == nil {
-			_, isVar := info.Uses[x.Sel].(*types.Var)
-			return !isVar
+			v, isVar := info.Uses[x.Sel].(*types.Var)
+			return !isVar || u.c.packageTable(u, v) != nil
 		}
 		return sel.Kind() == types.FieldVal && !sel.Indirect() && all(x.X)
 	case *ast.CompositeLit:
@@ -218,8 +222,13 @@ func (u *copyUnit) pure(x ast.Expr, later bool) bool {
 			return false
 		}
 		f := staticFunction(info, callee(x))
-		if f == nil || f.Signature().Recv() != nil {
+		if f == nil {
 			return false
+		}
+		if f.Signature().Recv() != nil {
+			// Go copies a receiver that is not a pointer at a time that it does not say.
+			fun, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
+			return ok && later && isPointerType(f.Signature().Recv().Type()) && u.pure(fun.X, later)
 		}
 		return later || u.onlyReturnsLiteral(f)
 	}
@@ -253,7 +262,7 @@ func (u *copyUnit) mustInline(v *functionValue, e *ast.CallExpr) bool {
 	if v.code == nil || v.code.loop != nil || v.code.record != nil {
 		return false
 	}
-	if u.writesOutside(v) || u.direct && u.c.shares && v.code.lit != nil && v.code.unit.uses != nil && slices.ContainsFunc(v.code.free, func(f freeVar) bool { return v.code.unit.uses.changed[f.from] }) {
+	if v.object != nil || u.writesOutside(v) || u.direct && u.c.shares && v.code.lit != nil && v.code.unit.uses != nil && slices.ContainsFunc(v.code.free, func(f freeVar) bool { return v.code.unit.uses.changed[f.from] }) {
 		return true
 	}
 	if v.code.decl == nil {
@@ -272,7 +281,7 @@ func (u *copyUnit) passesWriter(a ast.Expr) bool {
 	case *ast.FuncLit:
 		return u.writesOutside(u.literal(a, false))
 	case *ast.Ident:
-		if known := u.known[u.src.info.Uses[a]]; known != nil {
+		if known := u.holds(a); known != nil {
 			return u.anyWritesOutside(known)
 		}
 	case *ast.CallExpr:
@@ -469,7 +478,8 @@ func (u *copyUnit) expand(v *functionValue, e *ast.CallExpr, loop *loopBody) ([]
 	if code.decl == nil {
 		u.fail(e.Pos(), "a function without Go source whose code has to go where the call is: "+code.name)
 	}
-	n, out := u.enter(v, e, false)
+	// A method can keep a function from its arguments in the struct.
+	n, out := u.enter(v, e, v.object != nil)
 	n.iterates = loop
 	_, body := n.source()
 	if loop != nil {
@@ -480,7 +490,11 @@ func (u *copyUnit) expand(v *functionValue, e *ast.CallExpr, loop *loopBody) ([]
 		spec := &ast.ValueSpec{Names: []*ast.Ident{u.c.definition(v)}, Type: &ast.Ident{NamePos: e.Pos(), Name: "_"}}
 		out = append(out, &ast.DeclStmt{Decl: &ast.GenDecl{TokPos: e.Pos(), Tok: token.VAR, Specs: []ast.Spec{spec}}})
 	}
+	n.fluent = v.object != nil && code.fn != nil && u.c.table.isFluent(code.fn)
 	for i := range code.sig.Results().Len() {
+		if n.fluent {
+			break // The code around the call has the struct.
+		}
 		r := code.sig.Results().At(i)
 		if holdsFunctions(r.Type()) {
 			u.fail(e.Pos(), "a function that is returned is used in a way that Vergo does not follow")
@@ -613,8 +627,11 @@ func (u *copyUnit) leaveWith(x *ast.ReturnStmt) []ast.Stmt {
 	if u.leave == nil {
 		u.fail(x.Pos(), "a function that returns a function in more than one place")
 	}
+	if u.maybe != 0 {
+		u.left = true
+	}
 	var out []ast.Stmt
-	if len(x.Results) != 0 {
+	if len(x.Results) != 0 && !u.fluent {
 		set := &ast.AssignStmt{TokPos: x.Pos(), Tok: token.ASSIGN}
 		for _, r := range u.results {
 			set.Lhs = append(set.Lhs, u.c.use(r, x.Pos()))
@@ -857,8 +874,10 @@ func (u *copyUnit) site(loop *loopBody, call *ast.CallExpr, ends bool) []ast.Stm
 	o, x := loop.unit, loop.stmt
 	proceed, finish, direct, comparisons := o.proceed, o.finish, o.direct, o.comparisons
 	o.maybe++
+	o.repeats++
 	o.c.passes++
 	defer func() {
+		o.repeats--
 		o.proceed, o.finish, o.direct, o.comparisons = proceed, finish, direct, comparisons
 		o.maybe--
 	}()
@@ -881,7 +900,7 @@ func (u *copyUnit) site(loop *loopBody, call *ast.CallExpr, ends bool) []ast.Stm
 		}
 	}
 	if loop.sites > 1 {
-		o.outlives(x)
+		o.outlives(x.Body)
 	}
 	if len(args) != 0 {
 		set := &ast.AssignStmt{TokPos: x.TokPos, Tok: token.ASSIGN, Rhs: args}

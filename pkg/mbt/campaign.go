@@ -1,6 +1,7 @@
 package mbt
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,6 +74,7 @@ type Config[S any] struct {
 	NewDriver       func() Driver[S]
 
 	autoSave bool
+	step     *atomic.Int64 // The current step of a replay that something watches.
 }
 
 // CampaignPlan describes the effective inputs before any driver or Quint
@@ -280,6 +283,10 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 	var bound []string
 	replayOne := func(tr itf.NamedTrace, fromSpec bool) error {
 		saved, err := conformance.CheckBinding(tr.Trace, binding)
+		if errors.As(err, new(*conformance.StaleTrace)) {
+			target := cmp.Or(binding.Target, "ID")
+			return fmt.Errorf("%s: %w.\n\nTo keep them, let the current model compute the same steps again:\n\n  vergo regress update -target %s -test %s", tr.Path, err, target, t.Name())
+		}
 		if err != nil {
 			return fmt.Errorf("MBT trace %q: %w", tr.Path, err)
 		}
@@ -291,7 +298,23 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		} else if !fromSpec {
 			return fmt.Errorf("MBT duplicate saved execution in %q and %q", first, tr.Path)
 		}
-		result := replayTrace(t, tr.Name, tr.Path, report.TracesRun, tr.Trace, cfg)
+		run := cfg
+		stop := func() {}
+		if !cfg.DisableSynctest && os.Getenv(conformance.EnvArtifactDir) != "" {
+			run.step = new(atomic.Int64)
+			stop = watchSteps(run.step, func(step int, stacks string) {
+				report.Timeline = conformance.Timeline(tr.Trace, step)
+				if fromSpec {
+					report.keepIn = cfg.RegressionsDir
+				}
+				if err := persistFailure(t, cfg, &report, tr, fromSpec); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+				}
+				endStuck(report, plan.Seed != "", t.Name(), explainStuck(stacks))
+			})
+		}
+		result := replayTrace(t, tr.Name, tr.Path, report.TracesRun, tr.Trace, run)
+		stop()
 		if result.bound != nil {
 			bound = result.bound
 		}
@@ -331,6 +354,9 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 			report.SavedSources = make(map[string]SavedSource)
 		}
 		traces, err := itf.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return report, fmt.Errorf("there is no directory %s. Create it for the runs that vergo regress add keeps, or take it out of the mbt.Config", dir)
+		}
 		if err != nil {
 			return report, fmt.Errorf("read MBT traces from %q: %w", dir, err)
 		}

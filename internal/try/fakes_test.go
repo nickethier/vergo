@@ -108,9 +108,23 @@ func Check(s Store) error {
 	return nil
 }
 `,
+		"lib/internal/mark/mark.go": "package mark\n\ntype Mark struct{ N int }\n",
+		"lib/lib.go": `package lib
+
+import "example.org/pay/lib/internal/mark"
+
+type Marker interface{ Mark(m mark.Mark) int }
+`,
 		"till/till_test.go": `package till
 
-import "context"
+import (
+	"context"
+
+	"example.org/pay/lib"
+)
+
+// No file here can write a type with this method.
+func RuleMarker(m lib.Marker) bool { return m == nil }
 
 func RuleSame(s Store) bool       { a, _ := s.Get(1); b, _ := s.Get(1); return a == b }
 func RuleError(s Store) bool      { _, err := s.Get(1); return err == nil }
@@ -162,6 +176,9 @@ func RuleEndless(s Store) bool    { for { if n, _ := s.Get(0); n*0 == 1 { return
 	// that returns one. This says nothing about the rule.
 	if r := results["RuleClosed"]; r.Status != Unsupported {
 		t.Errorf("RuleClosed: %+v %+v", r, r.Failure)
+	}
+	if r := results["RuleMarker"]; r.Status != Unsupported {
+		t.Errorf("RuleMarker: %+v %+v", r, r.Failure)
 	}
 	if r := results["RuleEndless"]; r.Status != Broken || !r.Failure.Hung || len(r.Call()) > 1000 {
 		t.Errorf("RuleEndless: %+v", r)

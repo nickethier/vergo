@@ -22,6 +22,9 @@ var floatSupport string
 //go:embed FloatArith.lean
 var floatArithSupport string
 
+//go:embed FloatOrder.lean
+var floatOrderSupport string
+
 // FloatDefinitions is the meaning that models give to floating-point values and
 // their arithmetic.
 func FloatDefinitions() string { return floatSupport + "\n" + floatArithSupport }
@@ -212,6 +215,12 @@ func supportFor(needs renderSupport) string {
 	}
 	if needs&supportFloatArith != 0 {
 		support += "\n" + floatArithSupport
+	}
+	if needs&supportCompact != 0 {
+		support += "\n" + compactSupport
+	}
+	if needs&supportFloatOrder != 0 {
+		support += "\n" + floatOrderSupport
 	}
 	if needs&supportInteger != 0 {
 		support += "\n" + integerSupport
