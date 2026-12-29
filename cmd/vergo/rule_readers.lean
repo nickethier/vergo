@@ -96,8 +96,17 @@ partial def Shape.split (s : Shape) (e : Expr) : MetaM (Array Expr) := match s w
     let name := type.getAppFn.constName!
     return (← parts.mapIdxM fun i p => do p.split (← whnfCore (mkProj name i e))).flatten
 
+/-- The fields of a struct that a function compares, as in `r.i >= len(r.s)`. -/
+def comparedFields (code : Expr) (found : NameSet) : NameSet := Id.run do
+  let mut out := found
+  for c in code.collectOuter fun e => e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``LE.le 4 || e.isAppOfArity ``GE.ge 4 || e.isAppOfArity ``GT.gt 4 do
+    let fields := c.getUsedConstants.filter ((`GoRecords).isPrefixOf ·)
+    for a in fields do for b in fields do
+      if a != b && a.getPrefix == b.getPrefix then out := out.insert (a ++ b)
+  return out
+
 /-- Places in the leaves of an index and the list that it is an index of. -/
-partial def Shape.pairs (s : Shape) (start : Nat := 0) : Array (Nat × Nat) := match s with
+partial def Shape.pairs (compared : NameSet) (s : Shape) (start : Nat := 0) : Array (Nat × Nat) := match s with
   | .leaf .. => #[]
   | .node type _ parts => Id.run do
     let mut at_ := start
@@ -106,11 +115,13 @@ partial def Shape.pairs (s : Shape) (start : Nat := 0) : Array (Nat × Nat) := m
     let mut out := #[]
     for p in parts do
       match p with
-      | .leaf t .. => if t.isConstOf ``Int then ints := ints.push at_ else if t.isAppOf ``List then lists := lists.push at_
-      | .node .. => out := out ++ p.pairs at_
+      | .leaf t owner field =>
+        if t.isConstOf ``Int then ints := ints.push (at_, owner ++ field) else if t.isAppOf ``List then lists := lists.push (at_, owner ++ field)
+      | .node .. => out := out ++ p.pairs compared at_
       at_ := at_ + p.leaves.size
     unless type.isAppOf ``Prod do
-      for i in ints do for l in lists do out := out.push (i, l)
+      for i in ints do for l in lists do
+        if compared.contains (i.2 ++ l.2) then out := out.push (i.1, l.1)
     return out
 
 def buildAll (shapes : Array Shape) (xs : Array Expr) : Array Expr := Id.run do
@@ -122,11 +133,11 @@ def buildAll (shapes : Array Shape) (xs : Array Expr) : Array Expr := Id.run do
     xs := rest
   return out
 
-def pairsOf (shapes : Array Shape) : Array (Nat × Nat) := Id.run do
+def pairsOf (compared : NameSet) (shapes : Array Shape) : Array (Nat × Nat) := Id.run do
   let mut at_ := 0
   let mut out := #[]
   for s in shapes do
-    out := out ++ s.pairs at_
+    out := out ++ s.pairs compared at_
     at_ := at_ + s.leaves.size
   return out
 
@@ -174,6 +185,8 @@ structure Memory where
   back : IO.Ref (Array Back)
   /-- The conditions that the steps did not know. -/
   asked : IO.Ref (Array Expr)
+  /-- The pairs of fields that the code compares. -/
+  compared : NameSet
   /-- The greatest length of a list. -/
   most : Option Expr
   /-- Functions that the steps go through, although they have calls or loops. -/
@@ -187,6 +200,16 @@ def callsOf (name : Name) : MetaM (Array (Name × Bool)) := do
     let some (.defnInfo info) := env.find? (name.getPrefix ++ part) | continue
     for c in info.value.getUsedConstants do
       if c != name && c.getString! == "implementation" then out := out.push (c, part == `step)
+  return out
+
+/-- The pairs of fields that `name` and the functions that it calls compare. -/
+partial def comparedBy (name : Name) (seen : IO.Ref NameSet) (found : NameSet) : MetaM NameSet := do
+  if (← seen.get).contains name then return found
+  seen.modify (·.insert name)
+  let mut out := found
+  for part in [`implementation, `entry, `step] do
+    if let some (.defnInfo info) := (← getEnv).find? (name.getPrefix ++ part) then out := comparedFields info.value out
+  for c in ← callsOf name do out ← comparedBy c.1 seen out
   return out
 
 def hasLoop (name : Name) : MetaM Bool := return (← getEnv).contains (name.getPrefix ++ `run)
@@ -253,6 +276,10 @@ partial def resolve (g : MVarId) : TacticM (Option MVarId) := g.withContext do
     if t.isFalse then
       g.assign (← mkFalseElim (← g.getType) d.toExpr)
       return none
+    if let some (_, a, b) := t.not?.bind (·.eq?) then
+      if a == b then
+        g.assign (← mkAbsurd (← g.getType) (← mkEqRefl a) d.toExpr)
+        return none
     if let some (_, a, b) := t.eq? then
       if a.isFVar || b.isFVar then
         if a == b then return ← resolve (← g.clear d.fvarId)
@@ -596,14 +623,14 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     if t.isConstOf ``Int then
       later' := later'.push (← abstract' fun ss => mkLe values[i]! ss[i]!)
       later' := later'.push (← abstract' fun ss => mkLe ss[i]! values[i]!)
-  for (i, l) in pairsOf shapes do
+  for (i, l) in pairsOf m.compared shapes do
     later' := later'.push (← abstract' fun ss => mkLe (mkIntLit 0) ss[i]!)
     later' := later'.push (← abstract' fun ss => do mkLe ss[i]! (← sizeOfList ss[l]!))
     if let some most := m.most then
       later' := later'.push (← abstract' fun ss => do mkLe (← sizeOfList ss[l]!) most)
   facts := facts ++ (← later'.filterM holdsNow)
   let mut measures : Array Expr := #[]
-  for (i, l) in pairsOf shapes do
+  for (i, l) in pairsOf m.compared shapes do
     measures := measures.push (← abstract' fun ss => do mkAppM ``Int.toNat #[mkIntSub (← sizeOfList ss[l]!) ss[i]!])
   let before := (← getLCtx).getFVarIds
   let mut tried : Array Expr := #[]
@@ -767,7 +794,7 @@ partial def useSummary (r : Rules) (m : Memory) (g : MVarId) (own call : Expr) :
       if hs.all (·.isSome) then return ← use s (hs.map (·.get!))
   -- What is true here, but only what was true for the other calls too.
   let mut wanted : Array Need := #[]
-  for (i, l) in pairsOf shapes do wanted := wanted ++ #[.positive i, .inside i l]
+  for (i, l) in pairsOf m.compared shapes do wanted := wanted ++ #[.positive i, .inside i l]
   for i in [0:leaves.size] do
     if leaves[i]!.type.isAppOf ``List then
       if m.most.isSome then wanted := wanted.push (.short i)
@@ -852,6 +879,7 @@ partial def summarize (r : Rules) (m : Memory) (name : Name) (own : Expr) (shape
     return true
   let keep (f : Array Expr → Array Expr → MetaM Expr) : StateT (Array Expr) TacticM Bool := do
     let p ← abstract' f
+    if (← get).contains p then return true
     if ← everywhere p then
       modify (·.push p)
       return true
@@ -871,8 +899,8 @@ partial def summarize (r : Rules) (m : Memory) (name : Name) (own : Expr) (shape
           let is ← keep fun xs rs => mkEq rs[j]! xs[i]!
           if !is && outs[j]!.type.isAppOf ``List then
             discard <| keep fun xs rs => do mkEq (← sizeOfList rs[j]!) (← sizeOfList xs[i]!)
-    let ins := pairsOf shapes
-    for (i, l) in pairsOf outShapes do
+    let ins := pairsOf m.compared shapes
+    for (i, l) in pairsOf m.compared outShapes do
       discard <| keep fun _ rs => mkLe (mkIntLit 0) rs[i]!
       discard <| keep fun _ rs => do mkLe rs[i]! (← sizeOfList rs[l]!)
     let lists := (Array.range outs.size).filter fun i => outs[i]!.type.isAppOf ``List && !same.any (·.2 == i)
@@ -986,6 +1014,7 @@ def rule (r : Rules) (g : MVarId) : TacticM (List MVarId) := g.withContext do
   let some name := run.getUsedConstants.find? (·.getString! == "implementation") | throwError "no code"
   let m : Memory := {
     summaries := ← IO.mkRef {}, names := ← IO.mkRef {}, codes := ← IO.mkRef {}, back := ← IO.mkRef #[], asked := ← IO.mkRef #[]
+    compared := ← comparedBy name (← IO.mkRef {}) {}
     most := ← lengthLimit, through := ← onlyCalls name {} }
   for g in ← follow r m none g 4000 do
     let g ← g.replaceTargetDefEq (← instantiateMVars (← g.getType)).headBeta
@@ -1007,7 +1036,8 @@ elab "run_readers " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => wi
     let next ← mkFreshExprSyntheticOpaqueMVar (goal α Q (mkLambda `f .default (mkConst ``Nat) x))
     g.assign (mkApp4 (mkConst ``Holds.now) α Q x next)
     setGoals [next.mvarId!]
-  attempt code (values ++ aboutBytes) 200000 (some 2000000) fun r g => tryCatchRuntimeEx (rule r g) fun e => do
+  let parts := lemmasOf (← `(tactic| simp only [List.take_length, List.drop_length]))
+  attempt code (values ++ aboutBytes ++ parts) 200000 (some 2000000) fun r g => tryCatchRuntimeEx (rule r g) fun e => do
     if ← isTracingEnabledFor `vergo.readers then IO.eprintln s!"{← e.toMessageData.toString}"
     throw e
 
