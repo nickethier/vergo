@@ -78,7 +78,7 @@ func (u *copyUnit) inTables(x *ast.CallExpr) ast.Expr {
 	var tables []func() ast.Expr
 	if x.Ellipsis.IsValid() {
 		list := libraryVariable(info, x.Args[1])
-		if list == nil || list.Pkg() != f.Pkg() || characterTables[list.Name()] == nil {
+		if list == nil || list.Pkg() != f.Pkg() || characterTables[list.Name()] == nil || u.c.changes(list) != "" {
 			return nil
 		}
 		for _, name := range characterTables[list.Name()] {
