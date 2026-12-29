@@ -528,6 +528,7 @@ vergo TestStructPartRules 69
 vergo TestTableRules 359
 vergo TestTargetModule 6
 vergo TestTextSearchRules 62
+vergo TestTimeOrderRules 200
 vergo TestTimeRules 132
 vergo TestTimeSource 66
 vergo TestTraceOracleCLI 10

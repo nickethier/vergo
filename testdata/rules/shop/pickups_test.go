@@ -25,6 +25,10 @@ func RulePickupFoundInList(pickups []time.Time, at time.Time) bool {
 	return !HasPickup(pickups, at) || len(pickups) > 0
 }
 
+func RulePickupsAllFound(pickups []time.Time, i int) bool {
+	return !PickupsInOrder(pickups) || i < 0 || i >= len(pickups) || HasPickup(pickups, pickups[i])
+}
+
 func RuleLatePickupsFit(pickups []time.Time, now time.Time) bool {
 	late := LatePickups(pickups, now)
 	return late >= 0 && late <= len(pickups)

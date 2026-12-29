@@ -335,6 +335,10 @@ func proveRules(t *testing.T, source, tests string, n int) {
 			if r.Status == ruleProved && assumes != strings.HasSuffix(rule.Name, "ShortSlices") {
 				t.Errorf("%s: assumes that slices are short: %v", rule.Name, assumes)
 			}
+			assumes = strings.Contains(strings.Join(r.Assumptions, "\n"), timeOrderAssumption)
+			if r.Status == ruleProved && assumes != strings.Contains(rule.Name, "TimeOrder") {
+				t.Errorf("%s: assumes an order of times: %v", rule.Name, assumes)
+			}
 			if !strings.HasPrefix(rule.Name, "RuleFalse") {
 				if r.Status != ruleProved {
 					t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)

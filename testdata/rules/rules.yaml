@@ -260,6 +260,8 @@ rules:
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLineupKeepsAll, topic: insert and compact}
+  - {name: RuleLineupNoDoubles, topic: lists of times, false: the time can be there already}
+  - {name: RuleLineupStaysInOrder, topic: lists of times}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
   - {name: RuleLoader, topic: examples of real code}
@@ -370,6 +372,7 @@ rules:
   - {name: RulePickupFoundInList, topic: lists of times}
   - {name: RulePickupGateExists, topic: strings, false: gate 401 does not exist}
   - {name: RulePickupOrder, topic: lists of times}
+  - {name: RulePickupsAllFound, topic: lists of times}
   - {name: RulePickupsHaveLimit, topic: lists of times}
   - {name: RulePickupsLeftAreLater, topic: lists of times}
   - {name: RulePlaceLabelKeepsShelf, topic: strings, false: a shelf can have a slash in its name}

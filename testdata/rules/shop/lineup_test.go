@@ -11,6 +11,18 @@ func RuleLineupKeepsAll(times []time.Time, t time.Time) bool {
 	return len(l.Times) >= len(times)
 }
 
+func RuleLineupStaysInOrder(times []time.Time, t time.Time) bool {
+	l := Lineup{Times: slices.Clone(times)}
+	l.Add(t)
+	return !PickupsInOrder(times) || PickupsInOrder(l.Times)
+}
+
+func RuleLineupNoDoubles(times []time.Time, t time.Time) bool {
+	l := Lineup{Times: slices.Clone(times)}
+	l.Add(t)
+	return !PickupsInOrder(times) || len(l.Times) == len(times)+1
+}
+
 func RuleMovedIsThere(ids []int, at, id int) bool {
 	return at < 0 || at > len(ids) || Moved(ids, at, id)[at] == id
 }

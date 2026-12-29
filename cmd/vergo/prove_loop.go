@@ -155,8 +155,8 @@ func shortenStrings(v *core.RenderValue) {
 }
 
 // lengthLimits says which inputs of a rule its proof assumes to be shorter than
-// an int can count.
-type lengthLimits struct{ strings, slices bool }
+// an int can count, and whether it assumes timeOrderAssumption.
+type lengthLimits struct{ strings, slices, times bool }
 
 // In a list of flags, the number of a flag is 64 times an index, which wraps
 // around for a slice that is almost as long as an int can count.
