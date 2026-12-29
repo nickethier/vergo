@@ -1,7 +1,8 @@
 // Package readall is Go's io.ReadAll for a bytes.Reader, for a strings.Reader, and
 // for an io.LimitedReader that reads from one of the two, in a form that Vergo can
-// read. The files bytes.go, strings.go and limited.go are made from Go's own source. The test in this directory makes them again from the installed
-// Go release, and fails if a single character differs.
+// read. The files bytes.go, strings.go and limited.go are made from Go's own source.
+// The test in this directory makes them again from the installed Go release, and
+// fails if a single character differs.
 //
 // Vergo knows the bytes of a slice, but not its capacity: the room that is left in
 // its array. ReadAll reads into this room. So a few places are changed. The

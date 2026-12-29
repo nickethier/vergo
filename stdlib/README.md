@@ -1,6 +1,6 @@
 # Proofs about Go's own library
 
-These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are four exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr), [`io.ReadAll`](#reading-everything), [numbers in `fmt`](#numbers-in-fmt) and [`slices.CompactFunc`](#removing-repeated-elements). When your code calls one of these functions, the proof is a reason to trust it.
+These are rules for functions of Go's standard library, with proofs that the functions follow them. Most of them are about the source in the Go release that you have installed. A few are about a copy of it with small edits, because Vergo cannot read the original. The table says which, and a test makes each copy again from the installed release. When your code calls one of these functions, the proof is a reason to trust it.
 
 ## Check them
 
@@ -158,6 +158,10 @@ The proof is about [number.go](fmt/number/number.go), which is a part of Go's `f
 
 These steps come before the code in the proof, and Vergo still assumes them: `fmt` reads the format, finds the type of the argument, and passes on the number and the width.
 
+### The message of fmt.Errorf
+
+Vergo assumes that the message of an error from `fmt.Errorf` is the text that `fmt.Sprintf` writes, with `%w` in place of `%v`. There is no target for this, but `TestErrorfSource` checks it on every pull request. Both functions run the same code. In the installed Go release, `%w` differs from `%v` in two places only: `fmt` notes which argument it was, and it writes `%!w(...)` for something that is not an error, or for nil. What `fmt.Sprintf` writes is still an assumption, except for whole numbers.
+
 ## Removing repeated elements
 
 `slices.Compact` and `slices.CompactFunc` move elements down in the same loop in which they read them. Vergo cannot read this code when your program calls it, so it uses [shorter code](../internal/core/slice_sources.go) that copies the list first, and assumes that both give the same result. Two targets support this. `slices-compact-func` is about Go's code and `slices-compact-func-short` is about the shorter code. Both follow the same rule, which leaves one possible result, so the two return the same elements.
@@ -239,6 +243,15 @@ The searches in strings are similar. When your code searches a string, Vergo [tr
 - **`strings-index`** covers processors for which Go has no assembly to search for a longer text, such as riscv64 and 32-bit x86 and Arm. The code there finds single bytes with `IndexByteString`, which is assembly, so the proof assumes that this returns the first position. On amd64, arm64, loong64, ppc64 and s390x, `strings.Index` takes a different path through the same function and also calls assembly for longer texts. The proof does not cover that path.
 
 `strings.Compare` calls assembly on every processor that Go supports today. Go's source also has a plain Go version, for processors that have no assembly yet. **`strings-compare`** proves that this version returns exactly what Vergo [trusts](../docs/milestones/milestone-127.md). It says what the assembly is meant to do, but it is no proof about code that runs on your computer. [compare.go](internal/bytealg/compare/compare.go) has the version without any change except that it is all in one package. A test there makes the file again from the installed Go release, and compares it with `strings.Compare` on about 700,000 pairs of texts.
+
+## What has no proof
+
+Vergo makes these assumptions about Go's library too. They have no proof, and tests compare some of them with Go.
+
+- **Package `context`** behaves as documented. Its code is plain Go, but it works with goroutines, channels, timers and locks, which Vergo has no model of. For a context without a deadline, a proof of the steps under the lock is thinkable, but not of the order in which other goroutines run them.
+- **A time zone** gives the same answer for the same moment, without a panic. The search in its table is plain Go. It only reads, and Go does not change a zone after it has loaded it, so the same question has the same answer. That the search does not panic needs two more facts, which could be proved one day: loading refuses a file whose table points to a missing zone, and the code for the rule at the end of a file, such as `CET-1CEST,M3.5.0,M10.5.0/3`, handles every text.
+- **`binary.Read` for a struct** sets the fields in order. It finds the fields with package `reflect` while the program runs, which Vergo cannot read. Numbers do not need this assumption.
+- **`maps.Clone`, `os.Getenv` and package `log`** depend on Go's runtime or on the system.
 
 ## Add a proof
 

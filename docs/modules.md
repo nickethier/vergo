@@ -829,7 +829,7 @@ func RuleMissingLimitNamed(topic string) bool {
 ```
 
 - `errors.New(text)` gives the message `text`. Vergo reads this in Go's own source.
-- `fmt.Errorf` with a constant format gives the text that `fmt.Sprintf` would write, with `%w` like `%v`. This is an assumption that the report names. The same verbs work as for [`fmt.Sprintf`](#format-a-text).
+- `fmt.Errorf` with a constant format gives the text that `fmt.Sprintf` would write, with `%w` like `%v`. This is an assumption that the report names, and [a test](../stdlib/README.md#the-message-of-fmterrorf) supports it. The same verbs work as for [`fmt.Sprintf`](#format-a-text).
 - The `Error` method of your own type runs like any other method.
 - An error from a caller or from outside code can have any message.
 
@@ -989,7 +989,7 @@ func RuleMovedShiftsRest(ids []int, at, id, k int) bool {
 }
 ```
 
-Vergo models `slices.Insert`, `slices.Compact` and `slices.CompactFunc` for elements of any type that it supports. It does not translate their code, which depends on the capacity of a slice. It checks that your Go has the code that it knows, uses shorter code instead, and assumes that both give the same result. Reports say so.
+Vergo models `slices.Insert`, `slices.Compact` and `slices.CompactFunc` for elements of any type that it supports. It does not translate their code, which depends on the capacity of a slice. It checks that your Go has the code that it knows, uses shorter code instead, and assumes that both give the same result. Reports say so. Separate proofs about [Insert](../stdlib/README.md#inserting-into-a-slice) and [Compact](../stdlib/README.md#removing-repeated-elements) support this.
 
 These functions can change the list that they get. Vergo rejects code that reads the old list after the call, such as `b := slices.Insert(a, i, x)` followed by `a[i]`. Pass `slices.Clone(a)` if you still need `a`.
 

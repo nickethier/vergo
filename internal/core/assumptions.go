@@ -163,7 +163,7 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, readStructTrust):
 		return "binary.Read for a struct reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing. Vergo did not translate its code."
 	case strings.HasSuffix(assumption, sliceTrust):
-		return "slices.Insert, slices.Compact and slices.CompactFunc do what Go documents. Vergo did not translate their code, which depends on the capacity of a slice. It used shorter code with the same result."
+		return "slices.Insert, slices.Compact and slices.CompactFunc do what Go documents. Vergo did not translate their code, which depends on the capacity of a slice. It used shorter code instead. Separate proofs show that Go's own code, with a few small changes, and the shorter code give the same result."
 	case strings.HasSuffix(assumption, printingTrust):
 		return "Printing a value from code that Vergo did not see is harmless: the String, Error, GoString or Format method of the value returns and changes nothing."
 	case strings.HasSuffix(assumption, FormattedText):
@@ -171,7 +171,7 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, PaddedText):
 		return PaddedText + " A separate proof supports this" + numberProof
 	case strings.HasSuffix(assumption, ErrorText):
-		return ErrorText
+		return ErrorText + " A test shows that Go runs the same code for both."
 	case strings.HasSuffix(assumption, DigestText):
 		return "T" + DigestText[1:] + " Vergo did not translate the code, which is assembly on most platforms. A separate proof covers Go's own Go code with a few small changes, not the assembly."
 	case strings.HasSuffix(assumption, numErrorTrust):
