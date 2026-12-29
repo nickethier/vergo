@@ -14,6 +14,7 @@ import (
 	"iter"
 	"slices"
 	"sync"
+	"time"
 )
 
 type point struct{ A, B int }
@@ -1017,7 +1018,9 @@ func (r *registry) call(k string, x int) int {
 	}
 	return f(x)
 }
-func capped(n int) func(op) op { return func(f op) op { return func(x int) int { return min(f(x), n) } } }
+func capped(n int) func(op) op {
+	return func(f op) op { return func(x int) int { return min(f(x), n) } }
+}
 
 // A struct with maps whose elements are lists, maps and structs with them.
 type index struct {
@@ -1121,9 +1124,13 @@ type sink struct {
 	n   int
 }
 
-func newSink(b []byte) *sink   { return &sink{buf: b} }
-func (s *sink) add(b byte)     { s.buf = append(s.buf, b); s.n++ }
-func (s *sink) all(b []byte)   { for _, x := range b { s.add(x) } }
+func newSink(b []byte) *sink { return &sink{buf: b} }
+func (s *sink) add(b byte)   { s.buf = append(s.buf, b); s.n++ }
+func (s *sink) all(b []byte) {
+	for _, x := range b {
+		s.add(x)
+	}
+}
 func (s *sink) view() []byte   { return s.buf }
 func (s *sink) flush() []byte  { b := s.buf; s.buf = nil; return b }
 func (s *sink) from(c *cursor) { s.all(c.take(2)) }
@@ -1158,4 +1165,105 @@ func bytesOf(b []byte) int {
 		n = n*3 + int(x)
 	}
 	return n
+}
+
+// A struct that holds lists, maps of lists, maps of maps, lists of structs with
+// lists, an array and an error at the same time.
+type line struct {
+	A, B int
+	Zs   []int
+}
+type ledger struct {
+	By   map[string][]int
+	Sub  map[string]map[string]int
+	Rows []line
+	Arr  [3]int
+	Last []int
+	Err  error
+	N    int
+}
+
+func (l *ledger) add(k string, x int) *ledger {
+	if l.By == nil {
+		l.By = map[string][]int{}
+	}
+	l.By[k] = append(l.By[k], x)
+	l.N += len(l.By[k])
+	return l
+}
+func (l *ledger) count(k, in string, x int) int {
+	if l.Sub == nil {
+		l.Sub = map[string]map[string]int{}
+	}
+	if l.Sub[k] == nil {
+		l.Sub[k] = map[string]int{}
+	}
+	l.Sub[k][in] += x
+	return len(l.Sub[k])
+}
+func (l *ledger) push(a int) int { l.Rows = append(l.Rows, line{A: a}); return len(l.Rows) }
+func (l *ledger) note(i, x int) error {
+	if i < 0 || i >= len(l.Rows) {
+		l.Err = fmt.Errorf("row %d of %d: %w", i, len(l.Rows), errOdd)
+		return l.Err
+	}
+	l.Rows[i].Zs = append(l.Rows[i].Zs, x)
+	l.Rows[i].B++
+	return nil
+}
+func (l *ledger) reset()           { *l = ledger{N: l.N, Last: l.Last} }
+func (l ledger) with(x int) ledger { l.N = x; l.Arr[1] = x; return l }
+func (l *ledger) gather(o outlet) error {
+	return o.Each(func(k string, v int) bool {
+		l.count(k, "a", v)
+		l.Last = append(l.Last, v)
+		return len(l.Last) < 4
+	})
+}
+func lines(ls []line) (n int) {
+	for _, l := range ls {
+		n = n*3 + l.A - l.B + len(l.Zs)
+	}
+	return n
+}
+func placed(xs []int, x int) []int {
+	i, ok := slices.BinarySearch(xs, x)
+	if ok {
+		return xs
+	}
+	return slices.Insert(slices.Clone(xs), i, x)
+}
+
+// Times come from numbers, because the tool can't make a time.Time itself.
+type visit struct {
+	At  time.Time
+	N   int
+	Was []time.Time
+}
+
+func moment(x int) time.Time { return time.Unix(int64(x&0xffff)*86399, int64(x&3)).UTC() }
+func (v *visit) move(t time.Time) bool {
+	if !t.After(v.At) {
+		return false
+	}
+	v.Was = append(v.Was, v.At)
+	v.At = t
+	v.N++
+	return true
+}
+func inTime(ts []time.Time) bool {
+	for i := 1; i < len(ts); i++ {
+		if ts[i].Before(ts[i-1]) {
+			return false
+		}
+	}
+	return true
+}
+func latest(ts []time.Time) (last time.Time) {
+	for _, t := range ts {
+		if t.After(last) {
+			last = t
+		}
+	}
+	return last
 }

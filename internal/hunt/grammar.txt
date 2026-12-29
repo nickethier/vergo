@@ -1533,6 +1533,12 @@ error => <outlet>.Box(<box>)
 error => <outlet>.Point(&point{<int>, <int>})
 error => <outlet>.Point(<*point>)
 error => <&box>.flush(<outlet>)
+*ledger => &ledger{N: <int>}
+*ledger => &ledger{Sub: map[string]map[string]int{"a": {"a": <int>}}, Last: <[]int>}
+*ledger -> sum(@.Last)*3 + @.Sub["a"]["a"]
+*ledger -> count(@.Last == nil) + 2*len(@.Sub)
+_ = <&*ledger>.gather(<outlet>)
+if <-error> := <&*ledger>.gather(<outlet>); <1> != nil { <&int> += len(<2>.Last); ... }
 _ = <outlet>.Save(<[]int>)
 if len(<&[]int>) > 1 { _ = <outlet>.Save(<1>[:1]) }
 _ = <outlet>.Save(append([]int(nil), <[]int>...))
@@ -1703,3 +1709,129 @@ delete(<&*index>.inner, <string>)
 clear(<&*index>.inner)
 <&int> += len(<&*index>.lists[<string>])
 if <bool> { <&*index>.add("a", <int>); ... } else { <1>.add("a", 3) }
+
+== ledgers
+ledger => ledger{N: <int>}
+ledger => ledger{Last: <[]int>, Arr: [3]int{<int>, 2, <int>}}
+ledger => ledger{Rows: []line{{A: <int>}, {B: <int>, Zs: <[]int>}}}
+ledger => ledger{By: map[string][]int{"a": <[]int>}}
+ledger => ledger{Sub: map[string]map[string]int{"a": {<string>: <int>}}}
+ledger => <&ledger>.with(<int>)
+ledger => *<&*ledger>
+*ledger => &ledger{N: <int>}
+*ledger => &ledger{Rows: []line{{A: <int>}}, Last: <[]int>}
+*ledger => &ledger{By: map[string][]int{<string>: {<int>}}, Arr: [3]int{1, <int>}}
+ledger -> @.N*3 + len(@.Last) + @.Arr[1]
+ledger -> lines(@.Rows)
+ledger -> sum(@.By["a"]) + @.Sub["a"]["a"]*7
+ledger -> count(@.Last == nil)
+ledger -> count(@.Err != nil)
+*ledger -> @.N*3 + sum(@.Last) + @.Arr[1]
+*ledger -> lines(@.Rows)
+*ledger -> sum(@.By["a"]) + @.Sub["a"]["a"]*7
+*ledger -> count(@.Last == nil) + 2*count(@.By == nil)
+*ledger -> count(@.Err != nil)
+[]int => <&ledger>.Last
+[]int => <&*ledger>.Last
+[]int => <&*ledger>.By[<string>]
+[]int => placed(<[]int>, <int>)
+[]int => slices.Insert(slices.Clone(<[]int>), 0, <int>)
+[]int => slices.Compact(slices.Clone(<[]int>))
+int => <&*ledger>.push(<int>)
+int => <&*ledger>.count(<string>, <string>, <int>)
+int => <&*ledger>.Arr[<int>&1]
+int => len(<&*ledger>.By[<string>])
+int => <&*ledger>.Sub[<string>]["a"]
+error => <&*ledger>.note(<int>&1, <int>)
+bool => <&*ledger>.Last == nil
+bool => <&*ledger>.Sub == nil
+bool => <&*ledger>.Err != nil
+<+ledger> := <ledger>
+<+*ledger> := <*ledger>
+<+*ledger> := <*ledger>; <1>.push(<int>); <1>.note(0, <int>)
+<&*ledger>.add(<string>, <int>)
+<&*ledger>.add(<string>, <int>).add("a", <int>)
+<&*ledger>.count("a", <string>, <int>)
+<&*ledger>.push(<int>)
+<&*ledger>.Rows = append(<1>.Rows, line{A: <int>, Zs: <[]int>})
+<&ledger>.Rows = append(<1>.Rows, line{A: <int>})
+<&*ledger>.Last = <[]int>
+<&*ledger>.Last = nil
+<&*ledger>.Last = <1>.Last[:0]
+<&*ledger>.Last = append(<1>.Last, <int>)
+<&*ledger>.Last = slices.Insert(<1>.Last, 0, <int>)
+<&*ledger>.reset()
+<&*ledger>.Arr[<int>&1] = <int>
+<&*ledger>.Arr = <&ledger>.Arr
+<&ledger>.Arr[1] = <int>
+if len(<&*ledger>.Rows) > 0 { <1>.Rows[0].A += <int>; <1>.Rows[len(<1>.Rows)-1].B = <int> }
+if len(<&ledger>.Rows) > 1 { <1>.Rows[0], <1>.Rows[1] = <1>.Rows[1], <1>.Rows[0] }
+for <-int> := range <&*ledger>.Rows { <2>.Rows[<1>].A += <2>.Rows[0].A; ... }
+for <-int>, <-line> := range <&*ledger>.Rows { <3>.Rows[<1>].B = <2>.A + <int> }
+for <-int> := range <&*ledger>.Rows { <-*line> := &<2>.Rows[<1>]; <3>.B, <3>.A = <3>.A, <int> }
+for _, <-int> := range <[]int> { <&*ledger>.add(<string>, <1>); ... }
+for <-int>, <-int> := range <[]int> { <&*ledger>.count("a", "a", <2>); <3>.push(<1>) }
+for <-int>, <-int> := range <&*ledger>.Last { <3>.Arr[<1>%3] += <2>; if <bool> { break } }
+if <-error> := <&*ledger>.note(<int>, <int>); <1> != nil { <&string> += <1>.Error(); ... } else { ... }
+if <&*ledger>.Err != nil { <&string> = <1>.Err.Error() }
+if <-[]int>, <-bool> := <&*ledger>.By[<string>]; <2> { <&int> += len(<1>); <3>.Last = <1> }
+<+[]int>, <+int> := <&*ledger>.Last, <3>.push(<int>)
+<+int>, <+int> := <&*ledger>.N, <3>.add("a", <int>).N
+<+[]int> := <&*ledger>.By["a"]; <2>.add("a", <int>); <&int> += len(<1>)
+<+line> := line{A: <int>}; <&*ledger>.Rows = append(<2>.Rows, <1>, <1>); <1>.A = <int>; <&int> += <1>.A
+if <-*ledger> := <&*ledger>; len(<1>.Rows) > 0 { <-line> := <1>.Rows[0]; <3>.A++; <1>.Rows[0] = <3> }
+
+== dates
+time.Time => moment(<int>)
+time.Time => time.Date(2024, time.Month(<int>&15), <int>&63, <int>&31, 0, 0, 0, time.UTC)
+time.Time => <time.Time>.AddDate(0, <int>&3, <int>&7)
+time.Time => <time.Time>.Add(time.Duration(<int>&0xffff) * time.Second)
+time.Time => time.Time{}
+time.Time => latest(<[]time.Time>)
+time.Time => <&visit>.At
+[]time.Time => []time.Time{<time.Time>, <time.Time>}
+[]time.Time => []time.Time(nil)
+[]time.Time => slices.Compact(slices.Clone(<[]time.Time>))
+[]time.Time => slices.Insert(slices.Clone(<[]time.Time>), 0, <time.Time>)
+[]time.Time => <&visit>.Was
+visit => visit{At: <time.Time>}
+visit => visit{At: <time.Time>, Was: []time.Time{<time.Time>}, N: <int>}
+time.Time -> @.Day() + int(@.Month())*100
+time.Time -> int(@.Unix())
+time.Time -> int(@.Weekday()) + @.Hour()*10
+time.Time -> @.Year()
+time.Time -> count(@.IsZero())
+[]time.Time -> len(@)
+[]time.Time -> count(@ == nil)
+[]time.Time -> count(inTime(@))
+visit -> @.N + len(@.Was)*100
+visit -> @.At.Day() + count(@.Was == nil)
+int => <time.Time>.Day()
+int => <time.Time>.YearDay()
+int => int(<time.Time>.Sub(<time.Time>) / time.Hour)
+int => <time.Time>.Compare(<time.Time>)
+int => int(<time.Time>.Weekday())
+bool => <time.Time>.Before(<time.Time>)
+bool => <time.Time>.Equal(<time.Time>)
+bool => <time.Time> == <time.Time>
+bool => <time.Time>.IsZero()
+bool => <&visit>.move(<time.Time>)
+bool => inTime(<[]time.Time>)
+bool => <[]time.Time> == nil
+<+time.Time> := <time.Time>
+<+visit> := <visit>
+<+[]time.Time> := <[]time.Time>
+<&time.Time> = <time.Time>
+<&visit>.At = <time.Time>
+<&visit>.move(<time.Time>)
+<&[]time.Time> = append(<1>, <time.Time>)
+<&[]time.Time> = <1>[:0]
+<&[]time.Time> = nil
+if len(<&[]time.Time>) > 1 { <1>[0], <1>[1] = <1>[1], <1>[0] }
+if len(<&[]time.Time>) > 0 { <1>[len(<1>)-1] = <1>[0].AddDate(0, 0, 1); ... }
+if <&time.Time>.After(<time.Time>) { <1> = <1>.Add(-time.Hour); ... } else { ... }
+for <-int>, <-time.Time> := range <[]time.Time> { if <2>.After(<time.Time>) { <&int> += <1>; break }; ... }
+for _, <-int> := range <[]int> { <&[]time.Time> = append(<2>, moment(<1>)) }
+for <-time.Time> := <time.Time>; <1>.Before(moment(4)); <1> = <1>.AddDate(0, 0, 1) { <&int>++ }
+if <-int>, <-bool> := slices.BinarySearchFunc(<[]time.Time>, <time.Time>, time.Time.Compare); !<2> { <&int> += <1> }
+switch <time.Time>.Weekday() { case time.Saturday, time.Sunday: ...; default: <&int>++ }
