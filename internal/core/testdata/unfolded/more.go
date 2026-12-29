@@ -2,6 +2,7 @@ package unfolded
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -915,8 +916,8 @@ func ShiftPanic(n int) int {
 	return s.a
 }
 func Folded(n int) (int, float64, bool, string) {
-	const big = 1 << 40
-	x := big / 3
+	const big = 1 << 40 // too large for an int on 386
+	x := big >> 20 / 3
 	y := 7.0 / 2
 	z := 'a' + 1
 	return x + n, y, 0.1+0.2 == 0.3, string(z)
@@ -943,9 +944,9 @@ func SortTwice(xs []int) ([]int, []int) {
 	s := &struct{ desc bool }{}
 	less := func(a, b int) int {
 		if s.desc {
-			return b - a
+			return cmp.Compare(b, a)
 		}
-		return a - b
+		return cmp.Compare(a, b)
 	}
 	a := slices.Clone(xs)
 	slices.SortFunc(a, less)
@@ -1946,12 +1947,12 @@ func DeferPick(n int) (out int) {
 func MathMix(n int, f float64) (float64, bool, bool, int) {
 	inf := math.Inf(1)
 	z := f * 0
-	k := math.MaxInt64
+	k := math.MaxInt
 	k += n
 	return inf - f, z == 0, math.NaN() == math.NaN(), k
 }
 func IntEdges(n int) (int, int8, uint, int) {
-	x := math.MinInt64
+	x := math.MinInt
 	d := -1
 	if n > 3 {
 		d = 2
