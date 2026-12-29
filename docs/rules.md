@@ -592,6 +592,8 @@ A proved rule can still say too little. Vergo warns when a rule calls none of yo
 
 A rule uses Go arithmetic, so it can wrap around in the same way as the code it checks. If the code tests `used+n > limit`, a rule that compares `used+n` with `limit` agrees with it even when the sum has wrapped. Write the rule without the overflow, as in `n <= limit-used` when `used <= limit`.
 
+A length can wrap around too, but only for a slice that no computer can hold. So `len(xs)+1` in a rule about `append`, or `64*len(words)` in a list of flags, makes a rule false for a slice that is almost as long as an `int` can count. If Vergo finds no proof for every length, it tries again and assumes that slices have fewer than 2<sup>56</sup> elements. `vergo verify` then says so. It does this only on 64-bit targets, and never for slices of empty structs such as `[]struct{}`, which take no memory and can be that long.
+
 ## Current limits
 
 [Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.

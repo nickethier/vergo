@@ -348,7 +348,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		return
 	}
 	var spent time.Duration
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], needsShortStrings(p, interfaces.Functions[0]), &spent)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], lengthLimits{strings: needsShortStrings(p, interfaces.Functions[0])}, &spent)
 	r.Seconds = spent.Round(10 * time.Millisecond).Seconds()
 }
 
@@ -358,6 +358,12 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
+		if shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+			// The number of a flag is 64 times an index, which wraps around in a
+			// slice that is too long. Leave time for the attempt without those,
+			// unless the rule is about shorter ones anyway.
+			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
+		}
 		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
 		return withSteps(model, contract, proof, library, true)
 	case calculatesFloats(model):
@@ -383,15 +389,18 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 
 var maxHeartbeats = regexp.MustCompile(`set_option maxHeartbeats \d+\n`)
 
-// proveModel looks for a proof of a rule with the given model. If short is set,
-// the proof assumes that no string of the input is longer than any computer can
-// hold. It adds the time that Lean spends on the rule to spent, which counts
-// towards the limit.
-func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short bool, spent *time.Duration) {
+// proveModel looks for a proof of a rule with the given model. The proof assumes
+// that no string or slice of the input is longer than any computer can hold, if
+// short says so. It adds the time that Lean spends on the rule to spent, which
+// counts towards the limit.
+func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short lengthLimits, spent *time.Duration) {
 	p := rule.Program
-	if short {
-		for i := range root.Binders {
+	for i := range root.Binders {
+		if short.strings {
 			shortenStrings(&root.Binders[i].Value)
+		}
+		if short.slices {
+			shortenSlices(&root.Binders[i].Value)
 		}
 	}
 	contract, err := ruleContract(root, p.JoinedTexts()...)
@@ -429,14 +438,27 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		r.Reason.Step = at
 		return
 	}
-	// Go panics if an int cannot hold the length of a text that it builds. Most
-	// rules hold without this assumption, so it is only a second attempt.
+	// Go panics if an int cannot hold the length of a text that it builds, and a
+	// number such as len(xs)+1 can wrap. Most rules hold without these assumptions,
+	// so there is another attempt with each of them only if there is no proof.
 	again := func() bool {
-		return !short && *spent < limit && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) })
+		if *spent >= limit {
+			return false
+		}
+		next := short
+		switch {
+		case !short.strings && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }):
+			next.strings = true
+		case !short.slices && p.Bits == 64 && calculatesLengths(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }):
+			next.slices = true
+		default:
+			return false
+		}
+		r.proveModel(ctx, limit, rule, step, model, root, next, spent)
+		return true
 	}
 	if err != nil && strings.Contains(output, check.StepLimit) {
 		if at == "Proof" && again() {
-			r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 			return
 		}
 		r.fail("step_limit", fmt.Sprintf("Lean %s when it had used all the steps that Vergo allows. The rule may still be true. More time would not help.", stepNames(at)), nil)
@@ -446,7 +468,6 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	if err != nil {
 		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
 			if again() {
-				r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 				return
 			}
 			r.fail("no_automatic_proof", "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help.", nil)
@@ -469,8 +490,11 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 			assumptions[k] = "Nothing else changes a struct behind a rule's pointer input while the rule runs."
 		}
 	}
-	if short {
+	if short.strings {
 		assumptions["string_length"] = shortStringsAssumption
+	}
+	if short.slices {
+		assumptions["slice_length"] = shortSlicesAssumption
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
 	r.Variables = p.PackageVariables()
@@ -964,7 +988,11 @@ func splitCases(model, contract, settle string) string {
 	if strings.Contains(model, "m.filter fun entry") {
 		deleted = "      (try simp only [RuleArithmetic.look_filter, reduceIte] at *)\n"
 	}
-	return deleted + `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+	called := ""
+	if strings.Contains(model, "Option.elim ") {
+		called = "Option.elim_some, Option.elim_none, "
+	}
+	return deleted + `      (try simp only [` + called + `List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
         List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
         Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
       (try simp only [ne_eq, ite_not] at *)
