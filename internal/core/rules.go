@@ -435,6 +435,13 @@ func (s constantSet) sorted() Constants {
 	return c
 }
 
+// textsFor holds texts that functions of Go's library accept. A rule that
+// reaches such a function gets them like constants of its own code, because
+// random texts almost never have the right form.
+var textsFor = map[string][]string{
+	"time.ParseDuration": {"-1h30m", "1.5s", "1h30m"},
+}
+
 // findNear fills Near for the rules in p. It follows the names of functions,
 // methods, variables and constants, in p and in the package under test. A call
 // through an interface reaches every method with that name.
@@ -515,6 +522,9 @@ func findNear(p *packages.Package, all []*packages.Package, rules []Rule) {
 				for _, k := range next {
 					if !seen[k] {
 						seen[k] = true
+						for _, text := range textsFor[k] {
+							set.texts[text] = true
+						}
 						visit(k)
 					}
 				}
