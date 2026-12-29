@@ -963,6 +963,23 @@ partial def summarize (r : Rules) (m : Memory) (name : Name) (own : Expr) (shape
           discard <| keep fun xs rs => do mkLe (← sizeOfList rs[l]!) xs[i]!
     for i in [0:outs.size] do
       if outs[i]!.type.isConstOf ``Int && outs[i]!.direct then discard <| keep fun _ rs => mkLe (mkIntLit 0) rs[i]!
+    -- A length or a number that a constant limits, as in `if n > 40 { return errLong }`.
+    for i in [0:outs.size] do
+      unless lists.contains i || (outs[i]!.type.isConstOf ``Int && outs[i]!.direct) do continue
+      let limit : Nat := 4096
+      let p ← withLocalDeclD `k (mkConst ``Int) fun k => do
+        mkLambdaFVars #[k] (← abstract' fun _ rs => do
+          let n ← if lists.contains i then sizeOfList rs[i]! else pure rs[i]!
+          mkLe n k)
+      let at_ (k : Nat) : Expr := p.beta #[mkIntLit (limit - k)]
+      let mut k := limit
+      let mut limited := true
+      for (g, vs) in paths do
+        if limited then
+          match ← g.withContext do largest r (fun k => (at_ k).beta vs) k with
+          | .ok n => k := min k n
+          | .error _ => limited := false
+      if limited then modify (·.push (at_ k))
     -- What the caller learns from an error, or from none.
     for guard in guards do
       let given (rs : Array Expr) (p : Expr) : MetaM Expr := do
