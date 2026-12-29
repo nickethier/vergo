@@ -1,6 +1,14 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+
+	"github.com/nickethier/vergo/internal/core"
+)
 
 const ticketSource = `package pay
 
@@ -165,13 +173,9 @@ const ticketTests = `package pay
 
 func RuleTicketShort(data []byte) bool { _, err := ReadTicket(data); return len(data) >= 3 || err != nil }
 
-func RuleFalseTicketShort(data []byte) bool { _, err := ReadTicket(data); return len(data) >= 4 || err != nil }
-
 func RuleTicketKind(data []byte) bool { t, err := ReadTicket(data); return err != nil || t.Kind == data[0] }
 
 func RuleTicketName(data []byte) bool { t, _ := ReadTicket(data); return len(t.Name) <= 40 }
-
-func RuleFalseTicketName(data []byte) bool { t, _ := ReadTicket(data); return len(t.Name) < 40 }
 
 func RuleTicketSeats(data []byte) bool { t, _ := ReadTicket(data); return len(t.Seats) <= 255 }
 
@@ -180,14 +184,7 @@ func RuleTicketFits(data []byte) bool {
 	return err != nil || 3+len(t.Name)+2*len(t.Seats) <= len(data)
 }
 
-func RuleFalseTicketFits(data []byte) bool {
-	t, err := ReadTicket(data)
-	return err != nil || 4+len(t.Name)+2*len(t.Seats) <= len(data)
-}
-
 func RuleGaugeShort(data []byte) bool { _, err := ReadGauge(data); return len(data) >= 6 || err != nil }
-
-func RuleFalseGaugeShort(data []byte) bool { _, err := ReadGauge(data); return len(data) >= 7 || err != nil }
 
 func RuleGaugePlace(data []byte) bool { g, _ := ReadGauge(data); return len(g.Place) <= 20 }
 
@@ -197,11 +194,57 @@ func RuleGaugeFits(data []byte) bool {
 }
 
 func RuleLinesEnd(data []byte) bool { _, end, err := ReadLines(data); return end || err != nil }
+`
+
+// Each of these is wrong for a few messages.
+const wrongTicketTests = `package pay
+
+func RuleFalseTicketShort(data []byte) bool { _, err := ReadTicket(data); return len(data) >= 4 || err != nil }
+
+func RuleFalseTicketName(data []byte) bool { t, _ := ReadTicket(data); return len(t.Name) < 40 }
+
+func RuleFalseTicketFits(data []byte) bool {
+	t, err := ReadTicket(data)
+	return err != nil || 4+len(t.Name)+2*len(t.Seats) <= len(data)
+}
+
+func RuleFalseGaugeShort(data []byte) bool { _, err := ReadGauge(data); return len(data) >= 7 || err != nil }
 
 func RuleFalseLinesEnd(data []byte) bool { _, end, _ := ReadLines(data); return end }
 `
 
 // These rules need to know how far each call has read, also in a loop.
 func TestReaderSummaryRules(t *testing.T) {
-	proveRules(t, ticketSource, ticketTests, 14)
+	proveRules(t, ticketSource, ticketTests, 9)
+}
+
+// A summary must not say more than the code does. The other proofs of these rules
+// take long, so this gives up after a while.
+func TestWrongReaderSummaryRules(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/pay\n\ngo 1.26\n", "pay.go": ticketSource, "pay_test.go": wrongTicketTests,
+	} {
+		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, _, err := core.LoadRules(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Rules) != 5 {
+		t.Fatalf("%d rules", len(found.Rules))
+	}
+	for _, rule := range found.Rules {
+		var r provedRule
+		r.proveWithin(context.Background(), 45*time.Second, rule, func(string) {})
+		if r.Status != ruleUnproved || r.Reason.Code == "check_error" {
+			t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
+		}
+	}
 }

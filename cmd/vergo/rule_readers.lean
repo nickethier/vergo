@@ -36,12 +36,23 @@ theorem Holds.bind {α β : Type} {Q : β → Prop} {c : Nat → α} (C : α →
   exact ⟨z, q, max n m, fun f hf => by
     show C (c f) f = z
     rw [e f (by omega)]; exact e' f (by omega)⟩
-theorem Holds.next {α : Type} {Q : α → Prop} {a b : Nat → α} (h : ∀ f, a (f + 1) = b f) (k : Holds Q b) : Holds Q a := by
-  obtain ⟨y, q, n, e⟩ := k
-  refine ⟨y, q, n + 1, fun f hf => ?_⟩
-  cases f with
-  | zero => omega
-  | succ f => exact (h f).trans (e f (by omega))
+/-- The passes that a loop can still make, if they are enough at some point. The code in
+the loop has fuel of its own, which does not get less with each pass. -/
+def Grows (left : Nat → Nat) : Prop := ∀ m, ∃ n, ∀ f, n ≤ f → m ≤ left f
+theorem Grows.start : Grows (fun f => f) := fun m => ⟨m, fun _ h => h⟩
+theorem Holds.next {α : Type} {Q : α → Prop} {a b : Nat → Nat → α} {left : Nat → Nat} (grows : Grows left)
+    (h : ∀ f k, a f (k + 1) = b f k) (k : ∀ left, Grows left → Holds Q (fun f => b f (left f))) :
+    Holds Q (fun f => a f (left f)) := by
+  obtain ⟨y, q, n, e⟩ := k (fun f => left f - 1) fun m => by
+    obtain ⟨n, h⟩ := grows (m + 1)
+    exact ⟨n, fun f hf => by have := h f hf; show m ≤ left f - 1; omega⟩
+  obtain ⟨n', h'⟩ := grows 1
+  refine ⟨y, q, max n n', fun f hf => ?_⟩
+  have one := h' f (by omega)
+  have e := e f (by omega)
+  simp only at e ⊢
+  rw [← e, ← h]
+  congr 1; omega
 
 /-- A hypothesis for later, which the steps do not look at. -/
 @[irreducible] def Later (p : Prop) : Prop := p
@@ -511,8 +522,7 @@ partial def follow (r : Rules) (m : Memory) (frame : Option Frame) (g : MVarId) 
       let g' ← becomes g f α Q code (at_.fill new.expr) (← congr (← new.getProof))
       let g' ← nameValues r g' new.expr onward
       return on g'
-    let fuel := x.getAppArgs.findIdx? (· == f)
-    if name.getString! == "run" && fuel.isSome then
+    if name.getString! == "run" && isOutcome own then
       if at_.waiting.isSome then
         let inner ← nested g f α Q own x at_.fill
         return do
@@ -523,7 +533,7 @@ partial def follow (r : Rules) (m : Memory) (frame : Option Frame) (g : MVarId) 
         let args ← arguments
         let g' ← becomes g f α Q code args.expr (← args.getProof)
         return do again m fr g' args.expr; return #[]
-      return loop r m g x fuel.get! (steps - 1)
+      return loop r m g x f (steps - 1)
     if name.getString! == "implementation" && !m.through.contains name && (← isLarge name) then
       let args ← arguments
       let g' ← becomes g f α Q code (at_.fill args.expr) (← congr (← args.getProof))
@@ -583,16 +593,19 @@ where
     let .forallE _ holds _ _ := rest | throwError "no loop"
     let a ← mkFreshExprSyntheticOpaqueMVar less
     let b ← mkFreshExprSyntheticOpaqueMVar holds
-    g.assign (mkApp2 (mkAppN h next) a b)
+    let some left := (← getLCtx).findFromUserName? `left | throwError "no loop"
+    let some grows := (← getLCtx).findFromUserName? `grows | throwError "no loop"
+    g.assign (mkApp4 (mkAppN h next) a b left.toExpr grows.toExpr)
     m.back.modify (·.push { less := a.mvarId!, holds := b.mvarId!, next })
 
 /-- Go past a loop: find out what stays true in it, and why it ends. It returns
 the goals for its results. -/
-partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (steps : Nat) : TacticM (Array MVarId) := g.withContext do
+partial def loop (r : Rules) (m : Memory) (g : MVarId) (x f₀ : Expr) (steps : Nat) : TacticM (Array MVarId) := g.withContext do
   let (α, Q, _) ← codeOf g
   let name := x.getAppFn.constName!
   let args := x.getAppArgs
-  let count := args.size - fuel - 1
+  let count := (← forallTelescope (← inferType (mkConst (α.getAppFn.constName! ++ `next))) fun xs _ => return xs.size)
+  let fuel := args.size - count - 1
   let entry ← args[fuel + 1:].toArray.mapM fun a => return (← r.eval a).expr
   -- The simplest form is the same by definition or after rewriting.
   let same ← args[fuel + 1:].toArray.mapM fun a => do (← r.eval a).getProof
@@ -600,9 +613,13 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
   let values := (← (shapes.zip entry).mapM fun (s, e) => s.split e).flatten
   let leaves := shapes.flatMap (·.leaves)
   let decls := leaves.mapIdx fun i l => (Name.mkSimple s!"s{i}", l.type)
-  let code (fuel' : Expr) (ss : Array Expr) : Expr := mkAppN x.getAppFn (args[:fuel].toArray ++ #[fuel'] ++ buildAll shapes ss)
-  let body (ss : Array Expr) : MetaM Expr := withLocalDeclD `f (mkConst ``Nat) fun f => do
-    return goal α Q (← mkLambdaFVars #[f] (code f ss))
+  let code (f fuel' : Expr) (ss : Array Expr) : Expr :=
+    mkAppN x.getAppFn (args[:fuel].toArray.map (·.replaceFVar f₀ f) ++ #[fuel'] ++ buildAll shapes ss)
+  let numbers ← mkArrow (mkConst ``Nat) (mkConst ``Nat)
+  let body (ss : Array Expr) : MetaM Expr := withLocalDeclD `left numbers fun left => do
+    withLocalDeclD `grows (mkApp (mkConst ``Grows) left) fun grows => do
+      let now ← withLocalDeclD `f (mkConst ``Nat) fun f => do mkLambdaFVars #[f] (code f (mkApp left f) ss)
+      mkForallFVars #[left, grows] (goal α Q now)
   let abstract' (f : Array Expr → MetaM Expr) : MetaM Expr := withLocalDeclsDND decls fun ss => do mkLambdaFVars ss (← f ss)
   let sizes ← values.mapIdxM fun i v => do
     if leaves[i]!.type.isAppOf ``List then return (← r.eval (← sizeOfList v)).expr else return v
@@ -645,6 +662,7 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     measures := measures.push (← abstract' fun ss => do mkAppM ``Int.toNat #[mkIntSub (← sizeOfList ss[l]!) ss[i]!])
   let before := (← getLCtx).getFVarIds
   let mut tried : Array Expr := #[]
+  let (outerBack, outerAsked) := (← m.back.get, ← m.asked.get)
   for _ in [0:12] do
     let measure ← mkFreshExprSyntheticOpaqueMVar (← withLocalDeclsDND decls fun ss => mkForallFVars ss (mkConst ``Nat))
     let kept ← abstract' fun ss => do return facts.foldr (fun p q => mkAnd (p.beta ss) q) (mkConst ``True)
@@ -663,6 +681,7 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     let (ss, g1) ← g1.introN decls.size (decls.map (·.1)).toList
     let (_, g1) ← g1.introN 1 [`less]
     let (_, g1) ← g1.introNP facts.size
+    let (old, g1) ← g1.introN 2 [`before, `growing]
     m.back.set #[]
     m.asked.set #[]
     let mut ends := #[]
@@ -671,14 +690,19 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     -- One pass of the loop.
     let g2 ← g1.withContext do
       let (_, _, code') ← codeOf g1
-      withLocalDeclD `f (mkConst ``Nat) fun f => do
-        let more := (code'.beta #[mkNatAdd f (mkNatLit 1)]).headBeta
-        let some body ← unfoldOnce more | throwError "no pass"
-        let now ← mkLambdaFVars #[f] body.expr
-        let h ← mkLambdaFVars #[f] (← body.getProof)
-        let k ← withLCtx (← g1.getDecl).lctx (← g1.getDecl).localInstances do mkFreshExprSyntheticOpaqueMVar (goal α Q now)
-        g1.assign (mkAppN (mkConst ``Holds.next) #[α, Q, code', now, h, k])
-        return k.mvarId!
+      withLocalDeclD `f (mkConst ``Nat) fun f => withLocalDeclD `k (mkConst ``Nat) fun k => do
+        let y := (code'.beta #[f]).headBeta
+        let passes (n : Expr) : Expr := mkAppN y.getAppFn (y.getAppArgs.set! fuel n)
+        let some body ← unfoldOnce (passes (mkNatAdd k (mkNatLit 1))) | throwError "no pass"
+        let a ← mkLambdaFVars #[f, k] (passes k)
+        let b ← mkLambdaFVars #[f, k] body.expr
+        let h ← mkLambdaFVars #[f, k] (← body.getProof)
+        let rest ← withLocalDeclD `left numbers fun left => withLocalDeclD `grows (mkApp (mkConst ``Grows) left) fun grows => do
+          let now ← withLocalDeclD `f (mkConst ``Nat) fun f => do mkLambdaFVars #[f] (b.beta #[f, mkApp left f])
+          mkForallFVars #[left, grows] (goal α Q now)
+        let next ← withLCtx (← g1.getDecl).lctx (← g1.getDecl).localInstances do mkFreshExprSyntheticOpaqueMVar rest
+        g1.assign (mkAppN (mkConst ``Holds.next) #[α, Q, a, b, mkFVar old[0]!, mkFVar old[1]!, h, next])
+        return (← next.mvarId!.introN 2 [`left, `grows]).2
     if let some g2 ← resolve g2 then
       -- Without a fact from a condition of the loop, a pass can seem to panic.
       let summaries ← m.summaries.get
@@ -767,15 +791,18 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
         let some h ← fact? r (p.beta values) | throwError "not at the start"
         start' ← mkAppM ``And.intro #[h, start']
       let all := mkApp4 (mkConst ``Nat.rec [0]) motive start step (mkNatAdd size (mkNatLit 1))
-      let whole := mkApp2 (mkAppN all values) (← mkAppM ``Nat.lt_succ_self #[size]) start'
+      let whole := mkApp4 (mkAppN all values) (← mkAppM ``Nat.lt_succ_self #[size]) start'
+        (mkLambda `f .default (mkConst ``Nat) (.bvar 0)) (mkConst ``Grows.start)
       -- The state in its simplest form is the same.
       let whole ← withLocalDeclD `f (mkConst ``Nat) fun f => do
-        let mut h ← mkEqRefl (mkAppN x.getAppFn (args[:fuel].toArray ++ #[f]))
+        let mut h ← mkEqRefl (mkAppN x.getAppFn (args[:fuel].toArray.map (·.replaceFVar f₀ f) ++ #[f]))
         for p in same do h ← mkCongr h p
         let (_, _, code') ← codeOf g
-        let now ← mkLambdaFVars #[f] (code f values)
+        let now ← mkLambdaFVars #[f] (code f f values)
         return mkAppN (mkConst ``Holds.same) #[α, Q, code', now, ← mkLambdaFVars #[f] h, whole]
       g.assign whole
+      m.back.set outerBack
+      m.asked.set outerAsked
       return ends
     throwError "it is unknown why the loop {name} ends"
   throwError "it is unknown what the loop {name} keeps"
