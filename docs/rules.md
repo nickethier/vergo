@@ -125,7 +125,7 @@ If a rule gets an interface with methods or a function, `vergo try` makes one up
     = false
 ```
 
-Here the rule expected two calls to return the same. A rule that needs this can call once and keep the result. `-save` does not write a Go test for such a failure, because the test would need a type with these methods. `vergo try` skips a rule if it cannot make a result of some method, and does not make up an interface of the standard library that gets a pointer or a slice, such as `io.Reader`. A `context.Context` is `context.Background()` or one that is already canceled.
+Here the rule expected two calls to return the same. A rule that needs this can call once and keep the result. `-save` does not write a Go test for such a failure, because the test would need a type with these methods. `vergo try` skips a rule if it cannot make a result of some method, and does not make up an interface of the standard library that gets a pointer or a slice, such as `io.Reader`. A `context.Context` is `context.Background()` or one that is already canceled. If a method gets a function, `vergo try` calls it up to three times with random arguments, and the failure says with which.
 
 `vergo verify` proves rules about such code [for whatever it returns](modules.md#calls-to-code-that-vergo-does-not-know). The report names the calls.
 

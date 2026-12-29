@@ -88,6 +88,10 @@ func generate(r *rand.Rand, name string) string {
 		sig = strings.Replace(sig, ")", ", o source)", 1)
 		g.vars = append(g.vars, variable{"o", "source", false})
 	}
+	if slices.Contains(g.families, "outlets") {
+		sig = strings.Replace(sig, ")", ", k outlet, ctx context.Context)", 1)
+		g.vars = append(g.vars, variable{"k", "outlet", false}, variable{"ctx", "ctx", true})
+	}
 	body := g.statements(4 + r.IntN(7))
 	src := "func " + name + sig + " {\n" + body + g.results() + "}\n"
 	out, err := format.Source([]byte(src))
@@ -237,7 +241,7 @@ func (g *generator) block() string {
 	return text
 }
 
-var prefixes = map[string]string{"int": "n", "string": "t", "bool": "ok", "[]int": "ys", "error": "err", "label": "L", "op": "f", "func() int": "f", "point": "p", "*point": "q", "*int": "q", "[]point": "ps", "box": "b", "map[string]int": "m", "map[int]int": "m", "any": "e", "shape": "e", "source": "o"}
+var prefixes = map[string]string{"int": "n", "string": "t", "bool": "ok", "[]int": "ys", "error": "err", "label": "L", "op": "f", "func() int": "f", "point": "p", "*point": "q", "*int": "q", "[]point": "ps", "box": "b", "map[string]int": "m", "map[int]int": "m", "any": "e", "shape": "e", "source": "o", "outlet": "k", "ctx": "ctx"}
 
 func (g *generator) name(kind string) string {
 	g.count++
