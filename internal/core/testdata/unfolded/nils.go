@@ -44,8 +44,8 @@ func NoZeroSign(n int) float64 {
 	return 1 / float64(float32(small))
 }
 
-func ZeroSignOfSum(n int) float64 {
+func ZeroSignOfSum(n int) (float64, int) {
 	x := float64(n)
 	y := x - x
-	return 1 / -y
+	return 1 / -y, n
 }
