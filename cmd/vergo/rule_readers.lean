@@ -233,11 +233,23 @@ def replaceVariable? (g : MVarId) (h : LocalDecl) (a b : Expr) : MetaM (Option M
   if (if left then age a else age b) ≤ start then return none
   return (← observing? (substCore g h.fvarId (symm := !left))).map (·.2)
 
+/-- The number of a constant word. -/
+def wordValue? (e : Expr) : Option Nat := do
+  match e.getAppFnArgs with
+  | (``OfNat.ofNat, #[t, n, _]) => guard (t.isAppOfArity ``BitVec 1); let k ← n.rawNatLit?; let w ← t.appArg!.nat? <|> t.appArg!.rawNatLit?; return k % 2 ^ w
+  | (``BitVec.ofNat, #[w, n]) => let k ← n.nat? <|> n.rawNatLit?; let w ← w.nat? <|> w.rawNatLit?; return k % 2 ^ w
+  | _ => none
+
 /-- Use what is known in facts of the form `p → q`: leave out those with a wrong `p`,
 and those with a right one become `q`. -/
 partial def resolve (g : MVarId) : TacticM (Option MVarId) := g.withContext do
   let facts ← (← factsOf).mapM fun d => return (d, ← instantiateMVars d.type)
   for (d, t) in facts do
+    let known := t.replace fun e => do
+      guard (e.isAppOfArity ``BitVec.toNat 2)
+      let n ← wordValue? e.appArg!
+      return mkNatLit n
+    if known != t then return ← resolve (← g.replaceLocalDeclDefEq d.fvarId known)
     if t.isFalse then
       g.assign (← mkFalseElim (← g.getType) d.toExpr)
       return none
@@ -265,6 +277,15 @@ partial def resolve (g : MVarId) : TacticM (Option MVarId) := g.withContext do
         return ← resolve (← g.clear d.fvarId)
   return g
 
+theorem word_less {w : Nat} {a b : BitVec w} (h : a < b) : (a.toNat : Int) < b.toNat := by
+  have := BitVec.lt_def.mp h; omega
+theorem word_most {w : Nat} {a b : BitVec w} (h : a ≤ b) : (a.toNat : Int) ≤ b.toNat := by
+  have := BitVec.le_def.mp h; omega
+theorem word_not_less {w : Nat} {a b : BitVec w} (h : ¬ a < b) : (b.toNat : Int) ≤ a.toNat := by
+  have := mt BitVec.lt_def.mpr h; omega
+theorem word_not_most {w : Nat} {a b : BitVec w} (h : ¬ a ≤ b) : (b.toNat : Int) < a.toNat := by
+  have := mt BitVec.le_def.mpr h; omega
+
 /-- Use the case `h : c` or `h : ¬ c` that was added last. -/
 def learn (g : MVarId) : TacticM (Option MVarId) := g.withContext do
   let some d := (← getLCtx).lastDecl | return some g
@@ -273,6 +294,13 @@ def learn (g : MVarId) : TacticM (Option MVarId) := g.withContext do
     if let some h ← numberFact? (mkConst ``False) then
       g.assign (← mkFalseElim (← g.getType) h)
       return none
+  let order := p.not?.getD p
+  if (order.isAppOfArity ``LT.lt 4 || order.isAppOfArity ``LE.le 4) && order.appFn!.appFn!.appFn!.appArg!.isAppOf ``BitVec then
+    let less := order.isAppOf ``LT.lt
+    let name := if p == order then (if less then ``word_less else ``word_most) else if less then ``word_not_less else ``word_not_most
+    let h ← mkAppM name #[d.toExpr]
+    let (_, g) ← (← g.assert `h (← instantiateMVars (← inferType h)) h).intro1
+    return ← resolve g
   if let some (t, a, b) := p.not?.bind (·.eq?) then
     let h ← if t.isConstOf ``Bool && b.isConstOf ``false then mkAppM ``not_false #[d.toExpr]
       else if t.isConstOf ``Bool && b.isConstOf ``true then mkAppM ``not_true #[d.toExpr]
@@ -326,13 +354,15 @@ def largest (r : Rules) (p : Nat → Expr) (limit : Nat) : TacticM (Except Unit 
     if (← fact? r (p mid)).isSome then low := mid else high := mid
   return .ok low
 
-partial def nodes (e : Expr) : Nat := e.sizeWithoutSharing
+def nodes (e : Expr) : Nat := e.sizeWithoutSharing
+/-- Larger values get a name. A byte of the input or a part of it is smaller. -/
+def large : Nat := 150
 
 /-- Give large values in the arguments of the constructor `made` names of their own. Of a
 list, its length stays known. -/
 def nameValues (r : Rules) (g : MVarId) (made : Expr) (around : Expr → MetaM Expr) : TacticM MVarId := g.withContext do
   let isLargeWord (e : Expr) : MetaM Bool := do
-    if e.hasLooseBVars || nodes e ≤ 60 then return false
+    if e.hasLooseBVars || nodes e ≤ large then return false
     if e.isApp && !e.getAppFn.isLambda then return (← whnfR (← inferType e)).isAppOfArity ``BitVec 1 else return false
   let found : IO.Ref (Array Expr) ← IO.mkRef #[]
   let args := made.getAppArgs
@@ -363,10 +393,10 @@ def nameValues (r : Rules) (g : MVarId) (made : Expr) (around : Expr → MetaM E
       if h : i < leaves.size then
         let e := short leaves[i]
         let t := kinds[i]!
-        if t.isConstOf ``Int && nodes e > 60 then
+        if t.isConstOf ``Int && nodes e > large then
           withLocalDeclD `n t fun x => do withLocalDeclD `h (← mkEq x e) fun h => do
             go (i + 1) (done.push x) (vars ++ #[x, h]) (values ++ #[leaves[i], ← mkEqRefl leaves[i]])
-        else if t.isAppOfArity ``List 1 && nodes e > 60 then
+        else if t.isAppOfArity ``List 1 && nodes e > large then
           let size ← r.eval (← sizeOfList leaves[i])
           let size ← if nodes size.expr > 200 then pure { expr := ← sizeOfList leaves[i] : Simp.Result } else pure size
           withLocalDeclD `part t fun x => do withLocalDeclD `h (← mkEq (← sizeOfList x) size.expr) fun h => do
@@ -547,6 +577,8 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
   let body (ss : Array Expr) : MetaM Expr := withLocalDeclD `f (mkConst ``Nat) fun f => do
     return goal α Q (← mkLambdaFVars #[f] (code f ss))
   let abstract' (f : Array Expr → MetaM Expr) : MetaM Expr := withLocalDeclsDND decls fun ss => do mkLambdaFVars ss (← f ss)
+  let sizes ← values.mapIdxM fun i v => do
+    if leaves[i]!.type.isAppOf ``List then return (← r.eval (← sizeOfList v)).expr else return v
   -- What could stay true, all of it true at the start.
   let holdsNow (c : Expr) : TacticM Bool := do return (← fact? r (c.beta values)).isSome
   let mut facts : Array Expr := #[]
@@ -556,11 +588,11 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     if t.isConstOf ``Unit then continue
     facts := facts.push (← abstract' fun ss => mkEq ss[i]! values[i]!)
     if t.isAppOf ``List then
-      later' := later'.push (← abstract' fun ss => do mkEq (← sizeOfList ss[i]!) (← sizeOfList values[i]!))
+      later' := later'.push (← abstract' fun ss => do mkEq (← sizeOfList ss[i]!) sizes[i]!)
       for j in [0:leaves.size] do
         if leaves[j]!.type.isConstOf ``Int then
           later' := later'.push (← abstract' fun ss => do
-            mkEq (mkIntSub (← sizeOfList ss[i]!) ss[j]!) (mkIntSub (← sizeOfList values[i]!) values[j]!))
+            mkEq (mkIntSub (← sizeOfList ss[i]!) ss[j]!) (mkIntSub sizes[i]! values[j]!))
     if t.isConstOf ``Int then
       later' := later'.push (← abstract' fun ss => mkLe values[i]! ss[i]!)
       later' := later'.push (← abstract' fun ss => mkLe ss[i]! values[i]!)
@@ -889,7 +921,7 @@ partial def summarize (r : Rules) (m : Memory) (name : Name) (own : Expr) (shape
             let mut found ← least (sizes lists) fun _ rs => return rs[j]!
             if !found && lists.size > 1 then
               for l in lists do if ← least (sizes #[l]) fun _ rs => return rs[j]! then found := true
-            if !found then discard <| least (sizes #[]) fun _ rs => return rs[j]!
+            if !found || (guard.isSome && !lists.isEmpty) then discard <| least (sizes #[]) fun _ rs => return rs[j]!
       -- A length that is always the same.
       if guard.isSome then
         for l in lists do
@@ -958,8 +990,10 @@ def rule (r : Rules) (g : MVarId) : TacticM (List MVarId) := g.withContext do
   for g in ← follow r m none g 4000 do
     let g ← g.replaceTargetDefEq (← instantiateMVars (← g.getType)).headBeta
     setGoals [g]
-    evalTactic (← `(tactic| first | with_reducible rfl | last_step))
-    unless (← getGoals).isEmpty do throwError "the results matter: {← getMainGoal}"
+    try
+      evalTactic (← `(tactic| first | with_reducible rfl | last_step))
+      Tactic.done
+    catch _ => throwError "the results matter: {g}"
   return []
 
 /-- Prove a rule about code that reads a message. -/
