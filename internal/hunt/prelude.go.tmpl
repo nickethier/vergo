@@ -49,41 +49,9 @@ func (b *box) pop() (int, bool) {
 	b.Xs = b.Xs[:len(b.Xs)-1]
 	return x, true
 }
-func (b box) copied() box  { c := b; c.N++; return c }
 func (b *box) all() []int  { return b.Xs }
 func (b *box) give() []int { xs := b.Xs; b.Xs = nil; return xs }
 func (b *box) move() int   { b.Out = b.In; return b.In.inc() }
-
-func swapEnds(xs []int)          { xs[0], xs[len(xs)-1] = xs[len(xs)-1], xs[0] }
-func fillAll(xs []int, x int)    { for i := range xs { xs[i] = x + i } }
-func (b *box) flip()             { if len(b.Xs) > 0 { swapEnds(b.Xs) } }
-func flipped(b *box) *box        { b.flip(); return b }
-func refill(b *box, x int) int   { fillAll(b.Xs, x); return b.N }
-func holding(xs []int) *box      { return &box{Xs: xs} }
-
-func newBox(x int) box { return box{Xs: []int{x, 1, 2}, N: x} }
-func ownBox(x int) *box { return &box{Xs: []int{x, 1, 2}, N: x} }
-func boxed(x int) (box, error) {
-	if x > 9 {
-		return box{}, errOdd
-	}
-	return newBox(x), nil
-}
-
-// A crate has a box as a part and one in a field.
-type crate struct {
-	box
-	In box
-}
-
-func newCrate(x int) crate { return crate{newBox(x), newBox(2)} }
-
-func lend(xs []int, f func(int) int) (n int) {
-	for _, x := range xs {
-		n = n*3 + f(x)
-	}
-	return n
-}
 
 type shop struct {
 	Stock map[string]int
