@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 const traceJSON = `{"vars":["x","hidden"],"states":[{"x":{"#bigint":"0"},"hidden":true},{"x":{"#bigint":"2"},"hidden":true,"mbt::actionTaken":"add","mbt::nondetPicks":{"amount":{"#bigint":"2"}}}]}`

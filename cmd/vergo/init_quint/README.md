@@ -16,7 +16,7 @@ Then add the Vergo library that matches your `vergo` command, and run the
 checks.
 
 ```sh
-go get github.com/nickethier/vergo@latest
+go get github.com/nickethier/vergo/pkg@latest
 go mod tidy
 vergo plan
 vergo inspect -target deadline-go -test TestDeadlineMBT

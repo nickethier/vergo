@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 type regressionEntry struct {

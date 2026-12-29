@@ -787,6 +787,9 @@ func (f *frame) word(e operation) (uint64, error) {
 		return 0, err
 	}
 	y := b.Word
+	if asksZone(e.Op) {
+		return answerZone(e.Op, x, y)
+	}
 	if e.Op == textSearch {
 		return indexText(a.Slice, b.Slice), nil
 	}

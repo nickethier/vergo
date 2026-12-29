@@ -69,8 +69,8 @@ The prover now remembers such a comparison for each pair that the loop has passe
 
 ## Limits
 
-* `==` on two times and `slices.Contains` on a list of times compare the locations, which have no model.
-* `slices.Insert` and `slices.Compact` have no model for times.
+* `==` on two times and `slices.Contains` on a list of times compare the locations. Only [rules on 64-bit targets](milestone-129.md) have a model of these.
+* [Milestone 132](milestone-132.md) adds `slices.Insert` and `slices.Compact`.
 * A map whose values are lists of times has no model.
 * A method expression can be passed to a function, but not called directly, as in `time.Time.Before(a, b)`.
 

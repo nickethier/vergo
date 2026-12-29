@@ -10,9 +10,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func replayConfig[S any](cfg Config[S], target, test, digest string) conformance.ReplayResult {

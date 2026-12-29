@@ -17,7 +17,7 @@ Use `vergo explain ID` to compare a model or test plan with its last run.
 typed handlers, require coverage and replay a failing execution. Run
 `vergo plan --json` before verification to inspect the model bounds and
 the relationships between targets. Use [regress add](quint-reference.md#promote-a-reviewed-regression)
-to keep reviewed ITF cases. [Temporal diagnostics](../internal/quint/temporal.md)
+to keep reviewed ITF cases. [Temporal diagnostics](../pkg/shared/quint/temporal.md)
 use TLC to investigate finite models and scheduling assumptions.
 
 ## Distributed services

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/nickethier/vergo/internal/install"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // Release has the files for one platform.

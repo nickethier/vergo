@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // shrinkTime is how long a search may take before it starts another round.

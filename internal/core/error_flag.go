@@ -37,6 +37,7 @@ const (
 	erasedCompare     // not translated, see compareTrust
 	erasedLog         // not translated, see logTrust
 	erasedDigest      // see DigestText
+	erasedSlices      // other bodies, see slice_sources.go
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

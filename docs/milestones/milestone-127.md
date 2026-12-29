@@ -57,3 +57,5 @@ Reports name each of these where a proof uses it:
 The [hunt for wrong models](../testing-and-ci.md) now writes code with maps of lists and maps, lists of functions and logs, and compares the models with real Go. No difference is left.
 
 Vergo accepts all seven longer functions that were written for this milestone, in the style of real services: checks of a message that depend on a policy, a table of discounts, commands of a scan desk, stock in several rooms, settings in layers, roles, and an audit that also writes a log. The rules are part of the benchmark. All 15 true rules about the first three are proved. Of the 16 true rules about the others, `vergo verify` proves 9. The rest need facts about loops over lists of unknown length, and about two changes of one inner map.
+
+Scans of projects with many maps in structs take longer, because Vergo now looks into more of their functions. On one public project, a scan went from 10 to 20 seconds. On two others, the time is about the same.

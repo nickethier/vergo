@@ -611,6 +611,30 @@ elab "order_facts" : tactic => do
     | _ => continue
   unless found do throwError "no comparison"
 
+/-- Use the ranges of hours, weekdays and the like. Which date a time has is not known here. -/
+elab "date_facts" : tactic => do
+  let clock := `Vergo.Time.clock_ranges
+  let date := `Vergo.Time.date_ranges
+  unless (← getEnv).contains clock do throwError "no dates"
+  let parts := (← allTerms).any fun e => e.isAppOf `Vergo.Time.date || e.isAppOf `Vergo.Time.clock
+  if parts then
+    let rules := [`Vergo.Time.date_parts, `Vergo.Time.clock_parts].map mkCIdent
+    evalTactic (← `(tactic| try simp only [$(rules[0]!):ident, $(rules[1]!):ident] at *))
+  let mut found := false
+  for e in ← allTerms do
+    if e.hasLooseBVars then continue
+    let some (fact, t) := (match e.getAppFnArgs with
+      | (`Vergo.Time.hour, #[t]) | (`Vergo.Time.minute, #[t]) | (`Vergo.Time.secondOf, #[t]) | (`Vergo.Time.weekday, #[t]) => some (clock, t)
+      | (`Vergo.Time.month, #[t]) | (`Vergo.Time.day, #[t]) => some (date, t)
+      | _ => none)
+      | continue
+    let fact := mkApp (mkConst fact) t
+    let type ← withMainContext <| inferType fact
+    if (← withMainContext getLCtx).any (·.type == type) then continue
+    learn (pure fact)
+    found := true
+  unless found || parts do throwError "no dates"
+
 /-- Use what is known about Boolean values everywhere. Fails if there is nothing. -/
 elab "boolean_facts" : tactic => do
   let mut seen : Array Expr := #[]
@@ -1165,6 +1189,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try number_facts) <;>
   (try library_facts) <;>
   (try order_facts) <;>
+  (try date_facts) <;>
   (try sort_facts) <;>
   (try trim_facts) <;>
   (try fold_facts) <;>
@@ -1388,6 +1413,7 @@ def knowsResult (n : Name) : MetaM Bool := do
 def opens (n : Name) : MetaM Bool := do
   let s := lastName n
   if n == `Vergo.Time.before || n == `Vergo.Time.after || n == `Vergo.Time.equal then return true
+  if n == `Vergo.Time.inZone || n == `Vergo.Time.makeDate || n == `Vergo.Time.addDate then return true
   if s == "implementation" then return !(← loops n) && !(← knowsResult n) && !(← knownSets).any (·.1 == n)
   return s == "entry" || s == "step" || s == "indexLimit" || s.startsWith "block"
 

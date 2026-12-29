@@ -31,7 +31,7 @@ finite prefix alone cannot establish starvation.
 Both scheduler variants assume weak fairness of the whole scheduler on
 the same state variables. Continuously enabled work must make progress.
 Assuming fairness of a particular grant could hide the defect. The
-[experimental TLC diagnostic](../../../../internal/quint/temporal.md)
+[experimental TLC diagnostic](../../../../pkg/shared/quint/temporal.md)
 checks whether B eventually receives a grant. It issues no receipt.
 
 With Java 21 available, run this separately from other Apalache jobs

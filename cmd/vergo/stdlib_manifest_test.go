@@ -24,7 +24,7 @@ func TestStdlibManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	// TestTimeSource and TestRoundSource check these on every pull request.
-	used := []string{"time/source.lean", "math/round.lean"}
+	used := []string{"time/source.lean", "time/dates.lean", "math/round.lean"}
 	for _, target := range f.Targets {
 		used = append(used, target.Contract, target.Proof)
 		for _, helper := range target.HelperProofs {

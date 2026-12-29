@@ -603,6 +603,19 @@ func vergoIsCanceled(v vergo_reflect.Value) bool {
 
 var vergoTimeType = vergo_reflect.TypeFor[vergo_time.Time]()
 
+// The search also tries nil and these values of a location.
+var vergoLocationType = vergo_reflect.TypeFor[*vergo_time.Location]()
+
+var vergoZones = []struct {
+	at   *vergo_time.Location
+	text string
+}{
+	{vergo_time.UTC, ".UTC"},
+	{vergo_time.FixedZone("CET", 3600), `.FixedZone("CET", 3600)`},
+	{vergo_time.FixedZone("EST", -18000), `.FixedZone("EST", -18000)`},
+	{vergo_time.Local, ".Local"},
+}
+
 // Only time.Now makes a time with a reading of the monotonic clock. All inputs
 // with one are relative to vergoNow. The others shrink towards vergoDay.
 var (
@@ -812,7 +825,7 @@ func vergoTryIn(cfg vergoConfig, rule vergoRule, t *vergo_testing.T) (res vergoR
 	seen := map[vergo_reflect.Type]string{}
 	for i := range typ.NumIn() {
 		t := typ.In(i)
-		if t.Kind() == vergo_reflect.Pointer && t.Elem().Kind() == vergo_reflect.Struct {
+		if vergoOwned(t) && t.Elem().Kind() == vergo_reflect.Struct {
 			t = t.Elem()
 		}
 		if why := s.unsupported(t, seen, &res.Zeroed); why != "" {
@@ -973,7 +986,7 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 	}
 	seen[t] = ""
 	defer func() { seen[t] = why }()
-	if t == vergoTimeType || t == vergoContextType {
+	if t == vergoTimeType || t == vergoContextType || t == vergoLocationType {
 		return ""
 	}
 	if vergo_strings.ContainsAny(s.localName(t), "./") {
@@ -1151,11 +1164,17 @@ func vergoSettable(v vergo_reflect.Value) vergo_reflect.Value {
 	return vergo_reflect.NewAt(v.Type(), vergo_unsafe.Pointer(v.UnsafeAddr())).Elem()
 }
 
+// vergoOwned reports whether an input of type t is a pointer to a value that the
+// search makes. A location is not.
+func vergoOwned(t vergo_reflect.Type) bool {
+	return t.Kind() == vergo_reflect.Pointer && t != vergoLocationType
+}
+
 // input fills the last of args. A pointer is sometimes nil, and sometimes the
 // same as an earlier one.
 func (s *vergoSearch) input(args []vergo_reflect.Value, try int) {
 	v := args[len(args)-1]
-	if v.Kind() != vergo_reflect.Pointer {
+	if !vergoOwned(v.Type()) {
 		s.fill(v, try, 0)
 		return
 	}
@@ -1176,7 +1195,7 @@ func (s *vergoSearch) input(args []vergo_reflect.Value, try int) {
 // types must match too.
 func vergoSame(args []vergo_reflect.Value) int {
 	v := args[len(args)-1]
-	if v.Kind() == vergo_reflect.Pointer && !v.IsNil() {
+	if vergoOwned(v.Type()) && !v.IsNil() {
 		for i, earlier := range args[:len(args)-1] {
 			if earlier.Type() == v.Type() && earlier.Pointer() == v.Pointer() {
 				return i
@@ -1194,6 +1213,14 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 			ctx = vergoCanceled
 		}
 		v.Set(vergo_reflect.ValueOf(ctx))
+		return
+	}
+	if v.Type() == vergoLocationType {
+		if n := s.rand.IntN(len(vergoZones) + 1); n < len(vergoZones) {
+			v.Set(vergo_reflect.ValueOf(vergoZones[n].at))
+		} else {
+			v.SetZero()
+		}
 		return
 	}
 	if v.Type() == vergoTimeType {
@@ -1779,7 +1806,7 @@ func vergoSort(v vergo_reflect.Value) {
 func (s *vergoSearch) nodes(args []vergo_reflect.Value) []vergo_reflect.Value {
 	var nodes []vergo_reflect.Value
 	for i, a := range args {
-		if a.Kind() != vergo_reflect.Pointer {
+		if !vergoOwned(a.Type()) {
 			nodes = append(nodes, s.parts(a)...)
 		} else if !a.IsNil() && vergoSame(args[:i+1]) < 0 {
 			nodes = append(nodes, s.parts(a.Elem())...)
@@ -1793,7 +1820,7 @@ func (s *vergoSearch) nodes(args []vergo_reflect.Value) []vergo_reflect.Value {
 func (s *vergoSearch) parts(v vergo_reflect.Value) []vergo_reflect.Value {
 	v = vergoSettable(v)
 	parts := []vergo_reflect.Value{v}
-	if v.Type() == vergoTimeType {
+	if v.Type() == vergoTimeType || v.Type() == vergoLocationType {
 		return parts
 	}
 	switch v.Kind() {
@@ -1826,7 +1853,7 @@ func vergoCopy(args []vergo_reflect.Value) []vergo_reflect.Value {
 			continue
 		}
 		c.Set(v)
-		if v.Kind() == vergo_reflect.Pointer && !v.IsNil() {
+		if vergoOwned(v.Type()) && !v.IsNil() {
 			c.Set(vergo_reflect.New(v.Type().Elem()))
 			c.Elem().Set(v.Elem())
 			vergoDetach(c.Elem())
@@ -1884,7 +1911,7 @@ func vergoHeld(v vergo_reflect.Value) vergo_reflect.Value {
 
 // vergoDetach replaces every slice, map and pointer inside v with a copy.
 func vergoDetach(v vergo_reflect.Value) {
-	if v.Type() == vergoTimeType || v.Type() == vergoContextType {
+	if v.Type() == vergoTimeType || v.Type() == vergoContextType || v.Type() == vergoLocationType {
 		return // Nothing changes them, nor the location of a time.
 	}
 	v = vergoSettable(v)
@@ -2089,6 +2116,9 @@ func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 			leaves = append(leaves, v)
 			return
 		}
+		if v.Type() == vergoLocationType {
+			return
+		}
 		switch v.Kind() {
 		case vergo_reflect.Struct:
 			for i := range v.NumField() {
@@ -2113,7 +2143,7 @@ func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 		}
 	}
 	for i, a := range args {
-		if a.Kind() != vergo_reflect.Pointer {
+		if !vergoOwned(a.Type()) {
 			walk(a)
 			continue
 		}
@@ -2323,6 +2353,17 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 			return false
 		}
 		v.Set(vergo_reflect.ValueOf(vergo_context.Background()))
+		return true
+	}
+	if v.Type() == vergoLocationType {
+		switch utc := vergo_reflect.ValueOf(vergo_time.UTC); {
+		case n == 0 && !v.IsNil():
+			v.SetZero()
+		case n == 1 && !v.IsNil() && v.UnsafePointer() != utc.UnsafePointer():
+			v.Set(utc)
+		default:
+			return false
+		}
 		return true
 	}
 	if v.Type() == vergoTimeType {
@@ -2623,6 +2664,14 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 			return "func() " + name + ".Context { ctx, cancel := " + name + ".WithCancel(" + name + ".Background()); cancel(); return ctx }()"
 		}
 		return name + ".Background()"
+	}
+	if v.Type() == vergoLocationType {
+		for _, zone := range vergoZones {
+			if v.UnsafePointer() == vergo_reflect.ValueOf(zone.at).UnsafePointer() {
+				return vergoImport("time", "time", imports) + zone.text
+			}
+		}
+		return "nil"
 	}
 	if v.Type() == vergoTimeType {
 		return s.timeLiteral(vergoTime(v), imports)

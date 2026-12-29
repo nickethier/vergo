@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 func TestInspectMBT(t *testing.T) {

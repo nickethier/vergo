@@ -121,7 +121,8 @@ const floatSort = "slices.Sort for floating-point numbers"
 func (s sorter) compares() bool { return s.order == "unstable" || s.order == "stable" }
 
 // Two functions that do not sort also change a slice in place. They have
-// definitions of their own instead of an assumption.
+// definitions of their own. Reports name the assumption about slices.Compact, see
+// erasedSlices.
 const (
 	reversal   = "reverse"
 	compaction = "compact"
@@ -168,6 +169,17 @@ func isFloatType(t types.Type) bool {
 func isFloatList(t types.Type) bool {
 	s, ok := t.Underlying().(*types.Slice)
 	return ok && isFloatType(s.Elem())
+}
+
+// hasWordEquality reports whether t is a slice of strings, Booleans or integers,
+// whose elements Vergo.compact can compare.
+func hasWordEquality(t types.Type) bool {
+	s, ok := t.Underlying().(*types.Slice)
+	if !ok {
+		return false
+	}
+	b, ok := s.Elem().Underlying().(*types.Basic)
+	return ok && b.Info()&(types.IsString|types.IsBoolean|types.IsInteger) != 0
 }
 
 // sorterFor returns the name in sorters of the sort function called name for a
@@ -228,8 +240,8 @@ func (u *copyUnit) sorted(s ast.Stmt) ast.Stmt {
 		return nil
 	}
 	name := sorterOf(staticFunction(info, callee(call)))
-	if name == "" {
-		return nil
+	if name == "" || sorters[name].order == compaction {
+		return nil // The argument of slices.Compact keeps its length, so it is not the result.
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -398,6 +410,9 @@ func (l *lowering) sortBody(name string) (*Program, error) {
 		return fail("a slice without a model")
 	}
 	e := &Expr{Op: sortedList, Type: p.Inputs[0], Value: name, Args: []*Expr{{Op: "arg", Type: p.Inputs[0]}}}
+	if sorters[name].order == compaction {
+		p.Erased |= erasedSlices
+	}
 	elem := sequenceElem(p.Inputs[0])
 	if sorters[name].compares() {
 		var less *ssa.Call

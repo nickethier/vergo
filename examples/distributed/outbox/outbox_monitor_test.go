@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 
 	"github.com/nickethier/vergo/examples/concurrent/transfer"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/simnet"
 	"github.com/nickethier/vergo/pkg/trace"
 )

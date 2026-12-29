@@ -1,0 +1,13 @@
+// The vergo command and the library for model tests in pkg are released
+// together, so go.mod requires a version of the library that may not have its tag
+// yet. This file takes it from here. The other modules in this repository are on
+// their own. See docs/testing-and-ci.md.
+go 1.26.0
+
+use (
+	.
+	./pkg
+)
+
+// The same version as in go.mod.
+replace github.com/nickethier/vergo/pkg v0.5.0 => ./pkg

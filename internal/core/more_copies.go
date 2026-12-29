@@ -151,7 +151,7 @@ func lendsAddress(info *types.Info, c *ast.CallExpr) bool {
 // lendsLocal reports whether the call e of v passes the address of a variable of
 // the copy to a function of the same module.
 func (u *copyUnit) lendsLocal(v *functionValue, e *ast.CallExpr) bool {
-	if v.code.lit == nil && !sameModule(u.pkg.pkg, v.code.fn.Pkg()) {
+	if v.code.lit == nil && (v.code.fn == nil || !sameModule(u.pkg.pkg, v.code.fn.Pkg())) {
 		return false
 	}
 	if slices.ContainsFunc(v.captures, func(c capture) bool { return c.pointee() != nil && c.part == nil }) {

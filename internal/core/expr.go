@@ -126,6 +126,8 @@ func (v *view) term(e *Expr) string {
 		return par("Vector.toList " + v.term(e.Args[0]))
 	case decimalText, paddedText:
 		return v.decimalTerm(e)
+	case zoneOffset, zoneShift:
+		return par(zoneDefinitions[e.Op] + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case textSearch:
 		return par("Vergo.indexText " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case "decode-rune", "next-offset":

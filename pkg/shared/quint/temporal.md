@@ -7,8 +7,8 @@ the checks with other Apalache jobs sharing the same server port.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
-./vergo temporal -spec internal/quint/testdata/scheduler.qnt -property healthy
-./vergo temporal -spec internal/quint/testdata/scheduler.qnt -step mutant -property faulty --json
+./vergo temporal -spec pkg/shared/quint/testdata/scheduler.qnt -property healthy
+./vergo temporal -spec pkg/shared/quint/testdata/scheduler.qnt -step mutant -property faulty --json
 ```
 
 The [fixture](testdata/scheduler.qnt) has one pending request. Each formula

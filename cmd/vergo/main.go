@@ -15,7 +15,7 @@ import (
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-func NAME | -machine METHODS)

@@ -3,7 +3,7 @@ name: m127_library
 features: [type.float, type.slice, type.map, func.call, func.method]
 packages:
   - path: example.org/vergo/conformance/m127
-    candidates: [Bus.Handles, Fees.Count, Backwards, Clamp, Compared, Copied, Ends, Extras, Highest, Kana, Least, Least32, Middle, Missing, Most, Most32, Narrow, Ordered, Pays, Port, Prices, Region, Reversed, Runs, SearchFloat, SearchInt, SearchString, Shown, Sorted, Steady, Steps, Turned, Unique, Waiting, bytesOf, code, codes, number, numbers, words]
+    candidates: [Bus.Handles, Fees.Count, Backwards, Clamp, Compared, Copied, Ends, Extras, Highest, Kana, Least, Least32, Middle, Missing, Most, Most32, Narrow, Ordered, Pays, Port, Prices, Region, Reversed, Runs, SearchFloat, SearchInt, SearchString, Shown, Sorted, Steady, Steps, Turned, Unique, Waiting, bytesOf, code, codes, number, numbers, words, Closest]
     blockers:
       - selector: Bus.Publish
         code: unsupported_operation
@@ -14,9 +14,6 @@ packages:
       - selector: Cleared
         code: unsupported_extraction
         feature: type.slice
-      - selector: Closest
-        code: unsupported_callee
-        feature: func.call
       - selector: Drop
         code: unsupported_argument
         feature: type.map

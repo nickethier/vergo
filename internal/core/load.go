@@ -154,7 +154,7 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, loggers: g.loggers, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, zones: g.zones, program: g.program, errors: g.errors, unknown: g.unknown, loggers: g.loggers, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
 }
 
 // root leaves out what code stores in skipped fields only in a function that has
@@ -552,6 +552,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 type graph struct {
 	copied      bool          // the root is a copy made by specialized
 	owned       bool          // the root is in a package made by ownedRoot
+	zones       bool          // locations have a model, see time_zones.go
 	unknown     *ssa.Function // the root, if calls to unknown code have a model
 	loggers     bool          // Loggers from outside have a model too.
 	calls       int           // how many calls have a number until the tree is complete
@@ -605,7 +606,7 @@ type graph struct {
 }
 
 func (g *graph) fieldRules() fieldRules {
-	return fieldRules{maps: g.fieldMaps, bareMaps: g.opaqueMaps, unknown: g.unknown != nil, loggers: g.loggers, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
+	return fieldRules{zones: g.zones, maps: g.fieldMaps, bareMaps: g.opaqueMaps, unknown: g.unknown != nil, loggers: g.loggers, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
 }
 
 type bindings map[ssa.Value]*Expr
@@ -760,6 +761,9 @@ func (l *lowering) typ(t types.Type) string {
 	}
 	if typ := primitive(actual); typ != "" {
 		return typ
+	}
+	if l.graph.location(actual) {
+		return locationWord
 	}
 	if l.graph != nil && l.unknown != nil && l.loggers && isLogger(actual) {
 		return dependencyFlag
@@ -1025,6 +1029,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		p.Erased |= erasedMapClone
 	}
 	p.Erased |= readTrust(f)
+	if trustedSlices(f.Syntax()) {
+		p.Erased |= erasedSlices
+	}
 	if isSetStand(f) {
 		p.Erased |= erasedSets
 	}
@@ -1523,6 +1530,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	}
 	if v != nil && isError(v.Type()) && l.errorCode(v) != nil {
 		return l.codeError(env[v])
+	}
+	if e := l.locationValue(v); e != nil {
+		return e
 	}
 	if l.pointers {
 		if p := l.pointerTo(env, v); p != nil {
@@ -2088,7 +2098,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[c] = e
 				continue
 			}
-			if e := l.searchCall(env, c); e != nil {
+			e := l.searchCall(env, c)
+			if e == nil {
+				e = l.zoneCall(env, c)
+			}
+			if e != nil {
 				env[c] = e
 				continue
 			}
@@ -2296,6 +2310,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		case *ssa.UnOp:
 			if v.Op == token.MUL {
 				if z := l.zoneRead(v); z != nil {
+					env[v] = z
+					continue
+				}
+				if z := l.locationValue(v); z != nil {
 					env[v] = z
 					continue
 				}

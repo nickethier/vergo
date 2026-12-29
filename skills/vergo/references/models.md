@@ -21,7 +21,7 @@ For a protocol, a queue or a service that must survive crashes and lost messages
 
 A test tries only steps that the model allows. If the code must refuse a request, the model needs an action for the refusal that leaves the state as it is. If the code promises something about calls at the same time, the model needs an action that makes two calls at once. Say in your report which of these the model leaves out.
 
-- **The library needs Go 1.26** and raises the `go` line in `go.mod`. If other people import the module, put the model and the test in a [nested module](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#keep-the-test-in-a-module-of-its-own).
+- **The library needs Go 1.25** and raises an older `go` line in `go.mod`. If other people import the module, put the model and the test in a [nested module](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#keep-the-test-in-a-module-of-its-own).
 - **A server on a real address**, such as a database, must start before `mbt.Run` and not in `Reset`, or no step ends. Its clock does not follow the test. See [databases and other servers](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#databases-and-other-servers).
 - **A server written in Go** can often run whole inside the test, without its listener. Leases then expire in no time, and a step can restart it. See [run a whole server in the test](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#run-a-whole-server-in-the-test).
 - **After a change of the model**, `vergo regress update -target ID` computes the saved failures again. If it says that the model no longer allows one, ask the person before you delete the file.
