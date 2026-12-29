@@ -275,7 +275,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSets|erasedCompare|erasedLog|erasedSlices) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSets|erasedCompare|erasedLog|erasedDigest|erasedSlices) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -334,7 +334,7 @@ func (v *validation) program(p *Program) error {
 			results, slots = results[:len(results)-1], slots[:len(slots)-1]
 		}
 		if slices.ContainsFunc(slots, func(t string) bool { return !p.keptInLoop(t) }) ||
-			slices.ContainsFunc(results, func(t string) bool { return !p.keptInLoop(t) }) {
+			slices.ContainsFunc(results, func(t string) bool { return !p.keptInLoop(t) && !isArray(t) }) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
 	}
@@ -937,6 +937,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("search for a constant text of less than two bytes")
 		}
 		t, args = "int", []string{"string", "string"}
+	case digestOp:
+		if b.p.Erased&erasedDigest == 0 {
+			return fmt.Errorf("checksum without its assumption")
+		}
+		t, args = digestArray, []string{"string"}
+	case arrayBytes:
+		if len(e.Args) != 1 || e.Args[0] == nil || !holdsBytes(e.Args[0].Type) {
+			return fmt.Errorf("bytes of a value that is not an array of bytes")
+		}
+		t, args = "string", []string{e.Args[0].Type}
 	case decimalText, paddedText:
 		if len(e.Args) != 1 || e.Args[0] == nil || goInteger(e.Args[0].Type, b.p.Bits).width == 0 {
 			return fmt.Errorf("text of a value that is not a whole number")
@@ -1147,7 +1157,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
 		nilError := (a == errorFlag || a == dependencyFlag) && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
-		if !number(a) && !float(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
+		if !number(a) && !float(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || isArray(a) || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"

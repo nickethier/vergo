@@ -120,6 +120,10 @@ func (v *view) term(e *Expr) string {
 		return par(byteSearchDefinitions[e.Op] + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case worldOp, answerOp, timePartOp:
 		return v.answerTerm(e, v.term(e.Args[0]))
+	case digestOp:
+		return par("Vergo.sha256 " + v.term(e.Args[0]))
+	case arrayBytes:
+		return par("Vector.toList " + v.term(e.Args[0]))
 	case decimalText, paddedText:
 		return v.decimalTerm(e)
 	case zoneOffset, zoneShift:

@@ -515,6 +515,14 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		if !f.p.validArgument(f.p.resolveType(e.Type), v) {
 			return Value{}, fmt.Errorf("answer of %s is not a %s: %w", e.Value, e.Type, ErrInvalid)
 		}
+	case digestOp:
+		x, err := f.expr(e.Args[0])
+		if err != nil {
+			return Value{}, err
+		}
+		v.Slice = digest(x.Slice)
+	case arrayBytes:
+		return f.expr(e.Args[0])
 	case decimalText, paddedText:
 		x, err := f.expr(e.Args[0])
 		if err != nil {
@@ -812,7 +820,7 @@ func (f *frame) word(e operation) (uint64, error) {
 		}
 		return y + uint64(width), nil
 	}
-	if _, ok := f.p.Records[e.Args[0].Type]; ok {
+	if _, ok := f.p.Records[e.Args[0].Type]; ok || isArray(e.Args[0].Type) && (e.Op == "==" || e.Op == "!=") {
 		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
 	}
 	signed := e.operand(0).signed

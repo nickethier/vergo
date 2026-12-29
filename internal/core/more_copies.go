@@ -41,6 +41,7 @@ type moreCopies struct {
 	flat   bool // It has the code of functions that change a local struct.
 	writes bool // It moves slices with stores to their elements to a struct.
 	inputs bool // It copies the structs behind the pointers that a rule gets, see own_pointers.go.
+	shares bool // Literals for code from outside share the variables around them, see allHanded.
 }
 
 // help reports whether such a copy can differ from the original.

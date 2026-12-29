@@ -718,6 +718,7 @@ func (p *Program) unchangeable(t string, depth int) bool {
 func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next func([]errorFact)) error {
 	seen := map[*Expr]bool{}
 	answers := b.p.readsAnswers()
+	known := facts
 	var visit func(*Expr, int) error
 	visit = func(e *Expr, d int) error {
 		if e == nil || seen[e] {
@@ -733,7 +734,7 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 			if p.Op == "struct" {
 				flag = p.Args[pointerFlag]
 			}
-			if !nonNil(facts, flag) {
+			if !nonNil(known, flag) {
 				return fmt.Errorf("a pointer is followed where it may be nil")
 			}
 		}
@@ -746,7 +747,19 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 				return err
 			}
 		}
-		for _, a := range e.Args {
+		for i, a := range e.Args {
+			if e.Op == "struct" && i == pointerValue && b.p.Records[e.Type].Pointer && !nonNil(known, e.Args[pointerFlag]) {
+				// Nothing reads what a nil pointer points to, so this part counts only
+				// if the pointer is not nil. See lowering.trusted.
+				outer, before := seen, known
+				seen, known = map[*Expr]bool{}, learnPointer(slices.Clip(known), e.Args[pointerFlag], true)
+				err := visit(a, d+1)
+				seen, known = outer, before
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			if err := visit(a, d+1); err != nil {
 				return err
 			}

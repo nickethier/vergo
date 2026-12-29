@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"go/types"
 	"slices"
@@ -19,6 +20,7 @@ type Fake struct {
 type FakeMethod struct {
 	Name, Params, Results string
 	Outs                  []struct{} // one for each result
+	Calls                 []int      // the parameters that are functions, which the method calls
 }
 
 // standard reports whether the standard library declares t, seen from package path.
@@ -61,11 +63,17 @@ func (h *HeldTypes) findFakes(p *packages.Package, names map[string]string) {
 					return // Only its own package can have such a type.
 				}
 				sig := m.Signature()
-				if standard(t, p.PkgPath) && slices.ContainsFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool { return handedOver(v.Type()) != "" }) {
+				if standard(t, p.PkgPath) && slices.ContainsFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool { return cmp.Or(handedOver(v.Type()), sharedPart(v.Type())) != "" }) {
 					// The documentation says more about the results, as for io.Reader.
 					return
 				}
-				fake.Methods = append(fake.Methods, FakeMethod{m.Name(), w.list("p", sig.Params(), sig.Variadic()), w.list("r", sig.Results(), false), make([]struct{}, sig.Results().Len())})
+				var calls []int
+				for i := range sig.Params().Len() {
+					if isFunctionType(sig.Params().At(i).Type()) {
+						calls = append(calls, i)
+					}
+				}
+				fake.Methods = append(fake.Methods, FakeMethod{m.Name(), w.list("p", sig.Params(), sig.Variadic()), w.list("r", sig.Results(), false), make([]struct{}, sig.Results().Len()), calls})
 			}
 			if !w.ok {
 				return

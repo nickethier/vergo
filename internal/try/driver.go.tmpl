@@ -55,9 +55,10 @@ var vergoFakes = map[vergo_reflect.Type]vergo_reflect.Type{ {{- range $i, $f := 
 }
 {{range $i, $f := .Held.Fakes}}
 type vergoFake{{$i}} struct{ script *vergoScript }
-{{range $f.Methods}}
+{{range $m := $f.Methods}}
 func (f vergoFake{{$i}}) {{.Name}}({{.Params}}) ({{.Results}}) {
-	{{if .Results}}f.script.answer("{{.Name}}"{{range $n, $_ := .Outs}}, &r{{$n}}{{end}}){{end}}
+	{{range .Calls}}f.script.run("{{$m.Name}}", p{{.}}, false)
+	{{end}}{{if .Results}}f.script.answer("{{.Name}}"{{range $n, $_ := .Outs}}, &r{{$n}}{{end}}){{end}}
 	return
 }
 {{end}}{{end}}
@@ -88,6 +89,35 @@ func (c *vergoScript) answer(method string, results ...any) {
 	}
 }
 
+// vergoArguments and vergoRepeats follow the name of the method in a row about a
+// function that the method got: what it called this function with, and how often.
+const vergoArguments, vergoRepeats = " calls", " repeats"
+
+// run calls a function that the code from outside gets, a few times or never. If
+// stops is set, f is the body of a loop, which ends when it returns false.
+func (c *vergoScript) run(method string, f any, stops bool) {
+	v := vergo_reflect.ValueOf(f)
+	if v.IsNil() || !c.search.runs[v.Type()] {
+		return
+	}
+	n := c.row(method+vergoRepeats, []vergo_reflect.Type{vergo_reflect.TypeFor[uint8]()})[0].Uint() % 4
+	types := make([]vergo_reflect.Type, v.Type().NumIn())
+	for i := range types {
+		types[i] = v.Type().In(i)
+	}
+	for range n {
+		out := v.Call(c.row(method+vergoArguments, types))
+		if stops && !out[0].Bool() {
+			return
+		}
+	}
+}
+
+// vergoIterates reports whether t is the type of an iterator.
+func vergoIterates(t vergo_reflect.Type) bool {
+	return t.NumOut() == 0 && t.NumIn() == 1 && t.In(0).Kind() == vergo_reflect.Func && t.In(0).NumOut() == 1 && t.In(0).Out(0).Kind() == vergo_reflect.Bool
+}
+
 // row returns the results of the next call. A row for another method can only
 // come from a changed input, and is replaced.
 func (c *vergoScript) row(method string, types []vergo_reflect.Type) []vergo_reflect.Value {
@@ -116,8 +146,16 @@ func (c *vergoScript) row(method string, types []vergo_reflect.Type) []vergo_ref
 	row := c.rows[c.next]
 	c.next++
 	if c.copied != nil {
-		c.copied.rows = append(c.copied.rows[:min(len(c.copied.rows), c.next-1)], row.copy())
+		// A result can be code from outside too. The copy that the rule gets then
+		// tells the one in kept what it returned.
+		kept := row.copy()
+		row = kept.copy()
+		for _, v := range kept.out {
+			vergoForget(v)
+		}
+		c.copied.rows = append(c.copied.rows[:min(len(c.copied.rows), c.next-1)], kept)
 		c.copied.seen = c.next
+		return row.out
 	}
 	return row.copy().out
 }
@@ -165,7 +203,14 @@ func vergoFunc(t vergo_reflect.Type, script *vergoScript) vergo_reflect.Value {
 	for i := range types {
 		types[i] = t.Out(i)
 	}
-	f := vergo_reflect.MakeFunc(t, func([]vergo_reflect.Value) []vergo_reflect.Value { return script.row("", types) })
+	f := vergo_reflect.MakeFunc(t, func(args []vergo_reflect.Value) []vergo_reflect.Value {
+		for _, a := range args {
+			if a.Kind() == vergo_reflect.Func {
+				script.run("", a.Interface(), vergoIterates(t))
+			}
+		}
+		return script.row("", types)
+	})
 	vergoScripts.Store(vergoCode(f), script)
 	return f
 }
@@ -242,9 +287,12 @@ func (c *vergoScript) text(s *vergoSearch, t vergo_reflect.Type, imports map[str
 	}
 	const most = 12
 	var calls []string
-	for i, row := range c.used() {
+	rows := vergo_slices.DeleteFunc(vergo_slices.Clone(c.used()), func(r vergoRow) bool {
+		return vergo_strings.HasSuffix(r.method, vergoRepeats) || r.method == "" && len(r.out) == 0
+	})
+	for i, row := range rows {
 		if i == most {
-			calls = append(calls, vergo_fmt.Sprintf("%d more calls", len(c.used())-most))
+			calls = append(calls, vergo_fmt.Sprintf("%d more calls", len(rows)-most))
 			break
 		}
 		values := make([]string, len(row.out))
@@ -256,8 +304,12 @@ func (c *vergoScript) text(s *vergoSearch, t vergo_reflect.Type, imports map[str
 			}
 		}
 		call := "returns " + vergo_strings.Join(values, ", ")
-		if row.method != "" {
-			call = row.method + " " + call
+		method, calling := vergo_strings.CutSuffix(row.method, vergoArguments)
+		if calling {
+			call = "calls its function with " + vergo_cmp.Or(vergo_strings.Join(values, ", "), "nothing")
+		}
+		if method != "" {
+			call = method + " " + call
 		}
 		calls = append(calls, call)
 	}
@@ -465,6 +517,7 @@ type vergoSearch struct {
 	zero    map[vergoField]bool
 	// held lists the types to put into each interface type.
 	held    map[vergo_reflect.Type][]vergo_reflect.Type
+	runs    map[vergo_reflect.Type]bool // functions that code from outside can call
 	// noNil says that interfaces and functions with a fake are never nil.
 	noNil   bool
 	missing string // why some interface or function in a struct is always nil
@@ -675,7 +728,7 @@ type vergoCall struct {
 
 func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 	res := vergoResult{Name: rule.name, Status: "passed", Early: make([]int, rule.early)}
-	s := &vergoSearch{cfg: cfg, rule: rule, noNil: rule.nonNil, near: cfg.Near[rule.name], fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}, held: map[vergo_reflect.Type][]vergo_reflect.Type{}}
+	s := &vergoSearch{cfg: cfg, rule: rule, noNil: rule.nonNil, near: cfg.Near[rule.name], fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}, held: map[vergo_reflect.Type][]vergo_reflect.Type{}, runs: map[vergo_reflect.Type]bool{}}
 	if s.separators = vergoSeparators(s.near.Strings); len(s.separators) == 0 {
 		s.separators = vergoSeparators(cfg.Constants.Strings)
 	}
@@ -890,6 +943,18 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 
 // results says why the driver cannot make a result of function type t.
 func (s *vergoSearch) results(t vergo_reflect.Type, seen map[vergo_reflect.Type]string, zeroed *[]string) string {
+	for i := range t.NumIn() {
+		// Code from outside runs a function that it gets, if there are arguments.
+		f := t.In(i)
+		if f.Kind() != vergo_reflect.Func || f.IsVariadic() {
+			continue
+		}
+		why, ignored, missing := "", []string{}, s.missing
+		for i := range f.NumIn() {
+			why = vergo_cmp.Or(why, s.unsupported(f.In(i), seen, &ignored))
+		}
+		s.runs[f], s.missing = why == "", missing
+	}
 	for i := range t.NumOut() {
 		if why := s.unsupported(t.Out(i), seen, zeroed); why != "" {
 			return why

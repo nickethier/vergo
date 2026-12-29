@@ -256,7 +256,7 @@ core TestWindowLoops 20
 core TestWriterFailureSite 5
 core TestWriterOracle 13
 hunt TestLean 8
-hunt TestPackages 230
+hunt TestPackages 330
 hunt TestShrink 12
 rulebench TestPinsMatchRules 8
 try TestCrash 9
@@ -279,6 +279,7 @@ vergo TestByteCLI 14
 vergo TestCLI 19
 vergo TestCLIProofModule 5
 vergo TestCallForEachElementRules 204
+vergo TestCallbackRules 200
 vergo TestCaseRules 200
 vergo TestChangeReplay 8
 vergo TestChangingObjectRules 36

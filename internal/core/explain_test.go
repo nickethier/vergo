@@ -34,7 +34,7 @@ func Pair(s string) bool                 { return open(s) == nil }
 func Deep(s string) bool                 { return Pair(s + "x") }
 func Deeper(s string) bool               { return Deep(s) }
 func Cell(i, j int) int                  { return grid[i][j] }
-func (l Loader) Do(x int) int            { return l.Load(nil) }
+func (l Loader) Do(x int) int            { xs := []int{x}; n := l.Load(xs); return n + xs[0] }
 func read(n int, r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
 func Half(x float64) float64           { return real(complex(x, 1)) }
 func Header(data []byte) byte {
@@ -80,7 +80,7 @@ func RuleAny(n int) bool {
 		"RuleDeep":    `unsupported callee: Deep(s), which leads to open(s): unsupported result chan int (code.go:18)`,
 		"RuleDeeper":  `unsupported callee: Deeper(s), which leads to open(s): unsupported result chan int (code.go:18)`,
 		"RuleCell":    `unsupported callee: Cell(i, j): an element can only be read or written directly: grid[i][j] (code.go:21)`,
-		"RuleDo":      `unsupported callee: l.Do(x): call that hands a slice to code from outside, which could change what it leads to: l.Load(nil) (code.go:22)`,
+		"RuleDo":      `unsupported callee: l.Do(x): read of something that code from outside may have changed, because the code has handed it a pointer, slice or map to it: []int{...}[0] (code.go:22)`,
 		"RuleLibrary": "", // The reason may change with language support, but not its form.
 		"RuleHeader":  "",
 		"RuleHalf":    "",
