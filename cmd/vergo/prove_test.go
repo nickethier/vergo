@@ -916,12 +916,11 @@ func RuleBig(m map[int]int, k int) bool           { return m[k] <= 10 || big(m) 
 func RuleActive(m map[string]bool) bool           { return active(m) <= len(m) }
 func RuleFalseMost(m map[string]uint8, k string) bool { return m[k] == most(m) }
 func RuleFalseActive(m map[string]bool) bool      { return active(m) == len(m) }
-func RuleTwice(m map[string]bool) bool            { return active(m) == active(m) }
 func RulePick(m map[string]bool) bool             { return pick(m) == pick(m) }
 `
 
 func TestVerifyMapRangeRules(t *testing.T) {
-	if proveShopRules(t, mapRangeSource, mapRangeRules, 10, "RulePick") {
+	if proveShopRules(t, mapRangeSource, mapRangeRules, 9, "RulePick") {
 		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
 	}
 }

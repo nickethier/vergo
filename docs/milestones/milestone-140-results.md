@@ -92,7 +92,7 @@ If a function literal changes the variable, the model started with an empty list
 ## Limits
 
 * A struct that holds a list of its own type, such as an operation with a list of operations, has no model if the code reads that list.
-* Rules that compare the end of a range with a key, such as `key < string(InRange(key, RangePrefix()).to)`, are accepted but stay `unproved`. So do rules about the least element of a map that a loop has filled.
+* Rules that compare the end of a range with a key, such as `key < string(InRange(key, RangePrefix()).to)`, are accepted but stay `unproved`. So do rules about the least element of a map that a loop has filled, and rules that run a counting loop over the same map twice, such as `active(m) == active(m)`.
 * A rule can be proved only if the options that it uses are written out. An option from an unknown caller has no model.
 
 ## Checks
