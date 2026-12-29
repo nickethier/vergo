@@ -3,7 +3,7 @@ name: m92_sprintf
 features: [func.call, type.string]
 packages:
   - path: example.org/vergo/conformance/m92
-    candidates: [Key, Label, Page, Widths, Next, Level.String, Number, Constant, Pairs, Same, Both, Date, Cells]
+    candidates: [Failed, Key, Label, Page, Widths, Next, Level.String, Number, Constant, Pairs, Same, Both, Date, Cells]
     blockers:
       - selector: Column
         code: unsupported_operation
@@ -30,9 +30,6 @@ packages:
         code: unsupported_operation
         feature: func.call
       - selector: Chosen
-        code: unsupported_operation
-        feature: func.call
-      - selector: Failed
         code: unsupported_operation
         feature: func.call
       - selector: shout.Format

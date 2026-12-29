@@ -3,7 +3,7 @@ name: m66_maps
 features: [type.map]
 packages:
   - path: example.org/vergo/conformance/m66
-    candidates: [FromEnv, Get, Seats, Set.Has, Can, Flag, Size, Either, Pick, All, Set.Known, Largest, Resolve, Defaults, None, Team, Params.ByName, Settings.Dev, Same, Make, Lists, Nested]
+    candidates: [IsNil, FromEnv, Get, Seats, Set.Has, Can, Flag, Size, Either, Pick, All, Set.Known, Largest, Resolve, Defaults, None, Team, Params.ByName, Settings.Dev, Same, Make, Lists, Nested]
     blockers:
       - selector: Set1
         code: unsupported_operation
@@ -17,9 +17,6 @@ packages:
       - selector: Clear
         code: unsupported_operation
         feature: builtin.clear
-      - selector: IsNil
-        code: unsupported_operation
-        feature: type.map
       - selector: ByPoint
         code: unsupported_argument
         feature: type.map

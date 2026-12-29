@@ -3,7 +3,7 @@ name: m100_errors
 features: [type.error, type.interface, func.call, decl.global]
 packages:
   - path: example.org/vergo/conformance/m100
-    candidates: [Both, CodeOf, Count, Direct, First, Hide, Kept, Lost, Missing, NameOf, Open, Pass, Path, pick, Quoted, Retry, Same, StepOf, Switch, Try.Failed, Wrap, open, Code.Error, Entry.Error, Entry.Unwrap, Field.Error, Step.Error, Step.Unwrap, Sum, Match.Error, Match.Is, Op.Unwrap]
+    candidates: [Op.Error, Text, Both, CodeOf, Count, Direct, First, Hide, Kept, Lost, Missing, NameOf, Open, Pass, Path, pick, Quoted, Retry, Same, StepOf, Switch, Try.Failed, Wrap, open, Code.Error, Entry.Error, Entry.Unwrap, Field.Error, Step.Error, Step.Unwrap, Sum, Match.Error, Match.Is, Op.Unwrap]
     blockers:
       - selector: Alike
         code: unsupported_operation
@@ -44,18 +44,12 @@ packages:
       - selector: Swapped
         code: unsupported_operation
         feature: func.variadic
-      - selector: Text
-        code: unsupported_operation
-        feature: type.error
       - selector: Timeout
         code: unsupported_operation
         feature: func.call
       - selector: Endless.Error
         code: unsupported_operation
-        feature: func.call
-      - selector: Op.Error
-        code: unsupported_operation
-        feature: func.call
+        feature: type.error
       - selector: Forever
         code: unsupported_operation
         feature: type.error

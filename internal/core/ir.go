@@ -14,6 +14,7 @@ type Record struct {
 	Trusted bool           `json:",omitempty"` // Sealed is an assumption about other packages
 	Answers []ErrorAnswer  `json:",omitempty"` // for errors, what they wrap
 	Leaves  int            `json:",omitempty"` // Kinds up to this one wrap nothing
+	Message int            `json:",omitempty"` // for errors, the field with the text of one with no listed Kind, or 0
 }
 type Field struct{ Name, Type string }
 

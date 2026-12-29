@@ -96,7 +96,7 @@ func (s State) Inc() State {s.N++;return s}
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"State.Unknown", "State.Eq", "State.Text", "State.Other"} {
+	for _, name := range []string{"State.Unknown", "State.Eq", "State.Other"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Fatalf("accepted %s", name)
 		}

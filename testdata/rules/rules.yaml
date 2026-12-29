@@ -75,6 +75,7 @@ rules:
   - {name: RuleCheckNote, topic: strings}
   - {name: RuleCheckQuantity, topic: errors}
   - {name: RuleChecksumSeesByte, topic: shifts and bit masks}
+  - {name: RuleChosenTopicsKept, topic: nil lists and maps}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleCleanKeywordASCII, topic: strings}
@@ -147,6 +148,7 @@ rules:
   - {name: RuleDropBelowKeepsLarge, topic: lists changed in place}
   - {name: RuleDutyKnown, topic: tables and map helpers}
   - {name: RuleEarlyPollChangesNothing, topic: times}
+  - {name: RuleEmptyChangeRefused, topic: error messages}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
   - {name: RuleEmptyMessageFails, topic: structs in loops}
   - {name: RuleEmptyPackNoChange, topic: structs with methods}
@@ -260,6 +262,7 @@ rules:
   - {name: RuleLockerCloseTwice, topic: objects with a lock or a map}
   - {name: RuleLockerFreedByClose, topic: objects with a lock or a map, false: a closed locker still counts for its hall}
   - {name: RuleLockerOneMember, topic: objects with a lock or a map}
+  - {name: RuleLongNameExplained, topic: error messages}
   - {name: RuleLookupStore, topic: examples of real code}
   - {name: RuleLostInRange, topic: errors as values}
   - {name: RuleLostSkipsDelivered, topic: errors as values}
@@ -276,6 +279,7 @@ rules:
   - {name: RuleMapPrecedence, topic: examples of real code}
   - {name: RuleMedianIsAPrice, topic: sorting}
   - {name: RuleMissingCountMarked, topic: byte readers}
+  - {name: RuleMissingLimitNamed, topic: error messages}
   - {name: RuleMissingNotInStock, topic: maps that a function builds}
   - {name: RuleMissingNotRetried, topic: errors as values}
   - {name: RuleMixInt, topic: examples of real code}
@@ -303,6 +307,8 @@ rules:
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
   - {name: RuleNoRolesNoEntry, topic: generic types}
+  - {name: RuleNoTopicsReplaceTopics, topic: nil lists and maps}
+  - {name: RuleNoTopicsUsesOthers, topic: nil lists and maps, false: a customer can choose an empty list of topics}
   - {name: RuleNoteFillsLimit, topic: binary messages, false: a file can end before the limit}
   - {name: RuleNoteLength, topic: byte readers}
   - {name: RuleNoteText, topic: byte readers}
@@ -386,6 +392,7 @@ rules:
   - {name: RulePricesRise, topic: slices and loops}
   - {name: RulePricesRiseStrictly, topic: slices and loops, false: two prices next to each other can be equal}
   - {name: RulePricesUpTo, topic: functions as values}
+  - {name: RuleProblemShowsMessage, topic: error messages}
   - {name: RuleProductName, topic: functions as values}
   - {name: RuleProductionScale, topic: maps in structs}
   - {name: RulePromotionLowers, topic: interfaces, false: an amount can be negative and raise the price}
@@ -597,6 +604,8 @@ rules:
   - {name: RuleUndoLast, topic: slices and loops}
   - {name: RuleUnitsNotNegative, topic: maps that a function builds}
   - {name: RuleUnknownPaymentRefused, topic: functions as values}
+  - {name: RuleUnlimitedTopic, topic: nil lists and maps}
+  - {name: RuleUnsetTopicsStay, topic: nil lists and maps}
   - {name: RuleUpgradeFailsEmpty, topic: unknown dependencies}
   - {name: RuleUpgradeNotGold, topic: unknown dependencies, false: the store can return a member without a level}
   - {name: RuleUrgencyHasQueue, topic: choices and tables}

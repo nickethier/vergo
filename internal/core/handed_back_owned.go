@@ -215,7 +215,7 @@ func (u *handedUnit) ownAppend(x *ast.AssignStmt) bool {
 		return false
 	}
 	u.accesses = nil
-	u.line("%s = append(append(%s(nil), %s...)%s", to.text, list, to.text, text)
+	u.line("%s = append(%s%s", to.text, u.h.copyOf(list, to.text), text)
 	u.change(to, to.through, x.Pos())
 	u.fresh[to.text] = true
 	return true

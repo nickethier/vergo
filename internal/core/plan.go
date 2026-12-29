@@ -40,6 +40,8 @@ type RenderInterface struct {
 	TrustedInterfaces bool              `json:"trusted_interfaces,omitempty"` // for some of them this is an assumption
 	FreeLocks         bool              `json:"free_locks,omitempty"`         // the code takes locks
 	ErrorValues       bool              `json:"error_values,omitempty"`       // errors are Kinds with answers
+	ErrorTexts        bool              `json:"error_texts,omitempty"`        // errors have messages
+	NilLists          bool              `json:"nil_lists,omitempty"`          // some lists and maps say whether they are nil
 	Slots             []RenderValue     `json:"slots,omitempty"`
 	LeanResult        string            `json:"lean_result"`
 	Adapter           string            `json:"adapter"`
@@ -376,7 +378,7 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), FreeLocks: p.takesLocks(), ErrorValues: p.hasErrors(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), FreeLocks: p.takesLocks(), ErrorValues: p.hasErrors(), ErrorTexts: p.hasErrorTexts(), NilLists: p.hasNilPairs(),
 		UnknownCalls: slices.Clone(p.Unknown), NonNilInputs: p.NonNilInputs,
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,

@@ -80,7 +80,7 @@ func Kept(n int) (int, error) {
 	return e.Value, err
 }
 
-// Text calls the Error method.
+// Text calls the Error method, which Vergo models since milestone 130.
 func Text(n int) string {
 	_, err := admit(n, n)
 	if err == nil {

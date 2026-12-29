@@ -10,7 +10,7 @@ func Delete(m map[string]int, key string) { delete(m, key) }
 
 func Clear(m map[string]int) { clear(m) }
 
-// The model cannot tell a nil map from an empty one.
+// Vergo tells a nil map from an empty one since milestone 130.
 func IsNil(m map[string]int) bool { return m == nil }
 
 type Point struct{ X, Y int }

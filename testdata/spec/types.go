@@ -65,6 +65,7 @@ func SliceOfStringResult(s []string) []string    { return s }
 func SliceUnsignedIndex(s []bool, i uint64) bool { return s[i] }
 func SliceMake(n int) []string                   { return make([]string, n) }
 func SliceLiteral(a, b string) []string          { return []string{a, b} }
+func SliceNil(s []string) bool                   { return s == nil }
 func SliceMakeStore(n int) []int {
 	s := make([]int, 1)
 	s[0] = n

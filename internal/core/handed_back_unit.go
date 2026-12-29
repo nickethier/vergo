@@ -462,7 +462,7 @@ func (u *handedUnit) ownCopy(s *handedSlot) string {
 	if !s.written {
 		return ""
 	}
-	return fmt.Sprintf("%s = append(%s(nil), %s...)\n", s.text, u.h.text(s.form), s.text)
+	return fmt.Sprintf("%s = %s\n", s.text, u.h.copyOf(u.h.text(s.form), s.text))
 }
 
 // look finds the variables that need a special form.

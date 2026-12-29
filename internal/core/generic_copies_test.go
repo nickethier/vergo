@@ -62,7 +62,6 @@ func TestGenericSelection(t *testing.T) {
 func TestGenericUses(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
-		"Absent":     "comparison of a slice with nil",
 		"Concat":     "unsupported local storage",
 		"Declared":   "unsupported local storage",
 		"Tree.Depth": "field parts",

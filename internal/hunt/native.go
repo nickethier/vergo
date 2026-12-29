@@ -113,12 +113,12 @@ func constants(f *ast.FuncDecl) (texts, words []string) {
 // writable reports whether the package can write every value of a type as a
 // literal. It imports no other package for that.
 func writable(t types.Type, pkg *types.Package) bool {
-	return writableIn(t, pkg, nil)
+	return writableIn(t, pkg, false, nil)
 }
 
 // givable reports whether the driver can make arguments of a type.
 func givable(t types.Type, pkg *types.Package) bool {
-	return writable(t, pkg) || isContext(t) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg || pointer(t) && writable(t.(*types.Pointer).Elem(), pkg)
+	return writableIn(t, pkg, true, nil) || isContext(t) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg || pointer(t) && writableIn(t.(*types.Pointer).Elem(), pkg, true, nil)
 }
 
 // pointer reports whether t is a pointer to a declared struct.
@@ -132,7 +132,9 @@ func pointer(t types.Type) bool {
 	return named && structure
 }
 
-func writableIn(t types.Type, pkg *types.Package, in []types.Type) bool {
+// writableIn also allows maps if maps is set. The comparison cannot tell the order
+// of the entries in a result.
+func writableIn(t types.Type, pkg *types.Package, maps bool, in []types.Type) bool {
 	if slices.Contains(in, t) {
 		return false
 	}
@@ -144,12 +146,15 @@ func writableIn(t types.Type, pkg *types.Package, in []types.Type) bool {
 	case *types.Basic:
 		return u.Info()&(types.IsInteger|types.IsBoolean|types.IsString|types.IsFloat) != 0
 	case *types.Slice:
-		return writableIn(u.Elem(), pkg, in)
+		return writableIn(u.Elem(), pkg, maps, in)
 	case *types.Array:
-		return writableIn(u.Elem(), pkg, in)
+		return writableIn(u.Elem(), pkg, maps, in)
+	case *types.Map:
+		_, plain := u.Key().Underlying().(*types.Basic)
+		return maps && plain && !hasFloat(u.Key()) && writableIn(u.Key(), pkg, maps, in) && writableIn(u.Elem(), pkg, maps, in)
 	case *types.Struct:
 		for f := range u.Fields() {
-			if f.Name() == "_" || !writableIn(f.Type(), pkg, in) {
+			if f.Name() == "_" || !writableIn(f.Type(), pkg, maps, in) {
 				return false
 			}
 		}
@@ -206,8 +211,23 @@ func (f function) literal(t types.Type, r *rand.Rand) string {
 			elem, n = a.Elem(), int(a.Len())
 		} else {
 			elem = u.(*types.Slice).Elem()
+			if n == 0 && r.IntN(2) == 0 {
+				return "(" + name + ")(nil)"
+			}
 		}
 		return name + "{" + strings.Join(f.literals(slices.Repeat([]types.Type{elem}, n), r), ", ") + "}"
+	case *types.Map:
+		n := r.IntN(4)
+		if n == 0 && r.IntN(2) == 0 {
+			return "(" + name + ")(nil)"
+		}
+		var keys, entries []string
+		for _, k := range f.literals(slices.Repeat([]types.Type{u.Key()}, n), r) {
+			if x := f.literal(u.Elem(), r); !slices.Contains(keys, k) {
+				keys, entries = append(keys, k), append(entries, k+": "+x)
+			}
+		}
+		return name + "{" + strings.Join(entries, ", ") + "}"
 	case *types.Pointer:
 		if r.IntN(6) == 0 {
 			return "(" + name + ")(nil)"

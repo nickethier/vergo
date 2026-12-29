@@ -269,6 +269,7 @@ func (u *copyUnit) clone(list []ast.Stmt) []ast.Stmt {
 	}
 	n := &ast.CallExpr{Fun: u.expr(call.Fun), Lparen: call.Lparen, Args: []ast.Expr{u.expr(first.Results[0]), u.expr(from)}, Ellipsis: call.Ellipsis, Rparen: call.Rparen}
 	u.retype(call, n)
+	u.c.table.keepsNil[n.Lparen] = true
 	return []ast.Stmt{&ast.ReturnStmt{Return: last.Return, Results: []ast.Expr{n}}}
 }
 

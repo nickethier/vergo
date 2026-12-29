@@ -71,7 +71,7 @@ func (g *graph) handedRoot(f *ssa.Function) (*Program, error) {
 	var first error
 	// Without copies, a buffer that a reader fills is a part of the data.
 	for _, copies := range []bool{false, true} {
-		h := &handed{table: table, prog: f.Prog, root: obj, copies: copies, funcs: map[string]*handedFunc{}, layouts: map[string]*layout{}, named: map[string]int{}, lists: map[*types.Var]bool{}, scope: map[string]types.Object{}, real: map[types.Object]types.Object{}, objects: map[types.Object]string{}, module: table.changing(obj)}
+		h := &handed{table: table, prog: f.Prog, root: obj, copies: copies, nils: g.nilLists, funcs: map[string]*handedFunc{}, layouts: map[string]*layout{}, named: map[string]int{}, lists: map[*types.Var]bool{}, scope: map[string]types.Object{}, real: map[types.Object]types.Object{}, objects: map[types.Object]string{}, module: table.changing(obj)}
 		if g.rule {
 			h.own = ownLists(obj.Signature().Params())
 		}
@@ -103,6 +103,7 @@ type handed struct {
 	own     map[int]bool // slices that a rule gets and may write to, see ownLists
 	wrote   bool         // The root writes to one of them.
 	copies  bool         // Buffers get copies of the data.
+	nils    bool         // The model says which lists are nil, see copyOf.
 	lent    bool         // A buffer is a part of the data.
 	funcs   map[string]*handedFunc
 	layouts map[string]*layout
@@ -154,6 +155,7 @@ func (h *handed) rewrite(sizes types.Sizes) (fn *ssa.Function, pkg *types.Packag
 	if err != nil {
 		return nil, nil, fmt.Errorf("rewritten code: %w", err)
 	}
+	h.markCopies(file)
 	info := newInfo()
 	config := types.Config{Importer: packageImporter{}, Sizes: sizes, GoVersion: h.root.Pkg().GoVersion(), Error: func(problem error) {
 		if e, ok := problem.(types.Error); err == nil && (!ok || !e.Soft) {
@@ -179,6 +181,42 @@ func (h *handed) rewrite(sizes types.Sizes) (fn *ssa.Function, pkg *types.Packag
 		return nil, nil, nil
 	}
 	return h.prog.FuncValue(made), pkg, nil
+}
+
+// copyOf returns code that copies the slice text, which has the type list. Go's
+// append gives nil for an empty slice, also if that one is not nil. The code that
+// the copy stands for has no copy, so the model must keep whether it is nil. The
+// parentheses mark such a copy for markCopies.
+func (h *handed) copyOf(list, text string) string {
+	if h.nils {
+		return "(append)(" + list + "(nil), " + text + "...)"
+	}
+	return "append(" + list + "(nil), " + text + "...)"
+}
+
+// noneOf returns an empty new slice that is nil only if the slice text is, or to
+// which the code appends the first elements of text, up to end.
+func (h *handed) noneOf(list, text, end string) string {
+	if end == "" && !h.nils {
+		return list + "(nil)"
+	}
+	return h.copyOf(list, text+"[:"+cmp.Or(end, "0")+"]")
+}
+
+func (h *handed) markCopies(file *ast.File) {
+	if !h.nils {
+		return
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if p, ok := call.Fun.(*ast.ParenExpr); ok {
+				if id, ok := p.X.(*ast.Ident); ok && id.Name == "append" {
+					h.table.keepsNil[call.Lparen] = true
+				}
+			}
+		}
+		return true
+	})
 }
 
 func sortedKeys[V any](m map[string]V) []string {

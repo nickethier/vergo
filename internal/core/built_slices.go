@@ -114,7 +114,7 @@ func (l *lowering) literalCell(env bindings, addr ssa.Value, t string, whole *ss
 			if v.Addr != addr || out != nil || !before(v.Block()) {
 				return nil
 			}
-			if out = l.value(env, v.Val); out == nil || out.Type != t {
+			if out = l.withNil(env, v.Val, l.value(env, v.Val), t); out == nil || out.Type != t {
 				return nil
 			}
 		case *ssa.FieldAddr:

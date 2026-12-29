@@ -518,6 +518,80 @@ if <-codeError>, <-bool> := <error>.(codeError); <2> { ... }
 _ = <error>.(codeError)
 _ = wrapped(<int>)
 
+== messages
+error => errOdd
+error => errMissing
+error => error(nil)
+error => check(<int>)
+error => wrapped(<int>)
+error => error(codeError{<int>})
+error => errors.New(<string>)
+error => fmt.Errorf("at %d: %w", <int>, <error>)
+error => fmt.Errorf("%s, then %v", <string>, <error>)
+error => fmt.Errorf("%q", <string>)
+string => <error>.Error()
+string => fmt.Sprintf("<%v>", <error>)
+bool => <error> == nil
+bool => <error>.Error() == <string>
+bool => errors.Is(<error>, errOdd)
+error -> @.Error()
+error -> count(@ == nil)
+string -> @
+<+error> := <error>
+<&error> = <error>
+<+string> := <string>
+<+int>, <+error> := half(<int>)
+if <-error> := <error>; <1> != nil { <&string> += <1>.Error(); ... }
+if <error> != nil { ... }
+for <-int> := range 3 { if <1> == <int> { <&error> = <error> } }
+
+== nils
+[]int => []int(nil)
+[]int => []int{}
+[]int => make([]int, 0, 3)
+[]int => <&[]int>[:0]
+[]int => <&[]int>[len(<1>):]
+[]int => append(<[]int>, <int>)
+[]int => append(<[]int>, <[]int>...)
+[]int => append([]int(nil), <[]int>...)
+[]int => slices.Clone(<[]int>)
+[]int => tail(<[]int>)
+[]int => <&box>.Xs
+[]int => <&box>.all()
+box => box{}
+box => box{Xs: <[]int>}
+box => <&box>
+map[string]int => map[string]int(nil)
+map[string]int => map[string]int{}
+map[string]int => map[string]int{<string>: <int>}
+map[string]int => maps.Clone(<map[string]int>)
+bool => <[]int> == nil
+bool => <[]int> != nil
+bool => <&box>.Xs == nil
+bool => <map[string]int> == nil
+bool => len(<[]int>) == 0
+int => len(<[]int>)
+int => sum(<[]int>)
+[]int -> count(@ == nil)
+[]int -> count(@ == nil) + 2*len(@)
+box -> count(@.Xs == nil)
+map[string]int -> count(@ == nil)
+map[string]int -> count(@ != nil) + 2*len(@)
+<+[]int> := <[]int>
+var <+[]int> []int
+var <+map[string]int> map[string]int
+<&[]int> = <[]int>
+<&[]int> = append(<1>, <int>)
+<&map[string]int> = <map[string]int>
+<+box> := <box>
+<&box> = <box>
+<&box>.Xs = <[]int>
+<&box>.Xs = nil
+if <&[]int> == nil { <1> = <[]int> }
+if <&map[string]int> == nil { <1> = map[string]int{} }
+for range 2 { <&[]int> = append(<1>, <int>) }
+for _, <-int> := range <[]int> { if <1> > <int> { <&[]int> = append(<2>, <1>) } }
+
 == generics
 stack[int] => stack[int]{}
 stack[int] => stack[int]{items: <[]int>}
