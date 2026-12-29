@@ -688,6 +688,61 @@ func RuleLater(x int) bool { return true }
 	}
 }
 
+// Code that sleeps or waits for a timer runs with a clock that skips the time.
+func TestWaits(t *testing.T) {
+	dir := setup(t, map[string]string{"wait/wait.go": "package wait\n", "wait/wait_test.go": `package wait
+
+import (
+	"context"
+	"time"
+)
+
+var never = make(chan int)
+
+func retry(ctx context.Context, n uint8, wait time.Duration) int {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for i := 0; i < int(n); i++ {
+		select {
+		case <-ctx.Done():
+			return i
+		case <-time.After(wait):
+		}
+	}
+	return int(n)
+}
+func RuleRetry(ctx context.Context, n uint8, wait time.Duration) bool { return retry(ctx, n, wait) <= int(n) }
+func RuleGivesUp(n uint8, wait time.Duration) bool { return n > 200 || retry(context.Background(), n, wait) == int(n) }
+func RuleSleeps(s int32) bool { a := time.Now(); time.Sleep(time.Duration(s) * time.Hour); return time.Since(a) >= 0 }
+func RuleStuck(x uint8) bool { if x == 7 { <-make(chan int) }; return true }
+func RuleForeign(x uint8) bool { if x == 7 { <-never }; return true }
+func RuleLoops(x uint8) bool { time.Sleep(time.Duration(x) * time.Hour); for x == 7 {}; return true }
+func RuleHelper(x uint8) bool { done := make(chan bool); go func() { time.Sleep(time.Hour); done <- x < 100 }(); return <-done }
+`})
+	results := tryAll(t, dir, "example.org/pay/wait")
+	for _, name := range []string{"RuleRetry", "RuleSleeps"} {
+		if r := results[name]; r.Status != Passed || r.Tried < 1000 {
+			t.Errorf("%s: %+v %+v", name, r, r.Failure)
+		}
+	}
+	for name, want := range map[string]struct {
+		call string
+		hung bool
+	}{
+		"RuleGivesUp": {"", false},
+		"RuleStuck":   {"RuleStuck(x=7)", true},
+		"RuleLoops":   {"RuleLoops(x=7)", true},
+		"RuleHelper":  {"RuleHelper(x=100)", false},
+	} {
+		if r := results[name]; r.Status != Broken || !r.Failure.Waits || r.Failure.Hung != want.hung || want.call != "" && r.Call() != want.call {
+			t.Errorf("%s: %+v %+v", name, r, r.Failure)
+		}
+	}
+	if r := results["RuleForeign"]; r.Status != Unsupported || !strings.Contains(r.Message, "before the rule ran") {
+		t.Errorf("RuleForeign: %+v %+v", r, r.Failure)
+	}
+}
+
 func TestEarlyReturns(t *testing.T) {
 	dir := setup(t, map[string]string{"pay_test.go": `package pay
 

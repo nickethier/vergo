@@ -233,7 +233,7 @@ func (s *summary) broken() {
 		switch {
 		case r.Failure.Unrepeatable:
 			out.WriteString("A second call with this input did not fail, so the rule depends on something besides its inputs.\n")
-		case !r.Failure.Hung:
+		case !r.Failure.Hung && !r.Failure.Waits:
 			fmt.Fprintf(&out, "To keep this input as a Go test, run `vergo try -run '^%s$' -save`.\n", r.Name)
 		}
 		return out.String() + "\n"

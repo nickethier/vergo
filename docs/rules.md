@@ -201,6 +201,8 @@ Vergo follows a loop that ends after at most 64 passes by itself, such as `for i
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
+Code that sleeps or waits for a timer, such as a retry with a pause, does not count as slow. Both commands try such a rule with a clock that jumps ahead as soon as all goroutines of the rule wait. A rule that waits for something that never happens is `broken`. `vergo try -save` writes no Go test for a rule that waits, because the test would wait for real.
+
 A loop can also change a list, one element after the other, in a method or in a function that fills a new slice. These rules are proved:
 
 ```go
