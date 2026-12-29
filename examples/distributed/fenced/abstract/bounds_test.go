@@ -30,7 +30,7 @@ func issuerRunner(t *testing.T) *quint.Runner {
 // on one transition system with one depth. No Go test implements this model.
 func issuerOptions(t *testing.T) quint.SimOpts {
 	t.Helper()
-	f, err := manifest.Load("../../../..")
+	f, err := manifest.Load("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func issuerOptions(t *testing.T) quint.SimOpts {
 		if target.Name != "fenced-issuer" {
 			continue
 		}
-		if target.Engine != "quint" || target.Spec != "examples/distributed/fenced/abstract/issuer.qnt" ||
+		if target.Engine != "quint" || target.Spec != "fenced/abstract/issuer.qnt" ||
 			target.Mode != "both" || target.Module != "issuer" || target.Invariant != "safe" ||
 			target.MaxSteps != 9 || target.BMCMaxSteps != 0 || target.Samples != 1000 || target.Seed != "42" ||
 			!slices.Equal(target.Observations, []string{"twoGrants", "staleRejected"}) ||

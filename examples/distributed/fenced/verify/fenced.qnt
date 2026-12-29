@@ -2,8 +2,8 @@
 // Its monotonic elapsed clock survives process restart. Only the issuer
 // consults expiration. The resource checks the token on each write.
 module fenced {
-  import network as net from "../../../../specs/network"
-  import fencing as lease from "../../../../specs/fencing"
+  import network as net from "../../specs/network"
+  import fencing as lease from "../../specs/fencing"
 
   type Wire = { src: str, to: str, kind: str, token: int }
   pure val clients = Set("a", "b")

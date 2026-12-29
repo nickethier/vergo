@@ -1,0 +1,142 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+    - name: outbox-kernel
+      engine: lean
+      package: ./concurrent/transfer
+      func: Move
+      profile: move
+      proof: concurrent/transfer/verify/Move.proof.lean
+    - name: outbox-protocol
+      engine: quint
+      spec: outbox/verify/outbox.qnt
+      module: outbox
+      invariant: safe
+      observations: [completed, recoveredCommit, duplicateAppliedOnce, isolatedPending, deliveredFour]
+      mode: both
+      samples: 300
+      max_steps: 28
+      seed: "42"
+      bmc_max_steps: 7
+    - name: outbox-conformance
+      engine: go-conformance
+      package: ./outbox
+      tests: [TestOutboxMBT, TestOutboxMonitor]
+      implements: [outbox-protocol]
+      uses_kernel: [outbox-kernel]
+    - name: counter-model
+      engine: quint
+      spec: counter/counter.qnt
+      module: counter
+      invariant: countsOnce
+      mode: sim
+      samples: 1000
+      max_steps: 25
+      seed: "1"
+    - name: counter-go
+      engine: go-conformance
+      package: ./counter
+      tests: [TestCounterMBT]
+      implements: [counter-model]
+    - name: payment-model
+      engine: quint
+      spec: payment/payment.qnt
+      module: payment
+      invariant: chargesOnce
+      mode: sim
+      samples: 1000
+      max_steps: 20
+      seed: "1"
+    - name: payment-go
+      engine: go-conformance
+      package: ./payment
+      tests: [TestPaymentMBT]
+      implements: [payment-model]
+    - name: probe-protocol
+      engine: quint
+      spec: probe/verify/probe.qnt
+      module: probe
+      invariant: safe
+      observations: [received, retried, late, tie]
+      mode: sim
+      samples: 80
+      max_steps: 36
+      seed: "42"
+    - name: probe-conformance
+      engine: go-conformance
+      package: ./probe
+      tests: [TestProbeMBT]
+      implements: [probe-protocol]
+    - name: fenced-next
+      engine: lean
+      package: ./fenced/kernel
+      func: Next
+      profile: auto
+      contract: fenced/kernel/verify/next/Contract.lean
+      proof: fenced/kernel/verify/next/Proof.lean
+    - name: fenced-accept
+      engine: lean
+      package: ./fenced/kernel
+      func: Accept
+      profile: auto
+      contract: fenced/kernel/verify/accept/Contract.lean
+      proof: fenced/kernel/verify/accept/Proof.lean
+    - name: fenced-protocol
+      engine: quint
+      spec: fenced/verify/fenced.qnt
+      module: fenced
+      invariant: safe
+      observations: [granted, renewedOnce, recoveredGrant, equalAccepted, staleRejected, expiredAccepted, isolatedWrite, duplicateRenewal]
+      mode: both
+      samples: 100
+      max_steps: 64
+      bmc_max_steps: 5
+      seed: "42"
+    - name: fenced-conformance
+      engine: go-conformance
+      package: ./fenced
+      tests: [TestFencedMBT, TestFencedMonitor, TestResourceRecoveryMBT, TestJointRecoveryMBT]
+      implements: [fenced-protocol, fenced-recovery, fenced-joint]
+      uses_kernel: [fenced-next, fenced-accept]
+    - name: fenced-progress
+      engine: quint
+      spec: fenced/progress/contention.qnt
+      module: rotation
+      invariant: timely
+      observations: [waiting, contended, lastChance, handedOff]
+      mode: both
+      samples: 20
+      max_steps: 4
+      seed: "42"
+    - name: fenced-issuer
+      engine: quint
+      spec: fenced/abstract/issuer.qnt
+      module: issuer
+      invariant: safe
+      observations: [twoGrants, staleRejected]
+      bmc_observations: [twoGrants, staleRejected]
+      mode: both
+      samples: 1000
+      max_steps: 9
+      seed: "42"
+    - name: fenced-recovery
+      engine: quint
+      spec: fenced/verify/recovery.qnt
+      module: recovery
+      invariant: safe
+      observations: [staleAfterRestart]
+      bmc_observations: [staleAfterRestart]
+      mode: both
+      samples: 1
+      max_steps: 8
+      seed: "42"
+    - name: fenced-joint
+      engine: quint
+      spec: fenced/verify/joint.qnt
+      module: joint
+      invariant: safe
+      observations: [renewalProtected, staleAfterBothRestarts]
+      mode: sim
+      samples: 1
+      max_steps: 24
+      seed: "42"

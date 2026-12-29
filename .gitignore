@@ -12,3 +12,5 @@ __pycache__/
 /examples/distributed/raft/.vergo/
 /examples/distributed/grpc/.vergo/
 /stdlib/.vergo/
+/examples/distributed/.vergo/
+/examples/distributed/vergo

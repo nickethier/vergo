@@ -1,7 +1,7 @@
 // A focused resource history with grants 1 and 2 already issued. Delay a
 // duplicate of A's write across a crash after B has advanced the fence.
 module recovery {
-  import fencing as lease from "../../../../specs/fencing"
+  import fencing as lease from "../../specs/fencing"
 
   var pending: Set[{ id: int, token: int }]
   var nextID: int

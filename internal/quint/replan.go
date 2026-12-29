@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/internal/itf"
 )
 
 // PlannedStep names an action, and the values that nondet picked for it.

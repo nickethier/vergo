@@ -2,7 +2,7 @@
 // monitor to each scheduler action without reading its deadline in guards.
 module contention {
   import handoff as h from "./handoff"
-  import response as rsp from "../../../../specs/response"
+  import response as rsp from "../../specs/response"
   var window: rsp::Window
 
   action init = all { h::init, window' = rsp::trigger(rsp::idle(2)) }

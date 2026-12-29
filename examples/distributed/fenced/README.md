@@ -21,11 +21,12 @@ writes that require exactly-once effects need their own request identity.
 ## Reproduce
 
 Use Go 1.26+, a race-capable toolchain, Lean from the repository's
-`lean-toolchain`, Quint 0.35.0 and Java 21. Run from the repository root.
+`lean-toolchain`, Quint 0.35.0 and Java 21. Start in the root of the checkout.
 
 ```sh
-go build -o ./vergo ./cmd/vergo
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/fenced/...
+go build -o examples/distributed/vergo ./cmd/vergo
+cd examples/distributed
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./fenced/...
 targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress fenced-issuer fenced-recovery fenced-joint"
 ./vergo plan $targets
 ./vergo verify $targets
@@ -33,10 +34,10 @@ targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-pro
 ./vergo explain fenced-conformance
 ```
 
-The [manifest](../../../vergo.yaml) runs ten checks for these eight targets.
+The [manifest](../vergo.yaml) runs ten checks for these eight targets.
 Use the same binary for verification and status. To run just the saved
 cases without installing Quint, use
-`go test -run '^Test(Fenced|Resource|Joint)Regression$' ./examples/distributed/fenced`.
+`go test -run '^Test(Fenced|Resource|Joint)Regression$' ./fenced`.
 
 ## What each check covers
 
@@ -115,7 +116,7 @@ cases without installing Quint, use
 
 [Model controls](model_test.go) constrain Quint's choices in temporary
 copies of the protocol. Run them with
-`VERGO_REQUIRE_QUINT=1 go test -run '^TestFencedModel$' ./examples/distributed/fenced`.
+`VERGO_REQUIRE_QUINT=1 go test -run '^TestFencedModel$' ./fenced`.
 Each clean simulation must reach its specified outcome. The mutant must
 refute `safe` at the final delivery with the expected ITF state. These
 deterministic examples cover longer schedules than the bounded check.
@@ -162,7 +163,7 @@ directory using `quint run --backend=rust --mbt --main=fenced --seed=42
 --out-itf=equal.json verify/fenced.qnt`. Replay
 runs the clean service and mutates a clock or storage adapter in isolation.
 A driver error or an unrelated mismatch fails the test. Run
-`VERGO="$PWD/vergo" sh examples/distributed/fenced/kernel/check-mutants.sh`
+`VERGO="$PWD/vergo" sh fenced/kernel/check-mutants.sh`
 to run both pure mutants in a temporary module. Follow the
 [progress instructions](progress/README.md) for the live TLC pair.
 

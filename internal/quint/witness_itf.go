@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/internal/itf"
 )
 
 // MaxWitnessBytes limits each witness document before decoding.

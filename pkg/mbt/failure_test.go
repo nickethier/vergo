@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/pkg/internal/conformance"
 )
 
 func TestAutoSavePreservesPriorAnnotation(t *testing.T) {

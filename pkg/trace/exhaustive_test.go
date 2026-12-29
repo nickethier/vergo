@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/internal/conformance"
+	"github.com/nickethier/vergo/pkg/internal/quint"
 )
 
 func TestOrderSensitive(t *testing.T) {

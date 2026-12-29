@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nickethier/vergo/examples/concurrent/transfer"
+	"github.com/nickethier/vergo/examples/distributed/concurrent/transfer"
 	"github.com/nickethier/vergo/pkg/trace"
 )
 

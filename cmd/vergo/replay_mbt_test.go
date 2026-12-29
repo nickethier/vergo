@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/internal/itf"
 )
 
 const brokenCampaign = `package counter

@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/internal/conformance"
+	"github.com/nickethier/vergo/pkg/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 )
 

@@ -11,8 +11,15 @@ real goroutines, channels, contexts and `time.Now()` inside `testing/synctest`.
 
 ## Run the tests
 
+The examples are a Go module of their own. Start in the root of the checkout:
+
 ```sh
-go test -race ./examples/concurrent/...
+go build -o examples/distributed/vergo ./cmd/vergo
+cd examples/distributed
+```
+
+```sh
+go test -race ./concurrent/...
 ```
 
 Without Quint, the generated-trace tests skip. `lease`'s `TestLeaseRegressionReplay` still runs,
@@ -20,7 +27,7 @@ because it replays the saved `lease/verify/regressions/stale_write.itf.json`.
 Fail instead of skipping:
 
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/concurrent/...
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./concurrent/...
 ```
 
 The negative-control tests run each defect variant through `mbt.Execute` and require
@@ -34,11 +41,11 @@ canceled submits, close with queued keys, or retries.
 Simulate with the safety invariant and require every observation to be reached:
 
 ```sh
-go run ./cmd/vergo model sim -spec examples/concurrent/lease/verify/lease.qnt \
+./vergo model sim -spec concurrent/lease/verify/lease.qnt \
   -invariant safe -max-steps 30 \
   -observe leaseExpired,tokenReissued,multiTokenWrites,staleWriteRejected
 
-go run ./cmd/vergo model sim -spec examples/concurrent/workqueue/verify/workqueue.qnt \
+./vergo model sim -spec concurrent/workqueue/verify/workqueue.qnt \
   -invariant safe -max-steps 30 \
   -observe blockedSubmit,canceledBlockedSubmit,closeWithQueued,retried,drainedClose
 ```
@@ -46,10 +53,10 @@ go run ./cmd/vergo model sim -spec examples/concurrent/workqueue/verify/workqueu
 Bounded symbolic check with Apalache:
 
 ```sh
-go run ./cmd/vergo model verify -spec examples/concurrent/lease/verify/lease.qnt \
+./vergo model verify -spec concurrent/lease/verify/lease.qnt \
   -invariant safe -max-steps 4
 
-go run ./cmd/vergo model verify -spec examples/concurrent/workqueue/verify/workqueue.qnt \
+./vergo model verify -spec concurrent/workqueue/verify/workqueue.qnt \
   -invariant safe -max-steps 4
 ```
 

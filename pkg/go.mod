@@ -1,0 +1,6 @@
+// This module helps tests compare Go code with a Quint model. It is a separate one
+// so that a library can use it without the requirements of the vergo command. See
+// docs/releasing.md for its tag.
+module github.com/nickethier/vergo/pkg
+
+go 1.25.0

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/internal/itf"
 	"github.com/nickethier/vergo/internal/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 func TestBoundedResponse(t *testing.T) {

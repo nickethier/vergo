@@ -50,6 +50,15 @@ jobs:
             echo "$commit is not on main" >&2
             exit 1
           }
+          # Users of this version download the library in the same version.
+          library=$(git rev-parse --verify --quiet "refs/tags/pkg/$GITHUB_REF_NAME^{commit}") || {
+            echo "Tag pkg/$GITHUB_REF_NAME is missing. Push it for $commit, then rerun this workflow." >&2
+            exit 1
+          }
+          test "$library" = "$commit" || {
+            echo "Tag pkg/$GITHUB_REF_NAME is on $library, not on $commit" >&2
+            exit 1
+          }
           # A refresh of the generated pages gets no CI run of its own, so the
           # commit below it counts too.
           commits=$commit

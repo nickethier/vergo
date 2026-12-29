@@ -7,23 +7,24 @@ a retry elicits another acknowledgment without moving another unit. The slot
 itself identifies the single logical transfer. Each packet has a distinct
 transmission ID so the scheduler can deliver copies out of order.
 
-## Run from the repository root
+## Run it
 
 Use the Go version in `go.mod`, Lean from `lean-toolchain`, Quint 0.35 and Java
 21 for Apalache. Run both CLI commands with the same built binary.
 
 ```sh
-go install ./cmd/vergo
+go install ./cmd/vergo   # in the root of the checkout
+cd examples/distributed
 vergo plan outbox-protocol outbox-conformance
 vergo verify
 vergo status
-vergo replay -target outbox-conformance -test TestOutboxMBT examples/distributed/outbox/verify/regressions/recovery.itf.json
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./examples/distributed/outbox
+vergo replay -target outbox-conformance -test TestOutboxMBT outbox/verify/regressions/recovery.itf.json
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./outbox
 ```
 
-Without Quint, `go test -run TestOutboxRegression ./examples/distributed/outbox`
+Without Quint, `go test -run TestOutboxRegression ./outbox`
 still checks the saved schedule and mutants. For a local measurement of one
-bubble per 11-step replay, run `go test -count=1 -v -run TestOutboxReplayTiming ./examples/distributed/outbox`.
+bubble per 11-step replay, run `go test -count=1 -v -run TestOutboxReplayTiming ./outbox`.
 This includes node startup, comparisons and teardown. It excludes parsing
 and trace generation.
 
@@ -36,7 +37,7 @@ to check the package dependency. Review the call to Move separately.
 
 | Target | Scope |
 | --- | --- |
-| `outbox-kernel` | Lean proves [Move](../../concurrent/transfer/transfer.go) handles every pair of uint64 balances and amount, including overflow. This proof applies to the arithmetic kernel only. |
+| `outbox-kernel` | Lean proves [Move](../concurrent/transfer/transfer.go) handles every pair of uint64 balances and amount, including overflow. This proof applies to the arithmetic kernel only. |
 | `outbox-protocol` | [Quint](verify/outbox.qnt) checks conservation, at-most-once effect, acknowledgments backed by durable state and conditional progress. Apalache checks through depth seven. Separate simulations require completion, restart and completion, duplicate processing, isolation during a pending transfer and four deliveries without a drop or duplication. |
 | `outbox-conformance` | [Forward MBT](outbox_mbt_test.go) compares the two services with the model after every step. [Reverse monitoring](outbox_monitor_test.go) checks a lost-acknowledgment execution through a [Quint monitor](verify/monitor.qnt). Both checks cover observed executions. |
 
@@ -77,4 +78,4 @@ worker is down, then the recovered worker receives the retry.
 | `PrematureCompletion` | MBT sees completion as soon as the coordinator submits. |
 | `MissingSync` | MBT sees stale durable balances and the monitor rejects an acknowledgment without durable application. |
 | `DoubleApply` | MBT sees a second debit after restart and the monitor rejects a second application on retry. |
-| `OverflowKernel` | The replay passes because only three units exist. The [transfer example](../../concurrent/transfer/README.md) explains why replacing Move with MoveWrap breaks the arithmetic proof. |
+| `OverflowKernel` | The replay passes because only three units exist. The [transfer example](../concurrent/transfer/README.md) explains why replacing Move with MoveWrap breaks the arithmetic proof. |

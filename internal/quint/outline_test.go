@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/internal/itf"
 )
 
 func outlineSteps(o *Outline) []string {

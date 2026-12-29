@@ -96,17 +96,18 @@ verification to refresh those receipts.
 
 ## Try a campaign
 
-These examples are part of the Vergo repository, so run them from the root of
-a checkout. Use the Go toolchain in `go.mod`. The race detector needs a C
+These examples are part of the Vergo repository, in a Go module of their own.
+Start in the root of a checkout. Use the Go toolchain in `go.mod`. The race detector needs a C
 compiler on Linux. `./vergo setup -quint -guide=false` installs Lean and
 Quint. The bounded check also needs Java 21. Simulation does not. Use the same
 verifier binary for verification and status.
 
 ```sh
-go build -o ./vergo ./cmd/vergo
+go build -o examples/distributed/vergo ./cmd/vergo
+cd examples/distributed
 ./vergo setup -quint -guide=false
 ./vergo plan outbox-protocol outbox-conformance
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./examples/distributed/outbox -run '^TestOutboxMBT$'
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./outbox -run '^TestOutboxMBT$'
 ./vergo verify outbox-kernel outbox-protocol outbox-conformance
 ./vergo explain outbox-conformance
 ./vergo status outbox-conformance --json --full
@@ -264,10 +265,10 @@ Treat logs and reports containing picks as sensitive.
 
 The selected top-level test must call `mbt.Run` directly. For raw Quint
 MBT files, supply `-test` when the manifest lists more than one test.
-For example, this command from the Vergo checkout needs no Quint executable.
+For example, this command in `examples/distributed` needs no Quint executable.
 
 ```sh
-./vergo replay -target outbox-conformance -test TestOutboxMBT examples/distributed/outbox/verify/regressions/recovery.itf.json
+./vergo replay -target outbox-conformance -test TestOutboxMBT outbox/verify/regressions/recovery.itf.json
 ```
 
 ### Hunt for rare failures
@@ -383,12 +384,12 @@ For native Go/Lean cases see [native replay](native-conformance.md).
 
 A successful safety check can leave an important case unexplored. Require
 a separate Apalache search for each named observation at the safety depth.
-For example, the root manifest uses this target.
+For example, the [manifest of the examples](../examples/distributed/vergo.yaml) uses this target.
 
 ```yaml
 - name: fenced-issuer
   engine: quint
-  spec: examples/distributed/fenced/abstract/issuer.qnt
+  spec: fenced/abstract/issuer.qnt
   module: issuer
   invariant: safe
   observations: [twoGrants, staleRejected]

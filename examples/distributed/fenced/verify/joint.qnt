@@ -1,8 +1,8 @@
 // One directed history. The issuer and resource sync independent records.
 // Crashes preserve those records and do not erase completed decisions.
 module joint {
-  import fencing as lease from "../../../../specs/fencing"
-  import network as net from "../../../../specs/network"
+  import fencing as lease from "../../specs/fencing"
+  import network as net from "../../specs/network"
 
   type Wire = { src: str, to: str, kind: str, token: int }
   var cursor: int

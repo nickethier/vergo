@@ -11,7 +11,7 @@ The server must charge each order only once.
   and server run in it, on connections from [`simnet.Streams`](../../../pkg/simnet/#connections).
 
 The guide [Test code that sends messages](../../../docs/quint-messages.md#services-that-talk-http)
-explains it. From the repository root, run
+explains it. In `examples/distributed`, run
 
 ```sh
 vergo verify payment-model payment-go

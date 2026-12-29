@@ -18,8 +18,7 @@ on:
       - cmd/vergo/*.lean
       - cmd/vergo/setup.go
       - cmd/vergo/verify*.go
-      - pkg/itf/**
-      - pkg/mbt/**
+      - pkg/**
       - testdata/action/**
       - lean-toolchain
       - go.mod

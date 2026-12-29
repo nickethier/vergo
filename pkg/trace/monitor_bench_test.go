@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/pkg/internal/conformance"
 )
 
 // BenchmarkCausalMonitor includes validation, rendering, version checks,

@@ -3,7 +3,7 @@
 // have different transmission IDs but all refer to the same slot.
 package outbox
 
-import "github.com/nickethier/vergo/examples/concurrent/transfer"
+import "github.com/nickethier/vergo/examples/distributed/concurrent/transfer"
 
 // Store replaces one whole record atomically. A successful Sync makes it
 // durable. The example assumes writes and syncs cannot fail and a crash may

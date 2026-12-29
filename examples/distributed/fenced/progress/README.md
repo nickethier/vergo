@@ -9,15 +9,15 @@ or fairness guarantee.
 
 ## Detect a missed deadline
 
-[The bounded model](contention.qnt) attaches a [response window](../../../../specs/response.qnt)
+[The bounded model](contention.qnt) attaches a [response window](../../specs/response.qnt)
 to the actions in [the scheduler](handoff.qnt). Only grant decisions
 count. Expiration preserves B's remaining budget. Rotation lets A go first
 at most once. The mutant removes this restriction.
 
-Run from the repository root with Quint 0.35.0 available.
+Run in `examples/distributed` with Quint 0.35.0 available.
 
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v -run TestLeaseContention ./examples/distributed/fenced/progress
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v -run TestLeaseContention ./fenced/progress
 ```
 
 The test requires witnesses for B waiting, A holding a lease, the final
@@ -38,8 +38,8 @@ With Java 21 available, run this separately from other Apalache jobs
 using the same server port.
 
 ```sh
-go build -o ./vergo ./cmd/vergo
-VERGO_TLC_CLI="$PWD/vergo" go test -race -count=1 -v -run TestLeaseProgressTLC ./examples/distributed/fenced/progress
+(cd ../.. && go build -o examples/distributed/vergo ./cmd/vergo)
+VERGO_TLC_CLI="$PWD/vergo" go test -race -count=1 -v -run TestLeaseProgressTLC ./fenced/progress
 ```
 
 Both searches visit five states. TLC finds no violation for rotation.
@@ -50,5 +50,5 @@ action sequence and loop target. To inspect the raw counterexample run
 the following command and expect exit code 1.
 
 ```sh
-./vergo temporal -spec examples/distributed/fenced/progress/handoff.qnt -step biased -property starved --json
+./vergo temporal -spec fenced/progress/handoff.qnt -step biased -property starved --json
 ```

@@ -14,15 +14,16 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/evidence"
+	"github.com/nickethier/vergo/internal/itf"
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/internal/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 const (
@@ -712,6 +713,12 @@ func (p *plannedCheck) runConformance(root string) {
 	if status != "conformance_passed" {
 		if readErr == nil {
 			message += replayHint(t, rep.Artifacts)
+		}
+		// A test that compared nothing, or whose report is unreadable, may use
+		// another version of the library.
+		if len(rep.Artifacts) == 0 && status != "timeout" {
+			info, ok := debug.ReadBuildInfo()
+			message += libraryHint(root, string(output), info, ok)
 		}
 		c.Completed = readErr == nil && status != "timeout" && status != "input_error" && status != "inputs_changed"
 		c.fail(status, relativeDiagnostic(root, clip(message, maxExplained)), "unknown")

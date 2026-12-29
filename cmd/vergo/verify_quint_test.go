@@ -60,7 +60,7 @@ func newMultiEngineModule(t *testing.T) string {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
-	writeModuleFile(t, root, "go.mod", "module example.org/multi\n\ngo 1.26.0\n\nrequire github.com/nickethier/vergo v0.0.0\n\nreplace github.com/nickethier/vergo => "+repo+"\n")
+	writeModuleFile(t, root, "go.mod", "module example.org/multi\n\ngo 1.26.0\n\nrequire github.com/nickethier/vergo/pkg v0.0.0\n\nreplace github.com/nickethier/vergo/pkg => "+repo+"/pkg\n")
 	writeModuleFile(t, root, "go.sum", string(sum))
 	return root
 }

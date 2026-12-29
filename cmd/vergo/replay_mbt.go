@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/internal/itf"
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/internal/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // Only a trusted manifest selects code to execute. The file can identify a

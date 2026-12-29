@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/internal/itf"
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/internal/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // updateRegressions computes saved cases again after a change of the model. A

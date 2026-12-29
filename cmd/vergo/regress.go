@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/internal/itf"
 )
 
 type regressionEntry struct {

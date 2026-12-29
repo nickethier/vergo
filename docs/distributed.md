@@ -61,8 +61,8 @@ and an independent wire codec. The [TURN pilot](../research/turn34c/) races
 replies against client deadlines and checks that retries reuse existing
 allocations. Each pilot has its own Go module and verification manifest.
 
-The repository's root manifest includes the five distributed examples in its own module. Full self-verification
-requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint`
+The examples in `examples/distributed` are a Go module with [its own manifest](../examples/distributed/vergo.yaml),
+and so are the raft and gRPC examples. Verifying them requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint`
 installs Lean, Quint and Quint's evaluator. Java is for the bounded checks and
 temporal checks, and you install it yourself. Quint downloads Apalache at the
 first bounded check. To run just the existing Lean targets,

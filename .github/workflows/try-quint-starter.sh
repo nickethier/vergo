@@ -16,7 +16,7 @@ cd "$work/deadline"
 go mod init example.org/deadline
 vergo doctor
 vergo init-quint
-go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"
+go mod edit -replace=github.com/nickethier/vergo/pkg="$VERGO_SRC/pkg"
 go mod tidy
 
 echo "== The starter has a bug, so this check must fail"

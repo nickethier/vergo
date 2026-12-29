@@ -51,7 +51,7 @@ func TestIssuerSchedules(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	lib, err := os.ReadFile("../../../../specs/fencing.qnt")
+	lib, err := os.ReadFile("../../specs/fencing.qnt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestIssuerSchedules(t *testing.T) {
 		}
 		return strings.Replace(model, original, mutant, 1)
 	}
-	model := replace(string(source), "../../../../specs/fencing", "./fencing")
+	model := replace(string(source), "../../specs/fencing", "./fencing")
 	check := func(mutant string, witness func(issuerSnapshot, issuerSnapshot) bool) {
 		t.Helper()
 		input := opts

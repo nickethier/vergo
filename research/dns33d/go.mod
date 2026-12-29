@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/miekg/dns v1.1.74
-	github.com/nickethier/vergo v0.0.0
+	github.com/nickethier/vergo/pkg v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -12,4 +12,4 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 )
 
-replace github.com/nickethier/vergo => ../..
+replace github.com/nickethier/vergo/pkg => ../../pkg

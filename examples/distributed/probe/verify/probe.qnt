@@ -1,7 +1,7 @@
 // A client sends probe 1 at startup. Server time is independent of client
 // elapsed time. Only an explicit fire expires the current read deadline.
 module probe {
-  import network as net from "../../../../specs/network"
+  import network as net from "../../specs/network"
   type Wire = { seq: int, reply: bool, stamp: int }
   type Flight = Set[net::Packet[Wire]]
   pure def request(id: int, seq: int): net::Packet[Wire] =
