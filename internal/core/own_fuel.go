@@ -201,7 +201,7 @@ func (p *Program) plainValue(t string) bool {
 		t = r.Fields[pointerValue].Type
 		r, record = p.Records[t]
 	}
-	return carried(t) || t == errorFlag || isSequence(t) ||
+	return carried(t) || t == errorFlag || isSequence(t) || isArray(t) ||
 		record && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
 }
 

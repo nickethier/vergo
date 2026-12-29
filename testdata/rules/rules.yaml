@@ -20,6 +20,8 @@ rules:
   - {name: RuleAllowed, topic: map arguments}
   - {name: RuleAllowedMap, topic: map arguments}
   - {name: RuleAmountOffExact, topic: interfaces}
+  - {name: RuleAnnounceEach, topic: contexts and callbacks}
+  - {name: RuleAnnounceNeedsSize, topic: contexts and callbacks}
   - {name: RuleAtoiItoa, topic: examples of real code}
   - {name: RuleAuditKeeps, topic: writing to a log}
   - {name: RuleAuditNeedsLogger, topic: writing to a log, false: a method of a nil logger panics}
@@ -302,6 +304,8 @@ rules:
   - {name: RuleOrderLabelsDiffer, topic: strings}
   - {name: RuleOrdersPositive, topic: lists and recursion}
   - {name: RuleOtherOrgCannotView, topic: struct values}
+  - {name: RuleOutboxGivesUpLate, topic: contexts and callbacks}
+  - {name: RuleOutboxRetries, topic: contexts and callbacks}
   - {name: RuleOverride, topic: tables and map helpers}
   - {name: RuleOweKeepsAmounts, topic: lists changed in place}
   - {name: RuleOweTwiceOneEntry, topic: lists changed in place}
@@ -318,6 +322,8 @@ rules:
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RulePageSize, topic: examples of real code, false: the product of the page and its size can wrap around}
   - {name: RulePageSizeInRange, topic: optional values}
+  - {name: RulePalletKeyIgnoresState, topic: contexts and callbacks}
+  - {name: RulePalletKeyLength, topic: contexts and callbacks}
   - {name: RuleParcelStatus, topic: errors as values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
@@ -474,6 +480,9 @@ rules:
   - {name: RuleShelfShortens, topic: slices and loops}
   - {name: RuleShelfSlotsDiffer, topic: shifts and bit masks}
   - {name: RuleShelfStartsWithName, topic: text built in pieces}
+  - {name: RuleShipKeepsPrice, topic: contexts and callbacks}
+  - {name: RuleShipNeedsItems, topic: contexts and callbacks}
+  - {name: RuleShipStoresItems, topic: contexts and callbacks, false: the store can return without calling the function}
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
@@ -511,6 +520,9 @@ rules:
   - {name: RuleStopFitsRoute, topic: iterators}
   - {name: RuleStreamBox, topic: examples of real code}
   - {name: RuleSumEmpty, topic: slices and loops}
+  - {name: RuleSummaryAddsUp, topic: contexts and callbacks}
+  - {name: RuleSummaryErrorIsEmpty, topic: contexts and callbacks}
+  - {name: RuleSummaryWithinLimit, topic: contexts and callbacks}
   - {name: RuleSupplierNamesFew, topic: unknown dependencies, false: the offers can change between two calls}
   - {name: RuleSurchargeNotNegative, topic: functions as values, false: a very large price wraps around}
   - {name: RuleTableAdd, topic: examples of real code}

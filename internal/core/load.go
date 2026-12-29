@@ -225,35 +225,48 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 // copyRoot lowers a copy of f without function values. err says why f itself
 // has no model.
 func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
-	other, elements, problem := g.specialized(f, false, moreCopies{}, nil, false)
+	first := g.unknown != nil
+	p, again, problem := g.copyRootWith(f, err, first)
+	if problem != nil && again {
+		if q, _, other := g.copyRootWith(f, err, !first); other == nil {
+			return q, nil
+		}
+	}
+	return p, problem
+}
+
+// copyRootWith also says whether the copy depends on shares, see allHanded.
+func (g *graph) copyRootWith(f *ssa.Function, err error, shares bool) (p *Program, again bool, problem error) {
+	other, elements, problem := g.specialized(f, false, moreCopies{shares: shares}, nil, false)
+	again = elements.shares
 	var held lockError
 	if errors.As(problem, &held) {
-		return nil, problem
+		return nil, again, problem
 	}
 	partsOnly := !g.followsFunctions(f)
 	if partsOnly && elements.refused != nil && stopsAtElement(err) && sameLine(err, elements.refused) {
 		err = elements.refused // It says why the address of an element is unsupported.
 	}
 	if problem != nil && !partsOnly {
-		return nil, problem
+		return nil, again, problem
 	}
 	if other == nil {
-		return nil, err
+		return nil, again, err
 	}
-	q, problem := g.lowerCopy(f, other, elements, false, moreCopies{}, nil)
+	q, problem := g.lowerCopy(f, other, elements, false, moreCopies{shares: shares}, nil)
 	if problem == nil {
 		elements.record(q)
 		if err := elements.check(q, f.Prog.Fset); err != nil {
-			return nil, err
+			return nil, again, err
 		}
 	}
 	if problem != nil && partsOnly && !laterLine(err, problem) {
 		if elements.refused == nil && stopsAtElement(err) {
-			return nil, atElement(err, problem) // The copy got past the address of the element.
+			return nil, again, atElement(err, problem) // The copy got past the address of the element.
 		}
-		return nil, err // The error of the original names the code that the user wrote.
+		return nil, again, err // The error of the original names the code that the user wrote.
 	}
-	return q, problem
+	return q, again, problem
 }
 
 // lowerCopy lowers a copy of f. If the copy has many branches about functions,
@@ -2071,6 +2084,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 		}
 		if c, ok := inst.(*ssa.Call); ok {
+			if e := l.digestCall(env, c); e != nil {
+				env[c] = e
+				continue
+			}
 			if e := l.searchCall(env, c); e != nil {
 				env[c] = e
 				continue
