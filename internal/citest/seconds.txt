@@ -482,6 +482,7 @@ vergo TestProjectHelperDAG 8
 vergo TestProjectModules 7
 vergo TestReadOnlyReceiverVerification 11
 vergo TestReaderRules 45
+vergo TestReaderSummaryRules 60
 vergo TestRecursionRules 505
 vergo TestRecursiveCode 184
 vergo TestRegressWorkflow 10
@@ -559,4 +560,5 @@ vergo TestWholeNumberRules 130
 vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207
+vergo TestWrongReaderSummaryRules 240
 vergo TestZoneRules 200

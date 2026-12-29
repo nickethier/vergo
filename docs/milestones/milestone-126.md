@@ -101,13 +101,13 @@ Compiled Go is compared with both.
 | Stream | A reader from outside |
 | Reverse | A function that changes a slice of its caller, on its own |
 
-`binary.Write` has no model yet either. Vergo runs a rule about a parser [step by step](milestone-123.md), and it knows the lengths of lists that are put together from bytes and that a number survives being written as bytes and read again. It goes past a loop, such as one that calculates a checksum, with any result of it. It does not know yet how far a call has read the message. A rule about a long parser that needs this is often accepted but not proved within the time limit.
+`binary.Write` has no model yet either. Vergo runs a rule about a parser [step by step](milestone-123.md), and it knows the lengths of lists that are put together from bytes and that a number survives being written as bytes and read again. It goes past a loop, such as one that calculates a checksum, with any result of it. Before that, a [library for readers](../../cmd/vergo/rule_readers.lean) finds out for each function that gets a reader how far it moves the position, how long its results are, and what it does to an error that a struct keeps. It does the same for each pass of a loop, and for a struct of the package itself that holds a list and a position. The code after a call then uses only these facts.
 
 ## Effect on the benchmarks
 
 The [rules benchmark](../rule-coverage.md) gains five rules about [tags](../../testdata/rules/shop/tags.go) that a function writes into a buffer. Vergo proves the four true ones and finds a failing input for the fifth. A number that is read back from a buffer of nearly 2^63 bytes would be wrong, because `off+2` wraps around, so these proofs use the [assumption about the length of slices](milestone-131.md).
 
-It also gains eleven rules about [manifests](../../testdata/rules/shop/manifests.go). Vergo accepts all of them and proves seven. It finds a failing input for the one that is false on purpose. The other three need more time than the limit allows, or a fact about lengths that the prover does not find.
+It also gains eleven rules about [manifests](../../testdata/rules/shop/manifests.go). Vergo proves ten of them. It finds a failing input for the one that is false on purpose. Ten more rules are about parsers of [log records](../../testdata/rules/shop/examples/logrecords/logrecords_test.go), [accounts](../../testdata/rules/shop/examples/decoding/decoding_test.go), a [handshake](../../testdata/rules/shop/examples/handshakes/handshakes_test.go) and a file of [chunks](../../testdata/rules/shop/examples/chunks/chunks_test.go). Vergo proves nine. The tenth is false, but only for a file with two heads, and Vergo finds no failing input.
 
 ## Checks
 
@@ -116,6 +116,6 @@ With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 ```sh
 go test -count=1 ./internal/core -run TestParser
 go test -count=1 ./cmd/vergo -run 'TestConformance/m126'
-go test -count=1 ./cmd/vergo -run TestMessageStepRules
+go test -count=1 ./cmd/vergo -run 'TestMessageStepRules|TestReaderSummaryRules|TestWrongReaderSummaryRules'
 go test -count=1 ./internal/hunt -run 'TestPackages/(parsers|cursors|aliases)'
 ```

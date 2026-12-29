@@ -47,6 +47,7 @@ rules:
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlankPassInvalid, topic: times}
   - {name: RuleBlockedStaysOut, topic: generic types}
+  - {name: RuleBodyHasWidth, topic: binary messages, false: a second head after a body can set the width to 0}
   - {name: RuleBoundedReadAll, topic: examples of real code}
   - {name: RuleBoxSizePositive, topic: lists and recursion}
   - {name: RuleBucketAdd, topic: examples of real code}
@@ -87,6 +88,7 @@ rules:
   - {name: RuleClerkCloses, topic: tables and map helpers, false: a clerk may also sell}
   - {name: RuleCloseAddsNote, topic: lists changed in place}
   - {name: RuleCloseAlwaysWorks, topic: lists changed in place, false: the ledger can miss the customer}
+  - {name: RuleClosed, topic: binary messages}
   - {name: RuleClosedAllDay, topic: dates in time zones}
   - {name: RuleClosedDepot, topic: errors as values}
   - {name: RuleClosedEntryRefuses, topic: lists changed in place}
@@ -176,6 +178,7 @@ rules:
   - {name: RuleFileTypeOneDot, topic: strings}
   - {name: RuleFindOnlyFailsWhenAbsent, topic: examples of real code}
   - {name: RuleFindParcelError, topic: errors as values}
+  - {name: RuleFirstByte, topic: binary messages}
   - {name: RuleFirstCertificate, topic: unknown dependencies}
   - {name: RuleFirstCodeIsFirst, topic: iterators}
   - {name: RuleFirstCodeNotEmpty, topic: iterators}
@@ -233,6 +236,7 @@ rules:
   - {name: RuleInvoiceSameDay, topic: dates, false: the month after 31 January has no 31st}
   - {name: RuleJoinLonger, topic: lists and recursion}
   - {name: RuleJoinWaits, topic: lists and recursion}
+  - {name: RuleKeyFits, topic: binary messages}
   - {name: RuleKeywordsKeepOld, topic: slices and loops}
   - {name: RuleKeywordsWithinLimit, topic: slices and loops}
   - {name: RuleLabelCutOff, topic: byte readers}
@@ -298,6 +302,7 @@ rules:
   - {name: RuleMultiOption, topic: examples of real code}
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleMutateSplit, topic: examples of real code}
+  - {name: RuleNameLimit, topic: binary messages}
   - {name: RuleNamesKeepOrder, topic: examples of real code}
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleNewDeploy, topic: maps in structs}
@@ -329,6 +334,7 @@ rules:
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOpenOrClosed, topic: dates in time zones}
   - {name: RuleOpensInZone, topic: dates in time zones}
+  - {name: RuleOptionCount, topic: binary messages}
   - {name: RuleOrderDateFixed, topic: strings, false: a year can have more than four digits}
   - {name: RuleOrderDateLength, topic: strings}
   - {name: RuleOrderFilesDiffer, topic: strings}
@@ -529,9 +535,13 @@ rules:
   - {name: RuleShipsOnOpenDay, topic: dates}
   - {name: RuleShopDateIsADate, topic: dates in time zones}
   - {name: RuleShopDateIsUTC, topic: dates in time zones, false: the shop can be in another time zone}
+  - {name: RuleShortAccount, topic: binary messages}
   - {name: RuleShortCode, topic: structs in fields}
+  - {name: RuleShortHello, topic: binary messages}
+  - {name: RuleShortRecord, topic: binary messages}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleShortTitleIsText, topic: strings}
+  - {name: RuleSignature, topic: binary messages}
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleSlipFirstLine, topic: structs in loops}
   - {name: RuleSlipKeepsLines, topic: structs in loops}
