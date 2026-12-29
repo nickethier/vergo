@@ -11,7 +11,7 @@ type chain9 struct {
 	next *chain9
 }
 
-func TypedNilError(n int) bool {
+func NilErrorOfPointer(n int) bool {
 	var err error = (*nilErr)(nil)
 	var p *nilErr
 	if n > 3 {
@@ -21,10 +21,10 @@ func TypedNilError(n int) bool {
 }
 
 func NoPlaceOfRange(n int) int {
-	i, m := n, map[int]int{}
-	for i, m[i] = range []func(){nil, nil} {
+	i, m := n, map[int]*nilErr{}
+	for i, m[i] = range []*nilErr{{1}, {2}} {
 	}
-	return m[n] + i
+	return len(m) + i
 }
 
 func NoPackagePlace(n int) int {
