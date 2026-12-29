@@ -87,7 +87,13 @@ func writeWrappers(dir string) error {
 			}
 		}
 	}
-	return os.WriteFile(filepath.Join(dir, wrapperFile), []byte("package "+ps[0].Name+"\n\n"+b.String()), 0o600)
+	imports := ""
+	for _, name := range []string{"context", "iter"} { // typeName writes these.
+		if strings.Contains(b.String(), name+".") {
+			imports += "import \"" + name + "\"\n"
+		}
+	}
+	return os.WriteFile(filepath.Join(dir, wrapperFile), []byte("package "+ps[0].Name+"\n\n"+imports+"\n"+b.String()), 0o600)
 }
 
 // wrapper writes a function that calls another one, or a method if recv is not

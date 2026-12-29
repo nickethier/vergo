@@ -530,3 +530,13 @@ func CloseIt(s store, n int) (int, int) {
 	}
 	return 0, s.Num() + n
 }
+
+type key string
+
+// Who asks a context for a value. The hunt could not answer that at first.
+func Who(ctx context.Context, name string) (string, bool) {
+	if v, ok := ctx.Value(key("user")).(string); ok {
+		return v, true
+	}
+	return name, false
+}
