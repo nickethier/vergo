@@ -155,11 +155,11 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, variableTextTrust):
 		return "strings.Index returns the first position of a text, or -1, also for a text that is not a constant. Vergo did not translate its code, which is partly written in assembly. A separate proof covers Go's own code for processors without that assembly, not the assembly itself."
 	case strings.HasSuffix(assumption, compareTrust):
-		return "strings.Compare returns -1, 0 or 1 in the order of the operators < and ==. Vergo did not translate its code, which is assembly on most platforms. Tests compare it with Go."
+		return "strings.Compare returns -1, 0 or 1 in the order of the operators < and ==. Vergo did not translate its code, which is assembly on all common processors. Tests compare it with Go. A separate proof covers the plain Go version in Go's source, not the assembly itself."
 	case strings.HasSuffix(assumption, setTrust):
 		return "IndexAny, LastIndexAny and ContainsAny of packages strings and bytes find the first or last character that is in the set, as a plain loop does. Vergo did not translate their code, which uses assembly and tables of bits. Tests compare the loop with Go."
 	case strings.HasSuffix(assumption, readLimitedTrust):
-		return "io.ReadAll on an io.LimitedReader that reads from a bytes.Reader or a strings.Reader returns as many bytes as the limit allows, or all that the reader has left, and no error. Vergo did not translate its code."
+		return "io.ReadAll on an io.LimitedReader that reads from a bytes.Reader or a strings.Reader returns as many bytes as the limit allows, or all that the reader has left, and no error. Vergo did not translate its code. Separate proofs support this. They are about Go's own code with a few small changes."
 	case strings.HasSuffix(assumption, readStructTrust):
 		return "binary.Read for a struct reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing. Vergo did not translate its code."
 	case strings.HasSuffix(assumption, sliceTrust):

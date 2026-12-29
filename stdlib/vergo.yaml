@@ -71,6 +71,16 @@ targets:
     func: String
     contract: io/readall/ReadAll.lean
     proof: io/readall/Proof.lean
+  - name: io-read-limited-bytes
+    package: ./io/readall
+    func: LimitedBytes
+    contract: io/readall/LimitedReadAll.lean
+    proof: io/readall/LimitedProof.lean
+  - name: io-read-limited-strings
+    package: ./io/readall
+    func: LimitedString
+    contract: io/readall/LimitedReadAll.lean
+    proof: io/readall/LimitedProof.lean
   - name: bits-add64
     package: math/bits
     func: Add64
@@ -323,6 +333,12 @@ targets:
     platforms: [plan9/amd64]
     contract: internal/bytealg/IndexByte.lean
     proof: internal/bytealg/IndexByteProof.lean
+  # The plain Go version of strings.Compare. Every processor has assembly instead.
+  - name: strings-compare
+    package: ./internal/bytealg/compare
+    func: Compare
+    contract: internal/bytealg/compare/Compare.lean
+    proof: internal/bytealg/compare/Proof.lean
   # strings.Index only calls this function.
   - name: strings-index
     package: internal/stringslite

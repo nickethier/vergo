@@ -34,6 +34,8 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `bytealg-index-byte` | `IndexByteString` returns the first position of a byte, or -1 |
 | `io` | `io-read-all-bytes` | `ReadAll` on a `bytes.Reader` always returns, with every byte that the reader has left and no error. It leaves the reader at its end. This is about [Go's source with a few changes](#reading-everything) |
 | | `io-read-all-strings` | The same for a `strings.Reader` |
+| | `io-read-limited-bytes` | `ReadAll` on `io.LimitReader(r, n)`, where r is a `bytes.Reader`, always returns, with the next n bytes, or all that are left if there are fewer, and no error. It moves r past exactly these bytes. This too is about [Go's source with a few changes](#reading-everything) |
+| | `io-read-limited-strings` | The same for a `strings.Reader` |
 | `math` | `math-floor` | `Floor` returns the largest whole number that is not above x, with the sign of x. Infinities and NaN stay as they are |
 | | `math-ceil` | `Ceil` returns the smallest whole number that is not below x, in the same way |
 | | `math-trunc` | `Trunc` drops the fraction, in the same way |
@@ -59,6 +61,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 | `strconv` | `strconv-itoa` | `Itoa` always returns the decimal text: the digits without a zero in front, after a minus sign if the number is negative |
 | | `strconv-quote` | `Quote` always returns, without a panic, a text that starts and ends with a double quote. This covers each text s for which `3*len(s)` fits an `int`: for a longer one, Go can panic. The proof does not say what is between the quotes |
 | `strings` | `strings-cut-prefix`, `strings-cut-suffix` | `CutPrefix` and `CutSuffix` return the rest and whether the affix was there |
+| | `strings-compare` | `Compare` returns -1, 0 or 1 in the order of `<` and `==`, for texts of any length. This is about the plain Go version. [Every processor uses assembly instead](#functions-written-in-assembly) |
 | | `strings-index` | `Index` returns the first position of a text of any length, or -1. The function that does this is `Index` in `internal/stringslite` |
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
@@ -115,12 +118,12 @@ Two things are left to assume: that no other package replaces `strconv.ErrSyntax
 
 ## Reading everything
 
-`io.ReadAll` reads into the room that is left behind the end of a slice. Vergo knows the bytes of a slice, but not how much room is behind them. So the two targets for `ReadAll` are not about Go's source as it is, but about [a copy](io/readall/bytes.go) with a few small changes. For example, the copy keeps the size of a block in a variable. The loop, the sizes that it asks for and the final joining are Go's own. [readall.go](io/readall/readall.go) lists every change and says why the result stays the same.
+`io.ReadAll` reads into the room that is left behind the end of a slice. Vergo knows the bytes of a slice, but not how much room is behind them. So the four targets for `ReadAll` are not about Go's source as it is, but about [a copy](io/readall/bytes.go) with a few small changes. For example, the copy keeps the size of a block in a variable. The loop, the sizes that it asks for and the final joining are Go's own. [readall.go](io/readall/readall.go) lists every change and says why the result stays the same.
 
 How do we know that the copy is right?
 
-- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. It fails if a character differs. `TestReadAllSource` runs it on every pull request.
-- The same test compares the copy with Go's `io.ReadAll`, for lengths around the ends of the blocks.
+- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. `io.LimitedReader` is one of them. It fails if a character differs. `TestReadAllSource` runs it on every pull request.
+- The same test compares the copy with Go's `io.ReadAll`, for lengths and limits around the ends of the blocks.
 - That each change keeps the result is our argument. Lean does not check it.
 
 Go can make a block larger than `ReadAll` asks for, and does so in different ways from release to release. The proof covers every choice. It covers every length and every position of the reader:
@@ -128,14 +131,16 @@ Go can make a block larger than `ReadAll` asks for, and does so in different way
 - After `Seek`, a reader can be past its end. The result is then empty, and the reader stays where it is.
 - No method makes the position negative. If it were, Go would panic, and the proof says so.
 
+With `io.LimitReader(r, n)`, the proof covers every limit n of type `int64`. With a limit of zero or less, the result is empty and nothing moves. Otherwise the reader r stops right behind the bytes in the result, so the code can go on reading there.
+
 The proof does not cover
 
-- other readers, such as a file
+- other readers, such as a file, or a limit on top of another limit
 - running out of memory
 - a program that changes the bytes while `ReadAll` runs
 - whether an empty result is nil. The test checks that it is not
 
-When a rule of yours calls `io.ReadAll` on one of these readers, Vergo [assumes](../docs/modules.md) what the proof says: the same bytes, no error, and the same position afterwards.
+When a rule of yours calls `io.ReadAll` on one of these readers, Vergo [assumes](../docs/modules.md) what the proof says: the same bytes, no error, and the same position and limit afterwards.
 
 ## Numbers in fmt
 
@@ -208,6 +213,8 @@ The searches in strings are similar. When your code searches a string, Vergo [tr
 - **`bytealg-count`** covers the Go code that runs on WebAssembly, 32-bit x86 and a few others. For other processors, such as amd64 and arm64, we assume that the assembly gives the same answers.
 - **`bytealg-index-byte`** covers the Go code that runs on Plan 9 for amd64. All other common platforms use assembly, and we assume that it gives the same answers.
 - **`strings-index`** covers processors for which Go has no assembly to search for a longer text, such as riscv64 and 32-bit x86 and Arm. The code there finds single bytes with `IndexByteString`, which is assembly, so the proof assumes that this returns the first position. On amd64, arm64, loong64, ppc64 and s390x, `strings.Index` takes a different path through the same function and also calls assembly for longer texts. The proof does not cover that path.
+
+`strings.Compare` calls assembly on every processor that Go supports today. Go's source also has a plain Go version, for processors that have no assembly yet. **`strings-compare`** proves that this version returns exactly what Vergo [trusts](../docs/milestones/milestone-127.md). It says what the assembly is meant to do, but it is no proof about code that runs on your computer. [compare.go](internal/bytealg/compare/compare.go) has the version without any change except that it is all in one package. A test there makes the file again from the installed Go release, and compares it with `strings.Compare` on about 700,000 pairs of texts.
 
 ## Add a proof
 
