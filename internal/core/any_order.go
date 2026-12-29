@@ -92,7 +92,7 @@ func (u *copyUnit) anyOrderBefore(x *ast.RangeStmt, sorted []types.Object) []ast
 	if !c.block(x.Body.List) || len(c.exits) > 1 || c.breaks && c.loose || !c.unread() {
 		return nil
 	}
-	if out := c.copiesAll(); out != nil || !own {
+	if out := c.copiesAll(); out != nil || !own && !u.c.more.orders {
 		return out // See map_range.go for the other loops over a parameter.
 	}
 	info, pos := u.src.info, x.Pos()

@@ -1040,6 +1040,26 @@ for name, n := range Count(words) {
 
 Every early exit has to do the same, such as `return false` or `found = true; break`. Apart from that, the loop can only set a variable to one constant, count, or add up whole numbers, in variables that it does not read. Its expressions must not panic or call your functions, because the order would decide which call comes first. [Milestone 116](milestones/milestone-116.md#loops-over-a-map-of-the-function) has the details.
 
+Such a loop can also fill another map of the function, or a list that the next statement sorts:
+
+```go
+settings := map[string]any{}
+for name, v := range defaults() {
+	settings[name] = v
+}
+names := make([]string, len(settings))
+i := 0
+for name := range settings {
+	names[i] = name
+	i++
+}
+sort.Strings(names)
+```
+
+A pass can read and write the other map at its own key, or at any key if every pass stores the same constant or adds to whole numbers there. The loop must not end early, change the map that it goes over, or read what another pass wrote. Vergo rejects `lower[strings.ToLower(name)] = v`, for example, because two names can give one key, and Go picks the one that comes last.
+
+In a rule, the same holds for a loop over a parameter. A rule can therefore call `Total(m)` twice, or with a map that it made, if the order makes no difference in `Total`.
+
 ### Copy a map and sort its keys
 
 A function can work on a copy of a map, and list its keys in order:
