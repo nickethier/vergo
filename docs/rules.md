@@ -502,7 +502,7 @@ func RuleKeysDiffer(shop, a, b int) bool {
 }
 ```
 
-It uses that every text has at least one digit and that different numbers have different texts. A rule about the digits themselves stays `unproved`, and so does one about `Key(a, b) != Key(c, d)` for two pairs. Lean proves this for the code of Go 1.26 and Go 1.27 on 64-bit computers. It needs no new assumption. `fmt.Sprintf("%d", n)` gives the same text, but there Vergo [trusts the result](milestones/milestone-92.md).
+It uses that every text has at least one digit and that different numbers have different texts. A rule about the digits themselves stays `unproved`, and so does one about `Key(a, b) != Key(c, d)` for two pairs. Lean proves this for the code of Go 1.26 and Go 1.27 on 64-bit computers. It needs no new assumption. `fmt.Sprintf("%d", n)` gives the same text, but there Vergo [trusts the result](milestones/milestone-92.md). `strconv.AppendInt` and `strconv.AppendUint` with base 10 [add the same digits to a text](milestones/milestone-135.md#numbers-added-to-a-text).
 
 Vergo also proves rules about code that reads a number with `strconv.Atoi` or `strconv.ParseInt` and then checks it, such as `n, err := ParseQuantity(text); return err != nil || n >= 1 && n <= 99`. It knows what `strconv.Atoi(s)` and `strconv.ParseInt(s, 10, 64)` return for every text: the empty text gives an error, a text without an error has only digits after an optional sign, and the text that `strconv.Itoa(n)` writes gives `n` again. For another base or size, the proof shows only that these functions return without a panic, and a rule that depends on which texts are numbers stays `unproved`.
 
@@ -632,5 +632,6 @@ A length can wrap around too, but only for a slice that no computer can hold. So
 - A rule and your code can compare a slice or a map with nil, as in `if change.Tags != nil`, where nil means something else than an empty list ([details](modules.md#nil-and-empty)).
 - A rule that calls a function that Vergo cannot model is `blocked`. `vergo try` still tests it.
 - A rule can be about a function that [writes a text letter by letter](milestones/milestone-134.md), such as the code of an id: its length, how it starts, or which letters it never has.
+- A rule can say that a key such as `kind + "/" + id` [gives the same parts](milestones/milestone-135.md) when `strings.Cut` or `strings.IndexByte` takes it apart. Say in the rule that `kind` has no slash, because the rule is false without it.
 - Vergo proves most rules that shift, mask, add and compare whole numbers, such as packing fields into a word and reading them back, or setting bit `i`. Some rules with several products or quotients of unknown numbers, or with bits that mix many inputs, such as [a hash of a whole text](#rules-about-hashes), need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.

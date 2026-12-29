@@ -9,14 +9,14 @@ import (
 	"github.com/nickethier/vergo/internal/core"
 )
 
-// numberWriters are the functions that strconv.FormatInt calls for base 10 in
-// each Go release, with the tactic from DecimalText.lean that proves the result.
+// numberWriters are the functions that strconv.FormatInt and strconv.AppendUint call
+// for base 10 in each Go release. The tactics in DecimalText.lean end with the release.
 var numberWriters = []struct {
 	callees []string
-	tactic  string
+	release string
 }{
-	{[]string{"small", "formatBase10"}, "decimal_go126"},
-	{[]string{"small", "numDigits", "formatBase10"}, "decimal_go127"},
+	{[]string{"small", "formatBase10"}, "go126"},
+	{[]string{"small", "numDigits", "formatBase10"}, "go127"},
 }
 
 // numberModule is about the code that strconv.Itoa runs.
@@ -51,27 +51,37 @@ func withNumbers(p *core.Program, model, proof string) string {
 // numberFactsFor proves what each such function in p returns. The model of p is in
 // the namespace ns.
 func numberFactsFor(p *core.Program, ns, model string) string {
-	if tactic := numberTactic(p); tactic != "" && ns != "" {
-		ns = "_root_" + ns
-		decimal, same := "DecimalText.decimal", ""
-		if writesNumbers(model) {
-			decimal, same = "Vergo.decimal", "  simp only [same_decimal]\n"
-		}
-		return fmt.Sprintf(`theorem %[1]s.written : ∀ i : Int, -9223372036854775808 ≤ i ∧ i ≤ 9223372036854775807 → ∀ f : Nat, 21 ≤ f → %[1]s.implementation i f = .done (%[2]s i) := by
-%[3]s  %[4]s %[5]d %[1]s
-`, ns, decimal, same, tactic, p.Bits)
+	decimal, same := "DecimalText.decimal", ""
+	if writesNumbers(model) {
+		decimal, same = "Vergo.decimal", "  simp only [same_decimal]\n"
+	}
+	release := numberRelease(p)
+	if ns != "" && release != "" && p.Function == "FormatInt" {
+		return fmt.Sprintf(`theorem _root_%[1]s.written : ∀ i : Int, -9223372036854775808 ≤ i ∧ i ≤ 9223372036854775807 → ∀ f : Nat, 21 ≤ f → _root_%[1]s.implementation i f = .done (%[2]s i) := by
+%[3]s  decimal_%[4]s 64 _root_%[1]s
+`, ns, decimal, same, release)
+	}
+	if ns != "" && release != "" {
+		return fmt.Sprintf(`theorem _root_%[1]s.written : ∀ (dst : List (BitVec 8)) (i : BitVec 64), (0 : Int) ≤ 0 → ∀ f : Nat, 21 ≤ f → _root_%[1]s.implementation dst i f = .done (dst ++ %[2]s i.toNat) := by
+%[3]s  appended_%[4]s 64 _root_%[1]s
+`, ns, decimal, same, release)
 	}
 	var out strings.Builder
 	for i, c := range p.Callees {
 		out.WriteString(numberFactsFor(c, ns+"."+core.CalleeNamespace(i), model))
 	}
+	if ns != "" && p.Function == "AppendInt" && len(p.Callees) == 1 && p.Callees[0].Function == "AppendUint" && numberRelease(p.Callees[0]) != "" {
+		fmt.Fprintf(&out, `theorem _root_%[1]s.written : ∀ (dst : List (BitVec 8)) (i : Int), -9223372036854775808 ≤ i ∧ i ≤ 9223372036854775807 → ∀ f : Nat, 21 ≤ f → _root_%[1]s.implementation dst i f = .done (dst ++ %[2]s i) := by
+%[3]s  appended_sign _root_%[1]s _root_%[1]s.%[4]s.written
+`, ns, decimal, same, core.CalleeNamespace(0))
+	}
 	return out.String()
 }
 
-// numberTactic proves what p returns. It is empty if p does not write a number in
-// a way that Vergo knows.
-func numberTactic(p *core.Program) string {
-	if p.Bits != 64 || p.Function != "FormatInt" || !strings.HasSuffix(p.Package, "strconv") {
+// numberRelease returns the Go release whose way to write a number p has. It is
+// empty if p does not write a number in a way that Vergo knows.
+func numberRelease(p *core.Program) string {
+	if p.Bits != 64 || p.Function != "FormatInt" && p.Function != "AppendUint" || !strings.HasSuffix(p.Package, "strconv") {
 		return ""
 	}
 	var callees []string
@@ -80,7 +90,7 @@ func numberTactic(p *core.Program) string {
 	}
 	for _, w := range numberWriters {
 		if slices.Equal(callees, w.callees) {
-			return w.tactic
+			return w.release
 		}
 	}
 	return ""

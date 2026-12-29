@@ -283,6 +283,7 @@ vergo TestCallbackRules 200
 vergo TestCaseRules 200
 vergo TestChangeReplay 8
 vergo TestChangingObjectRules 36
+vergo TestChecksumRules 200
 vergo TestChoosePivotCLI 25
 vergo TestChoosePivotSourceMutation 28
 vergo TestCollectedListRules 615
@@ -426,6 +427,7 @@ vergo TestJoinRules 154
 vergo TestJoinedTextRules 459
 vergo TestKeptElementRules 174
 vergo TestKernelLimit 12
+vergo TestKeyRules 110
 vergo TestLargestElementRules 85
 vergo TestLinkedCode 289
 vergo TestLinkedRules 51
@@ -536,6 +538,7 @@ vergo TestTryCommand 8
 vergo TestUnknownCallRules 356
 vergo TestUnknownCallsAreReported 13
 vergo TestUnmodeledFieldRules 60
+vergo TestUpdateRules 130
 vergo TestValidRules 210
 vergo TestValueMethodCLI 21
 vergo TestVerificationBuiltInContractWithNamedHelper 8

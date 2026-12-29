@@ -59,7 +59,7 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 			}
 		}
 		if strings.Contains(model, "def indexByte ") {
-			values = append([]string{"index_absent"}, values...)
+			values = append([]string{"index_absent", "index_here", "index_head", "index_later"}, values...)
 		}
 		steps := "run_steps ["
 		if packsBytes(model) {
@@ -97,6 +97,19 @@ const absentByte = `theorem index_absent (xs : List (BitVec 8)) (c : BitVec 8) (
   have : xs.findIdx? (· == c) = none := by
     rw [List.findIdx?_eq_none_iff]; intro x hx; simp only [beq_eq_false_iff_ne]; intro same; exact h (same ▸ hx)
   simp only [Vergo.indexByte, this]
+theorem index_here (xs ys : List (BitVec 8)) (c : BitVec 8) (h : c ∉ xs) : Vergo.indexByte (xs ++ c :: ys) c = xs.length := by
+  have : xs.findIdx? (· == c) = none := by
+    rw [List.findIdx?_eq_none_iff]; intro x hx; simp only [beq_eq_false_iff_ne]; intro same; exact h (same ▸ hx)
+  simp [Vergo.indexByte, List.findIdx?_append, this, List.findIdx?_cons]
+theorem index_head (ys : List (BitVec 8)) (c : BitVec 8) : Vergo.indexByte (c :: ys) c = 0 := by
+  simp [Vergo.indexByte, List.findIdx?_cons]
+theorem index_later (x c : BitVec 8) (ys : List (BitVec 8)) (h : (x = c) = False) :
+    Vergo.indexByte (x :: ys) c = RuleSteps.later (Vergo.indexByte ys c) := by
+  have h : (x == c) = false := by simp only [beq_eq_false_iff_ne]; exact of_eq_false h
+  simp only [Vergo.indexByte, List.findIdx?_cons, h, Bool.false_eq_true, ↓reduceIte, RuleSteps.later]
+  cases ys.findIdx? (· == c) with
+  | none => rfl
+  | some i => simp only [Option.map_some]; split <;> omega
 `
 
 // packsBytes reports whether a model writes the bytes of numbers into a list or

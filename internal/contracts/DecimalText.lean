@@ -5,7 +5,8 @@
    is `decimal`, which the model of fmt.Sprintf uses too. This is proved here
    once, for a copy of each loop as Vergo models it. An int of the computer has
    `word` bits, which is 32 or 64. The tactics `decimal_go126` and `decimal_go127`
-   show that the functions in a model are these copies.
+   show that the functions in a model are these copies. The tactics `appended_go126`
+   and `appended_go127` do it for AppendUint.
 
    The definition and the facts from Decimal.lean come first. -/
 namespace DecimalText
@@ -56,6 +57,9 @@ theorem natAbs_big (k n : Nat) (low : k ≠ 0 → 10 ^ k ≤ n) : k < n + 1 := b
 theorem decimal_pad (k : Nat) (n : Int) (low : k ≠ 0 → 10 ^ k ≤ n.natAbs) (high : n.natAbs < 10 ^ (k + 1)) :
     decimal n = if n < 0 then 45 :: pad (k + 1) n.natAbs else pad (k + 1) n.natAbs := by
   rw [decimal, digits_pad k _ _ _ low high (natAbs_big _ _ low), List.append_nil]
+
+theorem decimal_neg (n : Int) (h : n < 0) : decimal n = 45 :: decimal (n.natAbs : Int) := by
+  rw [decimal, decimal, if_pos h, if_neg (by omega), Int.natAbs_natCast]
 
 theorem drop_set (xs : List (BitVec 8)) (i : Nat) (c : BitVec 8) (h : i < xs.length) : (xs.set i c).drop i = c :: xs.drop (i + 1) := by
   rw [List.drop_eq_getElem_cons (by simpa using h)]
@@ -370,9 +374,8 @@ theorem number_of {word : Nat} (hword : word = 32 ∨ word = 64) {O : Type} (don
       · refine congrArg done ?_
         rw [if_neg (fun h => big (by exact of_decide_eq_true h))]; first | rfl | omega
 
-/-- Prove what the model of FormatInt in Go 1.27 returns. An
-int has `word` bits, and `model` is the namespace of the model. -/
-macro "decimal_go127 " word:num model:ident : tactic => do
+/-- What the functions do that Go 1.27 calls to write a number. -/
+def parts127 (word : Lean.TSyntax `num) (model : Lean.TSyntax `ident) : Lean.MacroM (Lean.TSyntax `tactic) := do
   let inModel (n : Lean.Name) := Lean.mkIdent (model.getId ++ n)
   let limit := inModel `indexLimit
   let two := inModel `Callee0.implementation
@@ -382,11 +385,6 @@ macro "decimal_go127 " word:num model:ident : tactic => do
   let step := inModel `Callee2.step
   let loop := inModel `Callee2.run
   let table := inModel `Callee2.byteTable0
-  let ran := inModel `ran2
-  let format := inModel `implementation
-  let done := Lean.mkIdent `Vergo.Outcome.done
-  let bindOr := Lean.mkIdent `Vergo.Outcome.bindOr
-  let bind := Lean.mkIdent `Vergo.Run.bind
   `(tactic| (
   have width : $limit = 2 ^ ($word - 1) := by decide
   have hword : $word = 32 ∨ $word = 64 := by decide
@@ -407,7 +405,20 @@ macro "decimal_go127 " word:num model:ident : tactic => do
     rw [ha, written hword _ _ _ ($loop a u)
         (fun f n i xs m j ys h => by rw [$loop:ident, pass, h])
         (fun f n i xs ys h => by rw [$loop:ident, pass, h])
-        f (k + 1) u a (by omega) (by omega) (by omega) hu, List.drop_of_length_le (by omega), List.append_nil]
+        f (k + 1) u a (by omega) (by omega) (by omega) hu, List.drop_of_length_le (by omega), List.append_nil]))
+
+/-- Prove what the model of FormatInt in Go 1.27 returns. An
+int has `word` bits, and `model` is the namespace of the model. -/
+macro "decimal_go127 " word:num model:ident : tactic => do
+  let parts ← parts127 word model
+  let inModel (n : Lean.Name) := Lean.mkIdent (model.getId ++ n)
+  let ran := inModel `ran2
+  let format := inModel `implementation
+  let done := Lean.mkIdent `Vergo.Outcome.done
+  let bindOr := Lean.mkIdent `Vergo.Outcome.bindOr
+  let bind := Lean.mkIdent `Vergo.Run.bind
+  `(tactic| (
+  $parts:tactic
   intro i h f hf
   unfold $format
   by_cases tiny : 0 ≤ i ∧ i < 100
@@ -443,6 +454,48 @@ macro "decimal_go127 " word:num model:ident : tactic => do
       List.cons_append, List.nil_append, List.set_cons_zero, List.length_take, List.length_drop]
     (repeat rw [if_pos (by omega)])
     rw [List.take_succ_cons, List.take_left' size]; rfl))
+
+/-- Prove that the model of AppendUint in Go 1.27 adds the digits to a text. -/
+macro "appended_go127 " word:num model:ident : tactic => do
+  let parts ← parts127 word model
+  let inModel (n : Lean.Name) := Lean.mkIdent (model.getId ++ n)
+  let ran := inModel `ran2
+  let format := inModel `implementation
+  let done := Lean.mkIdent `Vergo.Outcome.done
+  let bindOr := Lean.mkIdent `Vergo.Outcome.bindOr
+  let bind := Lean.mkIdent `Vergo.Run.bind
+  `(tactic| (
+  $parts:tactic
+  intro dst u _ f hf
+  unfold $format
+  by_cases tiny : u.toNat < 100
+  · rw [if_pos (BitVec.lt_def.mpr tiny), int_at hword _ (by omega), small _ (by omega)]; rfl
+  obtain ⟨k, hk, count, low, high⟩ := number_of hword $done .panic u (by omega)
+  rw [← counts] at count
+  have ha : (((List.replicate 24 0 : List (BitVec 8)).take (k + 1)).drop 0).length = k + 1 := by simp; omega
+  have run := pads _ u k f ha hk high (by omega)
+  have size := pad_length (k + 1) u.toNat
+  have value : decimal (u.toNat : Int) = pad (k + 1) u.toNat := by
+    rw [decimal_pad k u.toNat (by simpa using low) (by simpa using high), if_neg (by omega), Int.natAbs_natCast]
+  rw [value, if_neg (mt BitVec.lt_def.mp tiny)]
+  simp only [count, $bindOr:ident, Int.toNat_natCast, Int.reduceToNat, List.length_replicate, run, $ran:ident, $bind:ident, List.length_append, size, List.length_take, List.length_drop]
+  (repeat rw [if_pos (by omega)])
+  rw [List.take_left' size, List.drop_zero]))
+
+/-- Prove what the model of AppendInt returns, with the theorem `written` about the
+AppendUint that it calls. -/
+macro "appended_sign " model:ident written:ident : tactic => do
+  let inModel (n : Lean.Name) := Lean.mkIdent (model.getId ++ n)
+  let format := inModel `implementation
+  `(tactic| (
+  intro dst i h f hf
+  unfold $format
+  split
+  · have e : (0 - BitVec.ofInt 64 i).toNat = i.natAbs := by
+      rw [BitVec.toNat_sub, BitVec.toNat_ofInt]; simp only [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]; omega
+    rw [($written:ident _ _ (by omega) f hf), e, decimal_neg i (by omega), List.append_assoc]; rfl
+  · have e : ((BitVec.ofInt 64 i).toNat : Int) = i := by rw [BitVec.toNat_ofInt]; omega
+    rw [($written:ident _ _ (by omega) f hf), e]; rfl))
 
 /-! ### Go 1.26 -/
 
@@ -699,21 +752,15 @@ theorem whole (same : ∀ n, more n ↔ 536870912 ≤ n.toNat) (g f : Nat) (n : 
         exact h.more z' l d
 end
 
-/-- Prove what the model of FormatInt in Go 1.26 returns. An
-int has `word` bits, and `model` is the namespace of the model. -/
-macro "decimal_go126 " word:num model:ident : tactic => do
-  let (more, same) := if word.getNat == 32 then (Lean.mkIdent ``more32, Lean.mkIdent ``more32_iff) else (Lean.mkIdent ``more64, Lean.mkIdent ``more64_iff)
+/-- What the functions do that Go 1.26 calls to write a number. -/
+def parts126 (word : Lean.TSyntax `num) (model : Lean.TSyntax `ident) : Lean.MacroM (Lean.TSyntax `tactic) := do
+  let more := if word.getNat == 32 then Lean.mkIdent ``more32 else Lean.mkIdent ``more64
   let inModel (n : Lean.Name) := Lean.mkIdent (model.getId ++ n)
   let limit := inModel `indexLimit
   let two := inModel `Callee0.implementation
-  let write := inModel `Callee1.implementation
   let step := inModel `Callee1.step
-  let loop := inModel `Callee1.run
   let table := inModel `Callee1.byteTable0
   let text := inModel `Callee1.text0
-  let ran := inModel `ran1
-  let format := inModel `implementation
-  let bind := Lean.mkIdent `Vergo.Run.bind
   `(tactic| (
   have width : $limit = 2 ^ ($word - 1) := by decide
   have hword : $word = 32 ∨ $word = 64 := by decide
@@ -724,7 +771,21 @@ macro "decimal_go126 " word:num model:ident : tactic => do
     rwa [show ((i.toNat : Nat) : Int) = i by omega] at this
   have pass : ∀ (a : Text) (u : BitVec 64) (b0 b1 : Bool) (n : BitVec 64) (i : Int) (m : BitVec 32) (t : Int) (xs : Text), $step a u b0 b1 n i m t xs = goPairs $word $more pairs pairText .next .done .panic b0 b1 n i m t xs := by
     intro a u b0 b1 n i m t xs
-    rw [← (by decide +kernel : $table = pairs), ← (by decide +kernel : $text = pairText)]; rfl
+    rw [← (by decide +kernel : $table = pairs), ← (by decide +kernel : $text = pairText)]; rfl))
+
+/-- Prove what the model of FormatInt in Go 1.26 returns. An
+int has `word` bits, and `model` is the namespace of the model. -/
+macro "decimal_go126 " word:num model:ident : tactic => do
+  let same := if word.getNat == 32 then Lean.mkIdent ``more32_iff else Lean.mkIdent ``more64_iff
+  let parts ← parts126 word model
+  let inModel (n : Lean.Name) := Lean.mkIdent (model.getId ++ n)
+  let write := inModel `Callee1.implementation
+  let loop := inModel `Callee1.run
+  let ran := inModel `ran1
+  let format := inModel `implementation
+  let bind := Lean.mkIdent `Vergo.Run.bind
+  `(tactic| (
+  $parts:tactic
   intro i h f hf
   unfold $format
   by_cases tiny : 0 ≤ i ∧ i < 100
@@ -771,5 +832,37 @@ macro "decimal_go126 " word:num model:ident : tactic => do
     rw [← e]
     simp only [Int.toNat_natCast, Int.reduceToNat, List.length_replicate, keep, List.drop_zero, run, $ran:ident, $bind:ident, size, all, out]
     (repeat rw [if_pos (by omega)])))
+
+/-- Prove that the model of AppendUint in Go 1.26 adds the digits to a text. -/
+macro "appended_go126 " word:num model:ident : tactic => do
+  let same := if word.getNat == 32 then Lean.mkIdent ``more32_iff else Lean.mkIdent ``more64_iff
+  let parts ← parts126 word model
+  let inModel (n : Lean.Name) := Lean.mkIdent (model.getId ++ n)
+  let write := inModel `Callee1.implementation
+  let loop := inModel `Callee1.run
+  let ran := inModel `ran1
+  let format := inModel `implementation
+  let bind := Lean.mkIdent `Vergo.Run.bind
+  `(tactic| (
+  $parts:tactic
+  intro dst u _ f hf
+  unfold $format
+  by_cases tiny : u.toNat < 100
+  · rw [if_pos (BitVec.lt_def.mpr tiny), int_at hword _ (by omega), small _ (by omega)]; rfl
+  obtain ⟨k, ys, hk, run, size, out, low, high⟩ := whole hword _ _ _ _ ($loop (List.replicate 24 0) u)
+    (fun f b0 b1 n i m t xs c0 c1 q j l r ys h => by rw [$loop:ident, pass, h])
+    (fun f b0 b1 n i m t xs j ys h => by rw [$loop:ident, pass, h]) $same 3 f u 24 (List.replicate 24 0) (by have := u.isLt; omega) (by omega) (by omega) (by simp) (by have := u.isLt; omega) (by omega) 0 0
+  have run : $write (List.replicate 24 0) u f = .done ((23 - k : Nat) : Int) ys := by
+    rw [show 23 - k = 24 - (k + 1) by omega]; exact run
+  have size : ys.length = 24 := by rw [size]; rfl
+  rw [show List.drop 24 (List.replicate 24 (0 : BitVec 8)) = [] from rfl, List.append_nil, show 24 - (k + 1) = 23 - k by omega] at out
+  have hk : k ≤ 23 := by omega
+  have keep : List.take 24 (List.replicate 24 (0 : BitVec 8)) = List.replicate 24 0 := rfl
+  have all := List.take_of_length_le (Nat.le_of_eq size)
+  have value : decimal (u.toNat : Int) = pad (k + 1) u.toNat := by
+    rw [decimal_pad k u.toNat (by simpa using low) (by simpa using high), if_neg (by omega), Int.natAbs_natCast]
+  rw [value, if_neg (mt BitVec.lt_def.mp tiny)]
+  simp only [Int.toNat_natCast, Int.reduceToNat, List.length_replicate, keep, List.drop_zero, run, $ran:ident, $bind:ident, size, all, out]
+  (repeat rw [if_pos (by omega)])))
 
 end DecimalText

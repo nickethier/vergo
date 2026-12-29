@@ -4829,6 +4829,18 @@ def impossible (runs : Array Ran) (goal : Expr) : TacticM (Array (Expr × (Expr 
     out := out.push (if no then p else mkNot p, close)
   return out
 
+/-- Whether a goal says that a text starts with a constant. -/
+def startsKnown (goal : Expr) : Bool :=
+  match goal.eq? with
+  | some (_, a, b) => !b.hasFVar && b.isAppOf ``List.cons && (a.find? (·.isConstOf ``List.take)).isSome && (a.find? (·.isConstOf ``HAppend.hAppend)).isSome
+  | none => false
+
+/-- A text with a constant in front starts with it, whatever a loop puts behind. -/
+macro "known_start" : tactic => `(tactic| (
+  simp only [Int.toNat_natCast, Int.toNat_zero, List.replicate_zero, List.nil_append, List.drop_zero, List.append_assoc,
+    List.cons_append, List.length_cons, List.length_nil, Nat.reduceAdd, List.take_succ_cons, List.take_zero] <;>
+    fail "the start is not a constant"))
+
 /-- Prove a goal about the results of the runs. Later attempts guess more. The
 search stops after `thousands` of heartbeats. -/
 partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (levels := [(false, 0), (false, 1), (true, 1)]) : TacticM Expr := do
@@ -4836,6 +4848,7 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
     if b.isConstOf ``Bool.true && a.isAppOfArity ``decide 2 then
       return mkApp3 (mkConst ``decide_eq_true) (a.getArg! 0) (a.getArg! 1) (← conclude runs (a.getArg! 0) thousands levels)
   let mut attempts : Array (TacticM Expr) := #[settleFact goal]
+  if startsKnown goal then attempts := #[proveBy goal `(tactic| known_start)] ++ attempts
   if (← getLCtx).any fun d => !d.isImplementationDetail && d.type.isAppOf ``RuleBuilt.Edge then
     attempts := #[proveBy goal `(tactic| within 200000 => (keep_edges; edge_rule))] ++ attempts
   if (← getLCtx).any fun d => !d.isImplementationDetail && d.type.isArrow && (flag? d.type.bindingDomain!).isSome then

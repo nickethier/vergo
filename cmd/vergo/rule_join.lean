@@ -255,6 +255,43 @@ theorem fits_pieces (c : BitVec 8) (k : Nat) (s : Text) (h : (s.length : Int) �
   refine ⟨by rw [join_split]; omega, ?_, by omega⟩
   simp only [List.length_cons, List.length_nil]; omega
 
+/-! ### Joining parts of which one has changed -/
+
+theorem total_set (xs : List Text) (i : Nat) (x : Text) : total (xs.set i x) ≤ total xs + x.length := by
+  induction xs generalizing i with
+  | nil => simp [total]
+  | cons y ys ih =>
+    cases i with
+    | zero => rw [List.set_cons_zero, total_cons, total_cons]; omega
+    | succ i => rw [List.set_cons_succ, total_cons, total_cons]; have := ih i; omega
+theorem join_size (sep : Text) {xs : List Text} (some : xs ≠ []) : (join sep xs).length = sep.length * (xs.length - 1) + total xs := by
+  match xs with
+  | x :: xs => rw [join, List.length_append, more_length, total_cons, List.length_cons, Nat.add_sub_cancel]; omega
+theorem fits_set (c : BitVec 8) (k : Nat) (s : Text) (i : Nat) (x : Text) (h : (s.length : Int) ≤ 2305843009213693951)
+    (hx : (x.length : Int) ≤ 2305843009213693951) : Fits [c] ((RuleSplit.pieces c k s).set i x) := by
+  have most := RuleSplit.pieces_most c k s
+  have some : RuleSplit.pieces c k s ≠ [] := by
+    have := RuleSplit.pieces_some c k s
+    intro e; rw [e] at this; simp at this
+  have whole := join_size [c] some
+  have now := join_size [c] (xs := (RuleSplit.pieces c k s).set i x) (by simpa using some)
+  have more := total_set (RuleSplit.pieces c k s) i x
+  rw [join_split] at whole
+  rw [List.length_set] at now
+  refine ⟨by omega, ?_, by rw [List.length_set]; omega⟩
+  simp only [List.length_cons, List.length_nil, List.length_set]; omega
+
+/-- A new first piece starts the result. -/
+theorem join_new_first (sep : Text) {xs : List Text} (x : Text) (some : 0 < xs.length) : ∃ t, join sep (xs.set 0 x) = x ++ t := by
+  match xs with
+  | y :: ys => exact ⟨_, rfl⟩
+
+theorem new_first_le (sep : Text) (xs : List Text) (x : Text) : xs.length = 0 ∨ x.length ≤ (join sep (xs.set 0 x)).length := by
+  rcases Nat.eq_zero_or_pos xs.length with h | h
+  · exact .inl h
+  · obtain ⟨t, e⟩ := join_new_first sep x h
+    exact .inr (by rw [e, List.length_append]; omega)
+
 /-! ### Joining a part of a list -/
 
 theorem total_append (xs ys : List Text) : total (xs ++ ys) = total xs + total ys := by
@@ -358,6 +395,13 @@ elab "join_facts" : tactic => do
     if let (``List.take, #[_, n, parts]) := xs.getAppFnArgs then
       if let (``RuleSplit.pieces, #[c, k, s]) := parts.getAppFnArgs then
         if sep.listLit?.any (·.2 == [c]) then learn (return mkApp4 (mkConst ``split_room) c k s n)
+    if let (``List.set, #[_, parts, i, x]) := xs.getAppFnArgs then
+      if ← withMainContext <| isDefEq i (mkNatLit 0) then
+        learn do
+          let size ← mkAppM ``List.length #[x]
+          let n := match x.listLit? with | some (_, bytes) => toExpr bytes.length | none => size
+          let none' ← mkEq (← mkAppM ``List.length #[parts]) (mkNatLit 0)
+          mkExpectedTypeHint (mkApp3 (mkConst ``new_first_le) sep parts x) (mkOr none' (← mkLe n (← mkAppM ``List.length #[e])))
     for x in all do
       let (``Option.getD, #[_, get, _]) := x.getAppFnArgs | continue
       let (``GetElem?.getElem?, #[_, _, _, _, _, l, i]) := get.getAppFnArgs | continue
@@ -381,6 +425,9 @@ elab_rules : tactic | `(tactic| join_fits) => do
       omega)))
   else if (← instantiateMVars xs).isAppOf ``RuleSplit.pieces then
     evalTactic (← `(tactic| (refine fits_pieces _ _ _ ?_; omega)))
+  else if let (``List.set, #[_, parts, _, _]) := (← instantiateMVars xs).getAppFnArgs then
+    unless parts.isAppOf ``RuleSplit.pieces do throwError "no limit"
+    evalTactic (← `(tactic| (refine fits_set _ _ _ _ _ ?_ ?_ <;> first | omega | (simp only [List.length_cons, List.length_nil]; omega))))
   else
     let numbers := (← allTerms).filterMap number? |>.filter fun n => 0 ≤ n && n < 4611686018427387904
     let numbers := (numbers.foldl (fun ns n => if ns.contains n then ns else ns.push n) #[]).qsort (· < ·)
@@ -435,6 +482,22 @@ elab "split_starts" : tactic => do
     return
   throwError "no parts"
 
+/-- Prove a goal about a result whose first piece is new. -/
+elab "new_first" : tactic => do
+  evalTactic (← `(tactic| try simp only [Int.toNat_zero, Int.toNat_natCast, List.drop_zero] at *))
+  for e in ← allTerms do
+    let (``join, #[sep, parts]) := e.getAppFnArgs | continue
+    let (``List.set, #[_, xs, i, x]) := parts.getAppFnArgs | continue
+    if e.hasLooseBVars || i.nat? != some 0 then continue
+    let (sep, xs, x) ← withMainContext do return (← Term.exprToSyntax sep, ← Term.exprToSyntax xs, ← Term.exprToSyntax x)
+    evalTactic (← `(tactic| (
+      obtain ⟨t, h⟩ := join_new_first $sep (xs := $xs) $x (by omega)
+      generalize join $sep (List.set $xs 0 $x) = text at *
+      subst h
+      first | rw [List.take_left] | (simp; done) | (simp_all; done) | (simp_all; omega))))
+    return
+  throwError "no new piece"
+
 /-- Prove a goal about how a result starts and ends. -/
 elab "join_rule" : tactic => do
   let saved ← saveState
@@ -442,6 +505,10 @@ elab "join_rule" : tactic => do
     evalTactic (← `(tactic| (
       (try simp only [decide_eq_true_eq, Int.toNat_zero, List.drop_zero] at *)
       split_starts)))
+    return
+  catch _ => saved.restore
+  try
+    evalTactic (← `(tactic| new_first))
     return
   catch _ => saved.restore
   let some e := (← allTerms).find? fun e => e.isAppOfArity ``join 2 && !e.hasLooseBVars | throwError "no result"
