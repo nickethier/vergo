@@ -15,11 +15,14 @@ import (
 	vergo_rand "math/rand/v2"
 	vergo_os "os"
 	vergo_reflect "reflect"
+	vergo_runtime "runtime"
 	vergo_slices "slices"
 	vergo_strconv "strconv"
 	vergo_strings "strings"
 	vergo_sync "sync"
 	vergo_atomic "sync/atomic"
+	vergo_testing "testing"
+	vergo_synctest "testing/synctest"
 	vergo_time "time"
 	vergo_unsafe "unsafe"
 {{- range $path, $name := .Held.Imports}}
@@ -447,6 +450,7 @@ type vergoResult struct {
 	Zeroed       []string
 	Panic        string
 	Hung         bool
+	Waits        bool // The rule ran with a clock of its own.
 	Unrepeatable bool
 	Outside      bool
 }
@@ -526,6 +530,46 @@ type vergoSearch struct {
 	lock    vergo_sync.Mutex
 	clock   bool // literal has written a time relative to vergoNow
 	current vergo_atomic.Pointer[vergoCall]
+	stopped vergo_atomic.Bool
+	// bubble is set if each call runs with a clock of its own, which moves on
+	// as soon as all goroutines of the call wait. Code that sleeps, or waits for
+	// a timer, then takes no time.
+	bubble *vergo_testing.T
+}
+
+// vergoTest returns the test that the bubbles belong to.
+var vergoTest = vergo_sync.OnceValue(func() *vergo_testing.T {
+	ts := make(chan *vergo_testing.T)
+	go vergo_testing.Main(func(_, _ string) (bool, error) { return true, nil }, []vergo_testing.InternalTest{{"{{"}}Name: "Vergo", F: func(t *vergo_testing.T) {
+		ts <- t
+		select {} // The driver ends the process.
+	}}}, nil, nil)
+	return <-ts
+})
+
+// vergoGoroutine returns the start of the text about the current goroutine in
+// a stack trace, as in "goroutine 7 [".
+func vergoGoroutine() string {
+	b := make([]byte, 64)
+	name, _, _ := vergo_strings.Cut(string(b[:vergo_runtime.Stack(b, false)]), "[")
+	return name + "["
+}
+
+// waits reports whether the goroutine of the call c waits for a timer or for
+// another goroutine.
+func (c *vergoCall) waits() bool {
+	name := c.goroutine.Load()
+	if name == nil {
+		return false
+	}
+	b := make([]byte, 1<<20)
+	_, state, _ := vergo_strings.Cut("\n"+string(b[:vergo_runtime.Stack(b, true)]), "\n"+*name)
+	for _, wait := range []string{"sleep", "select", "chan receive", "chan send", "sync.WaitGroup.Wait", "sync.Cond.Wait"} {
+		if vergo_strings.HasPrefix(state, wait) {
+			return true
+		}
+	}
+	return false
 }
 
 // The search tries two values of this type: the background context, and one that
@@ -709,13 +753,39 @@ type vergoField struct {
 }
 
 type vergoCall struct {
-	args  []vergo_reflect.Value
-	start vergo_time.Time
+	args      []vergo_reflect.Value
+	start     vergo_time.Time
+	goroutine vergo_atomic.Pointer[string]
+	patience  vergo_time.Duration
 }
 
+// vergoPatience is how long a call can wait before the search starts again with
+// bubbles.
+const vergoPatience = 100 * vergo_time.Millisecond
+
+// vergoStuck describes a call that waits forever.
+const vergoStuck = "waits for something that never happens"
+
+const vergoForeign = "The code waits for something that was made before the rule ran, such as a channel in a package variable."
+
 func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
-	res := vergoResult{Name: rule.name, Status: "passed", Early: make([]int, rule.early)}
-	s := &vergoSearch{cfg: cfg, rule: rule, noNil: rule.nonNil, near: cfg.Near[rule.name], fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}, held: map[vergo_reflect.Type][]vergo_reflect.Type{}, runs: map[vergo_reflect.Type]bool{}}
+	vergoNow = vergo_time.Now()
+	res, waits := vergoTryIn(cfg, rule, nil)
+	if waits {
+		t := vergoTest()
+		// All bubbles start at the same time.
+		vergo_synctest.Test(t, func(*vergo_testing.T) { vergoNow = vergo_time.Now() })
+		res, _ = vergoTryIn(cfg, rule, t)
+		res.Waits = true
+	}
+	return res
+}
+
+// vergoTryIn tries a rule, in bubbles unless t is nil. Without them it stops when
+// a call waits.
+func vergoTryIn(cfg vergoConfig, rule vergoRule, t *vergo_testing.T) (res vergoResult, waits bool) {
+	res = vergoResult{Name: rule.name, Status: "passed", Early: make([]int, rule.early)}
+	s := &vergoSearch{bubble: t, cfg: cfg, rule: rule, noNil: rule.nonNil, near: cfg.Near[rule.name], fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}, held: map[vergo_reflect.Type][]vergo_reflect.Type{}, runs: map[vergo_reflect.Type]bool{}}
 	if s.separators = vergoSeparators(s.near.Strings); len(s.separators) == 0 {
 		s.separators = vergoSeparators(cfg.Constants.Strings)
 	}
@@ -734,7 +804,7 @@ func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 		}
 		if why := s.unsupported(t, seen, &res.Zeroed); why != "" {
 			res.Status, res.Message = "unsupported", vergo_fmt.Sprintf("input %d: %s", i+1, why)
-			return res
+			return res, false
 		}
 	}
 	done := make(chan vergoResult, 1)
@@ -744,18 +814,35 @@ func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 	for {
 		select {
 		case res = <-done:
-			return res
+			return res, false
 		case <-tick.C:
-			if call := s.current.Load(); call != nil && vergo_time.Since(call.start) > cfg.CallLimit {
+			call := s.current.Load()
+			if call == nil {
+				continue
+			}
+			took := vergo_time.Since(call.start)
+			if t == nil && took > call.patience {
+				call.patience *= 4 // A stack trace takes long if the stack is deep.
+				if call.waits() {
+					s.stopped.Store(true)
+					return res, true
+				}
+			}
+			if took > cfg.CallLimit {
 				select {
 				case res = <-done:
-					return res
+					return res, false
 				default:
+				}
+				s.stopped.Store(true)
+				if t != nil && call.waits() {
+					res.Status, res.Message = "unsupported", vergoForeign
+					return res, false
 				}
 				res.Status, res.Hung = "broken", true
 				res.Panic = "did not finish within " + cfg.CallLimit.String()
 				s.describe(&res, call.args)
-				return res
+				return res, false
 			}
 		}
 	}
@@ -786,6 +873,13 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 		res.Tried++
 		vergoSite.Store(0)
 		bad, why := s.fails(args)
+		if s.stopped.Load() {
+			return res // Nobody waits for the result.
+		}
+		if vergo_strings.Contains(why, "outside bubble") {
+			res.Status, res.Message = "unsupported", vergoForeign
+			return res
+		}
 		if !bad {
 			// Another rule that this one calls may have more early returns.
 			if site := vergoSite.Load(); site != 0 && site <= int64(len(res.Early)) {
@@ -809,6 +903,7 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 			args = s.shrink(args)
 			_, res.Panic = s.fails(args)
 		}
+		res.Hung = res.Panic == vergoStuck
 		s.describe(&res, args)
 		return res
 	}
@@ -822,14 +917,29 @@ func (s *vergoSearch) fails(args []vergo_reflect.Value) (bad bool, why string) {
 	for _, v := range args {
 		vergoForget(v)
 	}
-	s.current.Store(&vergoCall{args, vergo_time.Now()})
+	call := &vergoCall{args: args, start: vergo_time.Now(), patience: vergoPatience}
+	s.current.Store(call)
 	defer s.current.Store(nil)
-	defer func() {
-		if e := recover(); e != nil {
-			bad, why = true, "panic: "+vergo_fmt.Sprint(e)
-		}
-	}()
-	return !s.fn.Call(in)[0].Bool(), ""
+	run := func() {
+		name := vergoGoroutine()
+		call.goroutine.Store(&name)
+		defer func() {
+			if e := recover(); e != nil {
+				bad, why = true, "panic: "+vergo_fmt.Sprint(e)
+			}
+		}()
+		bad, why = !s.fn.Call(in)[0].Bool(), ""
+	}
+	if s.bubble == nil {
+		run()
+		return bad, why
+	}
+	// A bubble panics if all its goroutines wait forever. That matters only for
+	// the one that calls the rule.
+	defer func() { _ = recover() }()
+	bad, why = true, vergoStuck
+	vergo_synctest.Test(s.bubble, func(*vergo_testing.T) { run() })
+	return bad, why
 }
 
 func (s *vergoSearch) describe(res *vergoResult, args []vergo_reflect.Value) {
