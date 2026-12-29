@@ -8,6 +8,7 @@
 //
 // With -since it also builds that version of Vergo, tries it on the rules that
 // this one does not settle, and fails if the older one settles any of them.
+// Add -part 1/4 to do that for the first of four parts of the rules.
 //
 // With -native, the results are for the platform it runs on instead of
 // linux/amd64. It fails if a rule that the page calls settled is not settled
@@ -76,24 +77,33 @@ func main() {
 	since := flag.String("since", "", "fail if this version, such as a release tag, settles more of the rules")
 	native := flag.Bool("native", false, "use this computer's platform and compare with "+reportFile)
 	only := flag.String("run", "", "with -native, check only the rules that match this regular `expression`")
+	part := flag.String("part", "", "with -since, check only this part of the rules, such as 1/4")
 	flag.Parse()
-	if err := run(*write, *since, *native, *only); err != nil {
+	if err := run(*write, *since, *native, *only, *part); err != nil {
 		fmt.Fprintln(os.Stderr, "rulebench:", err)
 		os.Exit(1)
 	}
 }
 
-func run(write bool, since string, native bool, only string) error {
+func run(write bool, since string, native bool, only, part string) error {
 	if native && (write || since != "") || !native && only != "" {
 		return errors.New("-write and -since need every rule on linux/amd64, so they exclude -native and -run, and -run needs -native")
 	}
-	selected, err := regexp.Compile(only)
-	if err != nil {
-		return err
+	if part != "" && since == "" {
+		return errors.New("-part needs -since")
 	}
 	pins, err := readPins(pinFile)
 	if err != nil {
 		return fmt.Errorf("run rulebench from the repository root: %w", err)
+	}
+	if part != "" {
+		if only, err = partOf(pins, part); err != nil {
+			return err
+		}
+	}
+	selected, err := regexp.Compile(only)
+	if err != nil {
+		return err
 	}
 	work, err := os.MkdirTemp("", "vergo-rulebench-*")
 	if err != nil {
@@ -163,11 +173,30 @@ func run(write bool, since string, native bool, only string) error {
 	if since == "" || len(names) == 0 {
 		return nil
 	}
-	before, err := verify(older, "^("+strings.Join(names, "|")+")$", "5m")
+	before, err := verify(older, exactly(names), "5m")
 	if err != nil {
 		return fmt.Errorf("%s: %w", since, err)
 	}
 	return lost(since, before, results)
+}
+
+// exactly returns a regular expression for these rules and no others.
+func exactly(names []string) string {
+	return "^(" + strings.Join(names, "|") + ")$"
+}
+
+// partOf returns a regular expression for one part of the rules, such as 1/4.
+// Every rule is in exactly one of the parts.
+func partOf(pins []pin, part string) (string, error) {
+	var i, n int
+	if _, err := fmt.Sscanf(part, "%d/%d", &i, &n); err != nil || part != fmt.Sprintf("%d/%d", i, n) || i < 1 || i > n || n > len(pins) {
+		return "", fmt.Errorf("-part %s is not a part such as 1/4", part)
+	}
+	var names []string
+	for at := i - 1; at < len(pins); at += n {
+		names = append(names, pins[at].Name)
+	}
+	return exactly(names), nil
 }
 
 // build builds the vergo command of the checkout in dir.
