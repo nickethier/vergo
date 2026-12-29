@@ -58,7 +58,7 @@ The comment above each rule is shown with its result, so write it for the people
 
 The outputs are `summary`, the summary as Markdown, and `report`, the path of the JSON result.
 
-The action needs Go 1.26 or newer and a Linux or macOS runner. It is tested on Linux only. It checks Go rules and, with `quint`, the targets in `vergo.yaml` that use a Quint model. For the other targets, see [Run in CI](../README.md#run-in-ci).
+The action needs Go 1.26 or newer and a Linux or macOS runner. Changes to it are tested on Linux only. On macOS we tried it once, on an Intel Mac with the source of v0.4.0 and a Quint model, and it gave the same result. It checks Go rules and, with `quint`, the targets in `vergo.yaml` that use a Quint model. For the other targets, see [Run in CI](../README.md#run-in-ci).
 
 ## Test against Quint models
 
