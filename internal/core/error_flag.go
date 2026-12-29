@@ -36,6 +36,7 @@ const (
 	erasedSets        // not translated, see setTrust
 	erasedCompare     // not translated, see compareTrust
 	erasedLog         // not translated, see logTrust
+	erasedDigest      // see DigestText
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

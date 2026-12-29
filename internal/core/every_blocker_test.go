@@ -44,7 +44,7 @@ func Calls(xs []string, i int) string {
 
 func Waits(ctx context.Context, x int) int {
 	select {
-	case <-ctx.Done(): // Waits
+	case <-ctx.Done():
 		hits = 1 // Waits
 	default:
 	}

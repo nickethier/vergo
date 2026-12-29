@@ -14,7 +14,7 @@ func TestIteratorRejections(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for dir, functions := range map[string]map[string]string{
 		"../../testdata/conformance/m116_iterators": {
-			"Finished": yield, "Every": "a loop over an iterator that Vergo does not know", "First": order, "Stopped": order, "Inverse": order,
+			"Finished": yield, "First": order, "Stopped": order, "Inverse": order,
 		},
 		"../hunt/testdata/iterators": {"Forever": yield, "Goto": "goto beside function values", "Cleanup": yield},
 		"../hunt/testdata/orders": {

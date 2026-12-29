@@ -3,9 +3,11 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -93,6 +95,93 @@ func huntAnswers(h *huntResult) {
 		f.all()
 	}
 	h.Answers = huntParts
+}
+
+// huntTimes is how often the method calls the function that it gets.
+func huntTimes(method string) int {
+	kept, ok := huntKept[method]
+	if !ok {
+		kept = reflect.ValueOf(int(huntSeed>>3) & 3)
+		huntKept[method] = kept
+		huntParts[method] = append(huntParts[method], huntPart{Value: huntDumpValue(kept)})
+	}
+	return int(kept.Int())
+}
+
+var _ iter.Seq[int]
+
+// huntContext is a context that is done or not from the start.
+type huntContext struct{}
+
+func (huntContext) Deadline() (at time.Time, ok bool) { return }
+func (huntContext) Value(any) any                     { return nil }
+func (huntContext) Err() (err error)                  { huntAnswer("Context.Err", 0, &err); return }
+
+func (c huntContext) Done() <-chan struct{} {
+	done := make(chan struct{})
+	if c.Err() != nil {
+		close(done)
+	}
+	return done
+}
+
+var _ context.Context = huntContext{}
+
+// huntSpoil changes what a method got. The model must not read it again.
+func huntSpoil(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		for _, kept := range huntKept {
+			if kept.Kind() == reflect.Pointer && kept.Pointer() == v.Pointer() {
+				return // It belongs to an answer.
+			}
+		}
+		huntReplace(v.Elem())
+	case reflect.Slice:
+		if array, ok := huntArray[v.Type()]; ok && v.Cap() != 0 {
+			first := v.Slice(0, v.Cap())
+			at, from := first.Pointer(), array.Pointer()
+			if at >= from && at < from+uintptr(array.Len())*v.Type().Elem().Size() {
+				return
+			}
+		}
+		for i := range v.Len() {
+			huntReplace(v.Index(i))
+		}
+	case reflect.Map:
+		for _, key := range v.MapKeys() {
+			v.SetMapIndex(key, reflect.Value{})
+		}
+		if v.IsValid() && !v.IsNil() {
+			key, elem := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+			huntReplace(key)
+			huntReplace(elem)
+			v.SetMapIndex(key, elem)
+		}
+	}
+}
+
+func huntReplace(v reflect.Value) {
+	v = reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
+	switch v.Kind() {
+	case reflect.Bool:
+		v.SetBool(!v.Bool())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(v.Int()*5 + 77) // Also after several calls, it is not the old value.
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(v.Uint()*5 + 77)
+	case reflect.String:
+		v.SetString(v.String() + "~")
+	case reflect.Struct:
+		for i := range v.NumField() {
+			huntReplace(v.Field(i))
+		}
+	case reflect.Slice, reflect.Pointer, reflect.Map:
+		huntSpoil(v)
+	}
 }
 
 func huntAnswer(method string, result int, p any) {
