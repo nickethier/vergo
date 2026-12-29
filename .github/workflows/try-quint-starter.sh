@@ -14,7 +14,7 @@ vergo setup -quint -lean=false -guide=false -yes
 mkdir "$work/deadline"
 cd "$work/deadline"
 go mod init example.org/deadline
-vergo doctor || echo "doctor fails without Lean, which this test does not install"
+vergo doctor
 vergo init-quint
 go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"
 go mod tidy

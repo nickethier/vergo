@@ -359,7 +359,11 @@ func (w outlineWalk) walk(e *outlineExpr, in []outlineStep, depth int) ([]outlin
 			out := make([]outlineStep, len(in))
 			for i, s := range in {
 				if slices.ContainsFunc(s.picks, func(p OutlineVar) bool { return p.Name == pick.Name }) {
-					return nil, fmt.Errorf("two nondet picks in one step are both named %q. Rename one", pick.Name)
+					where := "one step"
+					if s.label != "" {
+						where = "the action " + s.label
+					}
+					return nil, fmt.Errorf("two nondet picks in %s are both named %q. If one of them is in step, move it into the actions that use it. Otherwise rename one", where, pick.Name)
 				}
 				out[i] = outlineStep{s.label, append(slices.Clone(s.picks), pick), s.conditional}
 			}

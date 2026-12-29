@@ -5,6 +5,22 @@ import (
 	"math/big"
 )
 
+// NoFailure says in a sentence how well a rule without a failing input was
+// tested.
+func NoFailure(tried, early int) string {
+	text := fmt.Sprintf("No failing input in %d tries.", tried)
+	switch rest := tried - early; {
+	case !Barely(tried, early):
+	case rest == 0:
+		text += " But all of them ended at an early return true, so the rest of the rule was never checked."
+	case rest == 1:
+		text += " But only 1 of them got past an early return true."
+	default:
+		text += fmt.Sprintf(" But only %d of them got past an early return true.", rest)
+	}
+	return text
+}
+
 // Note describes an integer next to a type limit, which people rarely
 // recognize on sight. It is empty for other values.
 func (in Input) Note() string {

@@ -57,11 +57,15 @@ func TestModuleSetup(t *testing.T) {
 		t.Fatal(err, string(b))
 	}
 	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin"))
-	moduleJSON(t, "lean_unavailable", "doctor")
+	if raw := moduleJSON(t, "", "doctor"); !strings.Contains(string(raw), `"lean":"unavailable"`) || !strings.Contains(string(raw), `"lean_error":"Lean 4.22.0 is not installed`) {
+		t.Fatalf("%s", raw)
+	}
+	moduleJSON(t, "lean_unavailable", "doctor", "-require-lean")
+	moduleJSON(t, "invalid_arguments", "doctor", "extra")
 	// The tools can be checked outside a module.
 	t.Chdir(t.TempDir())
 	var out bytes.Buffer
-	if err := run([]string{"doctor"}, &out); err == nil || !strings.Contains(err.Error(), "Lean") || !strings.Contains(out.String(), "Module   none here. Run vergo doctor inside a Go module") {
+	if err := run([]string{"doctor"}, &out); err != nil || !strings.Contains(out.String(), "Only proofs need it") || !strings.Contains(out.String(), "Module   none here. Run vergo doctor inside a Go module") {
 		t.Fatal(err, out.String())
 	}
 }
@@ -76,7 +80,11 @@ func TestDoctorBrokenLean(t *testing.T) {
 	t.Chdir("../../testdata/module")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
-	err := run([]string{"doctor"}, io.Discard)
+	var out bytes.Buffer
+	if err := run([]string{"doctor"}, &out); err != nil || !strings.Contains(out.String(), "No version is set for command lean") {
+		t.Errorf("%v\n%s", err, &out)
+	}
+	err := run([]string{"doctor", "-require-lean"}, io.Discard)
 	if err == nil {
 		t.Fatal("doctor accepts a lean that does not run")
 	}

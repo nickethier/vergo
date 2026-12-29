@@ -24,7 +24,7 @@ A proof can now assume that slices have fewer than 2<sup>56</sup> elements. It i
 * **Only where it is certain.** Each element has to take at least one byte. Go can make a `[]struct{}` of any length, so a rule about one gets no limit. It also applies only to 64-bit targets.
 * **All slices of the input.** That includes slices of structs, slices in the fields of a struct, and slices of slices. It does not include maps.
 
-For a rule that turns the index of a word into the number of a flag, the first attempt gets fewer steps, so that both fit in the time limit of two minutes.
+For a rule that turns the index of a word into the number of a flag, the first attempt gets fewer steps, so that both fit in the time limit of two minutes. It keeps all of them if the rule compares a length with a large constant, because it then hardly ever needs the assumption.
 
 Vergo also looks through the result of a call that can panic in rules without loops. It did not see before that `len(words) * 64` is at least `len(words)` if a function returned the product.
 

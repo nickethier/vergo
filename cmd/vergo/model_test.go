@@ -66,6 +66,7 @@ func TestModelQuint(t *testing.T) {
 	}{
 		{"sim", "sim", modelTestSpec, "good", "first,second", "simulated", "simulated", []bool{true, true}, nil},
 		{"vacuous", "sim", strings.Replace(modelTestSpec, "x' = x + 1", "x' = x", 1), "good", "first,second", "vacuous_spec", "simulated", []bool{false, false}, []string{"first", "second"}},
+		{"no steps", "sim", strings.Replace(modelTestSpec, "x' = x + 1", "all { x < 0, x' = x }", 1), "good", "", "vacuous_spec", "simulated", nil, nil},
 		{"sim refutation", "sim", modelTestSpec, "bad", "", "refuted", "simulated", nil, nil},
 		{"verify", "verify", modelTestSpec, "good", "", "checked_bounded", "checked_bounded", nil, nil},
 		{"verify refutation", "verify", modelTestSpec, "bad", "", "refuted", "checked_bounded", nil, nil},

@@ -10,8 +10,10 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"go/version"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -174,6 +176,10 @@ func connectModule(root string, args []string) (any, string, error) {
 		return nil, "", moduleError("model_error", fmt.Errorf("the model breaks its own invariant, so vergo connect wrote nothing\n\n%s\n\n%s", modelSteps(sim.Failure.ITF), invariantAdvice(*invariant)))
 	}
 
+	if sim != nil && sim.Longest == 0 {
+		return nil, "", moduleError("model_error", errors.New(quint.NoSteps+"\nvergo connect wrote nothing"))
+	}
+
 	name := path.Join(pkgDir, strings.ToLower(model.Module)+"_mbt_test.go")
 	saved := path.Join(pkgDir, file.RegressionsDir)
 	if err := writeConnection(root, name, code, saved, targets); err != nil {
@@ -198,6 +204,7 @@ func connectModule(root string, args []string) (any, string, error) {
 	if helpers {
 		fmt.Fprintf(&human, " See %s\n", messagesGuide)
 	}
+	raises := ""
 	human.WriteString("\nNext, fill in each TODO in that file. Then run:\n\n")
 	if !requiresLibrary(root) {
 		note, link := linkLibrary(debug.ReadBuildInfo())
@@ -205,12 +212,53 @@ func connectModule(root string, args []string) (any, string, error) {
 			fmt.Fprintf(&human, "  %s\n", note)
 		}
 		report.Commands = append(report.Commands, link, "go mod tidy")
+		raises = raisesGo(root)
 	}
 	report.Commands = append(report.Commands, "vergo verify "+strings.Join(report.Targets, " "))
 	for _, c := range report.Commands {
 		fmt.Fprintf(&human, "  %s\n", c)
 	}
+	if raises != "" {
+		fmt.Fprintf(&human, "\n%s\n", raises)
+	}
+	if !ignoresResults(root) {
+		human.WriteString("\nAdd .vergo/ to .gitignore. Vergo keeps its results and failures there.\n")
+	}
 	return report, human.String(), nil
+}
+
+// libraryGo is the go line of the go.mod with pkg/mbt.
+const libraryGo = "1.26.0"
+
+const ownModuleGuide = "https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#keep-the-test-in-a-module-of-its-own"
+
+// raisesGo warns that the test library needs a newer Go than the module. A
+// library passes that on to everyone who imports it.
+func raisesGo(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	mod, err := modfile.ParseLax("go.mod", data, nil)
+	if err != nil {
+		return ""
+	}
+	has := "1.16"
+	if mod.Go != nil {
+		has = mod.Go.Version
+	}
+	if version.Compare(version.Lang("go"+has), version.Lang("go"+libraryGo)) >= 0 {
+		return ""
+	}
+	return fmt.Sprintf("These commands raise the go line in go.mod from %s to %s, because the test library needs it. If other people import your module, keep the model and its test in a module of their own instead. See %s", has, libraryGo, ownModuleGuide)
+}
+
+// ignoresResults looks for .vergo in .gitignore. Without Git it does not matter.
+func ignoresResults(root string) bool {
+	if err := exec.Command("git", "-C", root, "rev-parse", "--is-inside-work-tree").Run(); err != nil {
+		return true
+	}
+	return exec.Command("git", "-C", root, "check-ignore", "-q", ".vergo/x").Run() == nil
 }
 
 func count(n int, noun string) string {
@@ -530,6 +578,14 @@ func (file *connectFile) record(t quint.Type) *connectRecord {
 
 // typeComment shows a type as the model writes it.
 func (file *connectFile) typeComment(t quint.Type) string {
+	text := file.quintType(t)
+	if t.Kind == "set" && t.Elem != nil && t.Elem.Kind == "tup" {
+		text += ", from itf.SetOf of itf.Tuple values"
+	}
+	return text
+}
+
+func (file *connectFile) quintType(t quint.Type) string {
 	switch t.Kind {
 	case "int", "bool", "str":
 		return ""
