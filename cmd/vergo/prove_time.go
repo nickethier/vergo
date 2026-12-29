@@ -77,6 +77,13 @@ func timeFacts(model string) string {
 	return strings.ReplaceAll(text, "TIME", m[1])
 }
 
+// moreSteps raises the limits of rule_proof.lean for rules about dates. Their
+// proofs have many small lemmas, and Lean counts the steps of checking each one.
+var moreSteps = strings.NewReplacer(
+	"maxHeartbeats := 300000 * 1000", "maxHeartbeats := 900000 * 1000",
+	"set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 4000000\n",
+)
+
 // withTimes makes a proof with timeFacts import the steps that use them.
 func withTimes(model, proof string, library libraries) (string, libraries) {
 	if !usesTimes(model) || !strings.Contains(proof, "\nnamespace RuleTimes\n") {
@@ -84,6 +91,7 @@ func withTimes(model, proof string, library libraries) (string, libraries) {
 	}
 	library = append(library[:len(library):len(library)], timeModule)
 	if usesDates(model) {
+		proof = moreSteps.Replace(proof)
 		return "import RuleTime\nimport RuleCalendar\n" + proof, append(library, calendarModule)
 	}
 	return "import RuleTime\n" + proof, library
