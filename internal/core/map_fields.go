@@ -4,6 +4,7 @@ import (
 	"errors"
 	"go/types"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -17,32 +18,71 @@ import (
 const changesHeldMap = "map that changes after something else can hold it"
 
 // mapField reports whether a struct field of type t can have the model of a map.
-// Its elements are atoms or structs of atoms.
-func mapField(t types.Type) bool {
+// covers says which interfaces have a model, and leads whether a struct leads
+// back to the one with the field.
+func mapField(t types.Type, covers, leads func(types.Type) bool) bool {
+	return mapOf(t, covers, leads, nil)
+}
+
+func mapOf(t types.Type, covers, leads func(types.Type) bool, outer []types.Type) bool {
 	m, ok := types.Unalias(t).Underlying().(*types.Map)
-	if !ok || !mapKey(primitive(m.Key())) {
+	return ok && mapKey(primitive(m.Key())) && fieldElement(m.Elem(), covers, leads, outer)
+}
+
+// fieldElement reports whether a map in a struct can have elements of type t. A
+// struct needs a model for each of its fields.
+func fieldElement(t types.Type, covers, leads func(types.Type) bool, outer []types.Type) bool {
+	t = types.Unalias(t)
+	if len(outer) == maxIRDepth || slices.Contains(outer, t) {
 		return false
 	}
-	if mapAtom(primitive(m.Elem())) {
-		return true
+	if p := primitive(t); p != "" {
+		return mapAtom(p) || isSlice(p) || isArray(p) && len(outer) != 0
 	}
-	if empty, ok := types.Unalias(m.Elem()).(*types.Struct); ok && empty.NumFields() == 0 {
-		return true // a set
+	if covers != nil && covers(t) {
+		return leads == nil || !leads(t)
 	}
-	named, ok := types.Unalias(m.Elem()).(*types.Named)
-	if !ok || !packageType(named) {
-		return false
-	}
-	st, ok := named.Underlying().(*types.Struct)
-	if !ok {
-		return false
-	}
-	for f := range st.Fields() {
-		if !mapAtom(primitive(f.Type())) {
+	outer = append(slices.Clip(outer), t)
+	switch u := t.Underlying().(type) {
+	case *types.Map:
+		return mapOf(t, covers, leads, outer)
+	case *types.Slice:
+		return listLeaf(u.Elem()) || isStruct(u.Elem()) && fieldElement(u.Elem(), covers, leads, outer)
+	case *types.Struct:
+		named, ok := t.(*types.Named)
+		if !ok {
+			return u.NumFields() == 0 // a set
+		}
+		if !declaredType(named) || leads != nil && leads(t) {
 			return false
 		}
+		if isTime(named) {
+			return true
+		}
+		for f := range u.Fields() {
+			if !fieldElement(f.Type(), covers, leads, outer) {
+				return false
+			}
+		}
+		return true
 	}
-	return true
+	return false
+}
+
+func isStruct(t types.Type) bool {
+	_, ok := types.Unalias(t).Underlying().(*types.Struct)
+	return ok
+}
+
+// mapField is mapField for a field of the struct holder.
+func (s *skipSet) mapField(holder, t types.Type) bool {
+	if !isGoMap(t) {
+		return false
+	}
+	covers := func(t types.Type) bool { return s.variants.covers(t) || s.values && valuePointer(t) != nil }
+	return mapField(t, covers, func(t types.Type) bool {
+		return s.reachesStruct(t, types.Unalias(holder))
+	})
 }
 
 // unmodeledMap matches a refusal of a map field, also in a called function.

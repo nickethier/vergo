@@ -28,6 +28,9 @@ import (
 //go:embed Sort.lean
 var sortSupport string
 
+//go:embed Compact.lean
+var compactSupport string
+
 const (
 	sortedList = "sort"
 	// Go code cannot import a path with a space.
@@ -42,6 +45,31 @@ func SlicesSort[S ~[]E, E any](x S) S {
 		x[0] = x[0]
 	}
 	return x
+}
+
+func SliceReverse[S ~[]E, E any](x S) S {
+	if len(x) != 0 {
+		x[0] = x[0]
+	}
+	return x
+}
+
+func SliceCompact[S ~[]E, E comparable](x S) S {
+	if len(x) != 0 {
+		x[0] = x[0]
+	}
+	return x
+}
+
+func SlicesSortFloats[S ~[]E, E ~float32 | ~float64](x S) S {
+	if len(x) != 0 && floatLess(x[0], x[0]) {
+		x[0] = x[0]
+	}
+	return x
+}
+
+func floatLess[E ~float32 | ~float64](a, b E) bool {
+	return a != a && b == b || a < b
 }
 
 func SlicesSortFunc[S ~[]E, E any](x S, cmp func(a, b E) int) S {
@@ -76,16 +104,37 @@ func SortSliceStable[S ~[]E, E any](x S, less func(a, b E) bool) S {
 // sorter is a sort function of Go.
 type sorter struct {
 	stand string // the function above that stands for it
-	order string // what it promises, a definition in Sort.lean
+	order string // what it promises, a definition in Sort.lean, or reversal or compaction
 	// number tells the functions apart whose order of ties can differ.
 	number int
-	places bool // the comparison takes indexes
+	places bool // the comparison returns a bool, and takes indexes if it is an argument
 }
 
+// floatSort stands for slices.Sort, sort.Float64s and the like on floating-point
+// numbers. Its comparison is the one that package cmp documents: a NaN comes
+// before every number. So all NaNs are tied and so are 0 and -0, and Go does not
+// say in which order they end up.
+const floatSort = "slices.Sort for floating-point numbers"
+
+// compares reports whether a function of the model says which of two elements
+// comes first.
+func (s sorter) compares() bool { return s.order == "unstable" || s.order == "stable" }
+
+// Two functions that do not sort also change a slice in place. They have
+// definitions of their own instead of an assumption.
+const (
+	reversal   = "reverse"
+	compaction = "compact"
+)
+
 var sorters = map[string]sorter{
+	"slices.Reverse":        {stand: "SliceReverse", order: reversal},
+	"slices.Compact":        {stand: "SliceCompact", order: compaction},
 	"slices.Sort":           {stand: "SlicesSort", order: "sort"},
 	"sort.Ints":             {stand: "SlicesSort", order: "sort"},
 	"sort.Strings":          {stand: "SlicesSort", order: "sort"},
+	"sort.Float64s":         {stand: "SlicesSort", order: "sort"},
+	floatSort:               {stand: "SlicesSortFloats", order: "unstable", number: 5, places: true},
 	"slices.SortFunc":       {stand: "SlicesSortFunc", order: "unstable", number: 1},
 	"slices.SortStableFunc": {stand: "SlicesSortStableFunc", order: "stable", number: 2},
 	"sort.Slice":            {stand: "SortSlice", order: "unstable", number: 3, places: true},
@@ -109,6 +158,27 @@ func sorterOf(f *types.Func) string {
 	return name
 }
 
+func isFloatType(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsFloat != 0
+}
+
+// isFloatList reports whether t is a slice of floating-point numbers. Sorting it
+// does not hide the order that it had before: 0 and -0 are tied, and different.
+func isFloatList(t types.Type) bool {
+	s, ok := t.Underlying().(*types.Slice)
+	return ok && isFloatType(s.Elem())
+}
+
+// sorterFor returns the name in sorters of the sort function called name for a
+// slice with elements of the given type.
+func sorterFor(name string, elem types.Type) string {
+	if isFloatType(elem) && sorters[name].order == "sort" {
+		return floatSort
+	}
+	return name
+}
+
 // standsFor returns the sort function that a copy from sortPackage stands for.
 func standsFor(f *ssa.Function) string {
 	if f == nil || f.Pkg == nil || f.Pkg.Pkg.Path() != sortPackage {
@@ -116,7 +186,7 @@ func standsFor(f *ssa.Function) string {
 	}
 	stand, _, _ := strings.Cut(f.Name(), "_")
 	for name, s := range sorters {
-		if s.stand == stand && name != "sort.Ints" && name != "sort.Strings" {
+		if s.stand == stand && !strings.HasPrefix(name, "sort.") || s.stand == stand && s.order != "sort" {
 			return name
 		}
 	}
@@ -170,7 +240,6 @@ func (u *copyUnit) sorted(s ast.Stmt) ast.Stmt {
 			panic(r)
 		}
 	}()
-	from := sorters[name]
 	list := ast.Unparen(call.Args[0])
 	if !isPath(info, list) {
 		u.fail(list.Pos(), name+" of a slice that is not a variable or a field")
@@ -180,10 +249,12 @@ func (u *copyUnit) sorted(s ast.Stmt) ast.Stmt {
 	if !ok {
 		u.fail(list.Pos(), name+" of a value that is not a slice")
 	}
+	name = sorterFor(name, slice.Elem())
+	from := sorters[name]
 	stand := u.c.table.sortFunctions(u.c.fset).Scope().Lookup(from.stand).(*types.Func)
 	value := &functionValue{code: u.c.declared(stand, []types.Type{t, slice.Elem()}, nil, call.Pos())}
 	var less *functionValue
-	if from.places {
+	if from.places && len(call.Args) == 2 {
 		lit, ok := ast.Unparen(call.Args[1]).(*ast.FuncLit)
 		if !ok {
 			u.fail(call.Args[1].Pos(), "a comparison for "+name+" that is not written in the call")
@@ -328,7 +399,7 @@ func (l *lowering) sortBody(name string) (*Program, error) {
 	}
 	e := &Expr{Op: sortedList, Type: p.Inputs[0], Value: name, Args: []*Expr{{Op: "arg", Type: p.Inputs[0]}}}
 	elem := sequenceElem(p.Inputs[0])
-	if sorters[name].order != "sort" {
+	if sorters[name].compares() {
 		var less *ssa.Call
 		for _, b := range f.Blocks {
 			for _, inst := range b.Instrs {
@@ -372,9 +443,18 @@ func (p *Program) checkSort(e *Expr) error {
 		return fmt.Errorf("unknown sort")
 	}
 	elem := sequenceElem(e.Type)
-	if s.order == "sort" {
+	if !s.compares() {
 		if len(e.Args) != 1 || e.ID != 0 {
 			return fmt.Errorf("unexpected comparison")
+		}
+		if s.order == reversal {
+			return nil
+		}
+		if s.order == compaction {
+			if elem != "string" && elem != "bool" && goInteger(elem, p.Bits).width == 0 {
+				return fmt.Errorf("elements of type %s that the model cannot compare", elem)
+			}
+			return nil
 		}
 		if elem != "string" && goInteger(elem, p.Bits).width == 0 {
 			return fmt.Errorf("elements of type %s have no order in the model", elem)
@@ -441,12 +521,25 @@ func (p *Program) usesSort() bool {
 	return visitExpressions(p, func(e *Expr) bool { return e.Op == sortedList })
 }
 
+// trustsSort is false for slices.Reverse and slices.Compact, which have
+// definitions of their own.
+func (p *Program) trustsSort() bool {
+	return visitExpressions(p, func(e *Expr) bool {
+		return e.Op == sortedList && sorters[e.Value].order != reversal && sorters[e.Value].order != compaction
+	})
+}
+
 // sortFunction writes the function that sorts, whose parameters are the slice
 // and what the comparison keeps.
 func (v *view) sortFunction(e *Expr, definition string) string {
 	s := sorters[e.Value]
 	elem := v.leanType(sequenceElem(e.Type))
-	if s.order == "sort" {
+	switch s.order {
+	case reversal:
+		return "(List.reverse : " + v.leanType(e.Type) + " → " + v.leanType(e.Type) + ")"
+	case compaction:
+		return "(Vergo.compact : " + v.leanType(e.Type) + " → " + v.leanType(e.Type) + ")"
+	case "sort":
 		return "(Vergo.Sort.sort (fun p0 p1 : " + elem + " => decide (p0 ≤ p1)))"
 	}
 	less := v.callABI(&Expr{Op: "call", ID: e.ID}).ns + "." + definition
@@ -516,6 +609,14 @@ func (f *frame) sort(e *Expr) (Value, error) {
 			items = append(items, Value{Word: x})
 		}
 	}
+	switch s.order {
+	case reversal:
+		slices.Reverse(items)
+		return sequenceOf(items, words), nil
+	case compaction:
+		items = slices.CompactFunc(items, func(a, b Value) bool { return a.Word == b.Word && slices.Equal(a.Slice, b.Slice) })
+		return sequenceOf(items, words), nil
+	}
 	elem := sequenceElem(e.Type)
 	before := func(a, b Value) (bool, error) { // whether a stays in front of b
 		if s.order == "sort" {
@@ -551,12 +652,17 @@ func (f *frame) sort(e *Expr) (Value, error) {
 		}
 		out = slices.Insert(out, i, x)
 	}
+	return sequenceOf(out, words), nil
+}
+
+// sequenceOf puts items in a list, or in a slice of words.
+func sequenceOf(items []Value, words bool) Value {
 	if !words {
-		return Value{Fields: out}, nil
+		return Value{Fields: items}
 	}
 	v := Value{}
-	for _, x := range out {
+	for _, x := range items {
 		v.Slice = append(v.Slice, x.Word)
 	}
-	return v, nil
+	return v
 }

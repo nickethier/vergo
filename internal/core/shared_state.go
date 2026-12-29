@@ -150,6 +150,7 @@ func (u *copyUnit) reach(state *sharedState, from *types.Var) {
 // whole copies a function body. It starts with the struct for the variables
 // that literals change.
 func (u *copyUnit) whole(b *ast.BlockStmt) *ast.BlockStmt {
+	later := u.parameterSite(b)
 	out := u.body(b)
 	params, _ := u.source()
 	var first []ast.Stmt
@@ -167,8 +168,25 @@ func (u *copyUnit) whole(b *ast.BlockStmt) *ast.BlockStmt {
 			break
 		}
 	}
-	out.List = slices.Concat(first, u.follow(b.Lbrace), out.List)
+	out.List = slices.Concat(first, later(), u.follow(b.Lbrace), out.List)
 	return out
+}
+
+// parameterSite lets the body b assign to a parameter with functions, see later.
+// Once the body is copied, the result has the variables for that.
+func (u *copyUnit) parameterSite(b *ast.BlockStmt) func() []ast.Stmt {
+	site := u.declaredHere(b.Lbrace)
+	for o := range u.known {
+		if u.sites[o] == nil && within(u.node, o.Pos()) && o.Pos() < b.Lbrace {
+			u.sites[o] = site
+		}
+	}
+	return func() []ast.Stmt {
+		if len(site.later.List) == 0 {
+			return nil
+		}
+		return []ast.Stmt{site.later}
+	}
 }
 
 // store sets the field for o.

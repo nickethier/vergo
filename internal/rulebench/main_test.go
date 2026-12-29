@@ -80,6 +80,36 @@ func TestRegressions(t *testing.T) {
 	}
 }
 
+// The page is for every rule on linux/amd64, so only -native can leave some out.
+func TestFlags(t *testing.T) {
+	for _, test := range []struct {
+		write  bool
+		since  string
+		native bool
+		only   string
+	}{{true, "", true, ""}, {false, "v1.0.0", true, ""}, {true, "", false, "A"}, {false, "", false, "A"}} {
+		if err := run(test.write, test.since, test.native, test.only); err == nil || !strings.Contains(err.Error(), "exclude") {
+			t.Errorf("%+v: got %v", test, err)
+		}
+	}
+	if err := run(false, "", true, "("); err == nil || !strings.Contains(err.Error(), "missing closing") {
+		t.Errorf("got %v for a bad expression", err)
+	}
+}
+
+func TestExpected(t *testing.T) {
+	results := []result{
+		{pin: pin{Name: "RuleRefused", ARM64: "one rounding"}, status: blocked},
+		{pin: pin{Name: "RuleUnproved", ARM64: "one rounding"}, status: unproved},
+		{pin: pin{Name: "RuleLost"}, status: blocked},
+	}
+	for arch, want := range map[string]int{"arm64": 2, "amd64": 3} {
+		if got := expected(results, arch); len(got) != want {
+			t.Errorf("%s: %d rules are compared, want %d", arch, len(got), want)
+		}
+	}
+}
+
 func TestLost(t *testing.T) {
 	results := []result{
 		{pin: pin{Name: "RuleKept"}, status: proved},

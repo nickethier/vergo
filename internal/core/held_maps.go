@@ -75,7 +75,7 @@ func (g *graph) withHeldMaps(f *ssa.Function, err error, args ...types.Type) (*P
 	if g.heldMaps || g.pointers || g.values || g.lends || f.Pkg == nil {
 		return nil, err
 	}
-	uses := newMapUses(f, g.code())
+	uses := findMapUses(f, g.code(), false)
 	uses.rule = g.rule
 	if !uses.needed() {
 		return nil, err
@@ -136,10 +136,14 @@ type mapUses struct {
 	generic bool
 	rule    bool                   // Nobody sees the arguments of the root after it returns.
 	writes  map[*ssa.Function]bool // functions that reach a write or replace a map
+
+	inner        bool // Maps in maps can change too, see inner_maps.go.
+	changesInner bool // The code changes one.
+	changed      map[*ssa.Function][]ssa.Instruction
 }
 
-func newMapUses(root *ssa.Function, code *codeIndex) *mapUses {
-	u := &mapUses{root: root, writes: map[*ssa.Function]bool{}}
+func findMapUses(root *ssa.Function, code *codeIndex, inner bool) *mapUses {
+	u := &mapUses{root: root, inner: inner, writes: map[*ssa.Function]bool{}, changed: map[*ssa.Function][]ssa.Instruction{}}
 	u.code, _ = code.reachable(root, root.Pkg.Pkg)
 	for _, f := range u.code {
 		u.generic = u.generic || f.Signature.TypeParams().Len()+f.Signature.RecvTypeParams().Len() != 0
@@ -156,6 +160,9 @@ func newMapUses(root *ssa.Function, code *codeIndex) *mapUses {
 				u.tested = true
 			}
 		}
+	}
+	if inner {
+		u.addInner()
 	}
 	if !u.needed() {
 		return u
@@ -205,8 +212,8 @@ func (u *mapUses) anyWrite(f *ssa.Function) bool {
 // value can be one from this call graph.
 func (u *mapUses) writesMap(inst ssa.Instruction) bool {
 	if m := writtenMap(inst); m != nil {
-		_, local := m.(*ssa.MakeMap)
-		return !local && u.isWritten(m.Type())
+		made, local := m.(*ssa.MakeMap)
+		return (!local || u.isInner(m.Type()) && elementOf(made)) && u.isWritten(m.Type())
 	}
 	switch v := inst.(type) {
 	case *ssa.Store:
@@ -268,6 +275,12 @@ func (u *mapUses) count(t types.Type, follow bool, seen map[types.Type]bool) int
 	case *types.Slice:
 		return many(v.Elem())
 	case *types.Map:
+		if u.inner && u.isWritten(v.Elem()) {
+			if follow {
+				return 1 // The inner maps have one name each, see InnerMapsAssumption.
+			}
+			return 0
+		}
 		return many(v.Elem())
 	}
 	return 0
@@ -296,8 +309,11 @@ func (u *mapUses) check() error {
 	if u.generic {
 		return at("generic code that writes to a map in a struct field")
 	}
+	if u.nested() {
+		return at("write to a map that is two levels deep in other maps")
+	}
 	for _, w := range u.written {
-		one := &mapUses{written: []*types.Map{w}}
+		one := &mapUses{written: []*types.Map{w}, inner: u.inner}
 		n := 0
 		for _, v := range u.root.Params {
 			n += one.reached(v.Type())
@@ -355,7 +371,7 @@ func (u *mapUses) order(f *ssa.Function) error {
 			}
 		}
 		for _, x := range inst.Operands(nil) {
-			if *x != nil && fieldOfMap(*x) != nil && u.isWritten((*x).Type()) && readsMap(inst, *x) {
+			if *x != nil && (fieldOfMap(*x) != nil || u.isInner((*x).Type())) && u.isWritten((*x).Type()) && readsMap(inst, *x) {
 				reads = append(reads, syntaxAt(f.Syntax(), inst.Pos()))
 			}
 		}
@@ -377,7 +393,10 @@ func (u *mapUses) order(f *ssa.Function) error {
 func (u *mapUses) parameter(f *ssa.Function, i int) bool {
 	v := f.Params[i]
 	if isGoMap(v.Type()) {
-		return false
+		if f == u.root {
+			return u.inner && u.onlyReads(v) // check has found no other input with such a map.
+		}
+		return !u.writes[f] && u.unchanged(v, nil)
 	}
 	if u.writes[f] && !(f == u.root && u.rule) {
 		return false
@@ -430,7 +449,7 @@ func (u *mapUses) onlyRead(v ssa.Value) bool {
 		switch {
 		case u.isWritten(field.Type()):
 			for _, use := range usesOf(field) {
-				if !readsMap(use, field) {
+				if !u.reads(use, field) {
 					return false
 				}
 			}
@@ -439,6 +458,46 @@ func (u *mapUses) onlyRead(v ssa.Value) bool {
 		}
 	}
 	return true
+}
+
+// unchanged reports whether the code only reads the map v, and nothing in the same
+// function changes a map after at.
+func (u *mapUses) unchanged(v ssa.Value, at ssa.Instruction) bool {
+	for _, w := range u.changes(v.Parent()) {
+		if at == nil || follows(w, at, nil) {
+			return false
+		}
+	}
+	return u.onlyReads(v)
+}
+
+// onlyReads reports whether the code only reads the map v.
+func (u *mapUses) onlyReads(v ssa.Value) bool {
+	for _, ref := range usesOf(v) {
+		if r, ok := ref.(*ssa.Range); (!ok || r.X != v) && !u.reads(ref, v) {
+			return false
+		}
+	}
+	return true
+}
+
+// reads reports whether inst only reads the map m. It can be a call of a function
+// that writes to no map. For its parameters, see parameter.
+func (u *mapUses) reads(inst ssa.Instruction, m ssa.Value) bool {
+	if c, ok := inst.(*ssa.Call); ok && !c.Call.IsInvoke() && c.Call.Value != m {
+		switch mapHelper(c) {
+		case copyKeys, sortKeys:
+			return true
+		case copyValues, sortValues:
+			return u.reached(m.Type().Underlying().(*types.Map).Elem()) == 0
+		case copyEntries, fillMade, fillClone:
+			return c.Call.Args[0] != m && u.reached(m.Type().Underlying().(*types.Map).Elem()) == 0
+		}
+		if f := c.Call.StaticCallee(); f != nil {
+			return f.Origin() == nil && slices.Contains(u.code, f) && !u.writes[f]
+		}
+	}
+	return readsMap(inst, m)
 }
 
 // readsMap reports whether inst reads the map m and keeps no name for it.
@@ -458,6 +517,13 @@ func readsMap(inst ssa.Instruction, m ssa.Value) bool {
 // instruction checks the value that inst makes, and the variable it reads.
 func (u *mapUses) instruction(inst ssa.Instruction) error {
 	shared := func() error { return u.fail(inst, sharedHeldMap) }
+	if c, ok := inst.(*ssa.Call); ok && (mapHelper(c) != "" && mapHelper(c) != copyKeys && mapHelper(c) != sortKeys || c.Call.StaticCallee() != nil && isCloneStand(c.Call.StaticCallee())) {
+		for _, x := range c.Call.Args {
+			if inner := innerMapOf(x.Type()); inner != nil && u.isWritten(inner) {
+				return shared() // The copy holds the same inner maps.
+			}
+		}
+	}
 	if c, ok := inst.(ssa.CallInstruction); ok {
 		if _, direct := inst.(*ssa.Call); !direct && u.writesMap(inst) {
 			return shared() // defer or go
@@ -481,7 +547,7 @@ func (u *mapUses) instruction(inst ssa.Instruction) error {
 		return nil
 	}
 	if m, ok := v.(*ssa.MakeMap); ok {
-		if !u.isWritten(m.Type()) || u.stored(m) {
+		if !u.isWritten(m.Type()) || u.isInner(m.Type()) && elementOf(m) && u.innerMade(m) || (!u.isInner(m.Type()) || !elementOf(m)) && u.stored(m) {
 			return nil
 		}
 		return shared()
@@ -492,6 +558,14 @@ func (u *mapUses) instruction(inst ssa.Instruction) error {
 			return nil // onlyRead has checked it with its struct.
 		case *ssa.UnOp:
 			if fieldOfMap(x) != nil && u.current(x) {
+				return nil
+			}
+		case *ssa.Call:
+			if u.unchanged(v, x) {
+				return nil
+			}
+		case *ssa.Lookup, *ssa.Extract, *ssa.Phi:
+			if u.isInner(v.Type()) && u.innerSource(v) && u.innerName(v) {
 				return nil
 			}
 		}
@@ -563,7 +637,7 @@ func (u *mapUses) stored(m *ssa.MakeMap) bool {
 			}
 			continue
 		}
-		if !readsMap(ref, m) && writtenMap(ref) != ssa.Value(m) || follows(ref, at, m.Block()) {
+		if !u.reads(ref, m) && writtenMap(ref) != ssa.Value(m) || follows(ref, at, m.Block()) {
 			return false
 		}
 		if w, ok := ref.(*ssa.MapUpdate); ok && (w.Key == ssa.Value(m) || w.Value == ssa.Value(m)) {
@@ -579,13 +653,13 @@ func (u *mapUses) current(load *ssa.UnOp) bool {
 	b := load.Block()
 	start := slices.Index(b.Instrs, ssa.Instruction(load))
 	for _, ref := range usesOf(load) {
-		if r, ok := ref.(*ssa.Range); ok && !u.writes[load.Parent()] {
+		if r, ok := ref.(*ssa.Range); ok && !slices.ContainsFunc(u.changes(load.Parent()), func(w ssa.Instruction) bool { return follows(w, load, nil) }) {
 			if r.X != ssa.Value(load) {
 				return false
 			}
 			continue
 		}
-		if !readsMap(ref, load) && writtenMap(ref) != ssa.Value(load) {
+		if !u.reads(ref, load) && writtenMap(ref) != ssa.Value(load) {
 			return false
 		}
 		end := slices.Index(b.Instrs, ref)
@@ -673,6 +747,11 @@ func (u *mapUses) lentToReader(load *ssa.UnOp) bool {
 // heldMapStep lowers the instructions that read or change a map in a field.
 func (l *lowering) heldMapStep(b *ssa.BasicBlock, j int, env bindings, checks []*Expr, stores *[]ReceiverStore) (n *Node, handled bool, err error) {
 	inst := b.Instrs[j]
+	if l.innerMaps {
+		if n, handled, err := l.innerMapStep(b, j, env, checks, stores); n != nil || handled || err != nil {
+			return n, handled, err
+		}
+	}
 	switch v := inst.(type) {
 	case *ssa.UnOp:
 		if fieldOfMap(v) == nil {
@@ -749,6 +828,20 @@ func (l *lowering) heldMapStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		return nil, true, replace(env, made, &Expr{Op: "map-delete", Type: t, Args: []*Expr{entries, key}}, stores)
 	case *ssa.MapUpdate:
 		key, elem := l.value(env, v.Key), l.value(env, v.Value)
+		if l.innerMaps && innerMapOf(m.Type()) != nil {
+			var link func(bindings)
+			if elem, link, err = l.innerElement(env, v); err != nil {
+				return nil, true, err
+			}
+			outer := replace
+			replace = func(path bindings, made, entries *Expr, stores *[]ReceiverStore) error {
+				if err := outer(path, made, entries, stores); err != nil {
+					return err
+				}
+				link(path)
+				return nil
+			}
+		}
 		if key == nil || elem == nil {
 			return nil, true, l.fail(v, "unresolved map entry")
 		}
@@ -784,7 +877,10 @@ func (l *lowering) heldMapStep(b *ssa.BasicBlock, j int, env bindings, checks []
 
 // heldValue returns both parts of the map that v came from.
 func (l *lowering) heldValue(env bindings, v ssa.Value) *Expr {
-	var held *Expr
+	held, inner := l.innerHeld(env, v)
+	if inner {
+		return held
+	}
 	if addr := fieldOfMap(v); addr != nil {
 		held = l.localLoad(env, addr)
 	} else if f, ok := v.(*ssa.Field); ok {

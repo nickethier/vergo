@@ -8,10 +8,13 @@ func Stringer(v any) bool    { _, ok := v.(fmt.Stringer); return ok }
 func Widen(b Body) any       { return b }
 func Recursive(e Expr) int64 { return e.(Add).L.(Lit).N }
 
-// Stale changes a struct after an interface holds its address.
+// Stale changes a struct after an interface may hold its address.
 func Stale(n int64) int64 {
 	x := Number{N: n}
 	var b Body = &x
+	if n > 100 {
+		b = &Number{N: 1}
+	}
 	x.N++
 	return b.(*Number).N
 }

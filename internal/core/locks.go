@@ -419,6 +419,10 @@ func (u *copyUnit) unlocked(s ast.Stmt) ast.Stmt {
 	if obj, _ := u.src.info.Defs[u.decl.Name].(*types.Func); !u.c.unlocked[obj] {
 		u.fail(pos, "a lock in code that Vergo did not check")
 	}
+	if u.lockedPart(fun.X) {
+		u.c.locks = true
+		return &ast.EmptyStmt{Semicolon: pos}
+	}
 	x := u.expr(fun.X)
 	t := u.typ(u.src.info.TypeOf(fun.X), pos)
 	for _, i := range sel.Index()[:len(sel.Index())-1] {

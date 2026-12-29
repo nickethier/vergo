@@ -40,3 +40,12 @@ func apply(f func(float64) float64, x float64) float64 { return f(x) }
 
 // Passed calls the function through a parameter.
 func Passed(x float64) float64 { return apply(math.Trunc, x) }
+
+// Either calls a function that only a run can tell.
+func Either(up bool, x float64) float64 {
+	f := math.Floor
+	if up {
+		f = math.Ceil
+	}
+	return f(x)
+}

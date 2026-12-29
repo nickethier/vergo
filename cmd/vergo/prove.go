@@ -630,6 +630,11 @@ var floatDefinitions = []string{
 	"Vergo.Float.isNaN", "Vergo.Float.lt", "Vergo.Float.le", "Vergo.Float.eq", "Vergo.Float.rank",
 }
 
+// floatOrders are the builtin min and max on floating-point values.
+var floatOrders = []string{"Vergo.Float64.min", "Vergo.Float64.max", "Vergo.Float32.min", "Vergo.Float32.max"}
+
+func ordersFloats(model string) bool { return strings.Contains(model, "Vergo.Float64\ndef min ") }
+
 // floatNumbers are what a proof uses to calculate with those bits.
 var floatNumbers = []string{"BitVec.ofNat_eq_ofNat", "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte"}
 
@@ -907,7 +912,14 @@ func changesMaps(model string) bool {
 // changes, such as the settings of a user over the default ones.
 func changedMaps(model, contract, settle string) string {
 	result := caseResult(model, contract) + ", decide_eq_true_eq"
-	return `  | attempt (
+	inner := ""
+	if strings.Contains(model, "× (GoRecords.«HeldMap") {
+		inner = `  | attempt (
+      (try simp only [` + result + `])
+      (repeat' first | open_inner_maps | split_if) <;> (try simp only [` + result + `] at *) <;> ` + settle + `)
+`
+	}
+	return inner + `  | attempt (
       (try simp only [` + result + `])
       open_maps
       (try union_sizes)
@@ -1055,6 +1067,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if imports != "" && usesTimes(model) {
 		lemmas += timeFacts(model)
+	}
+	if ordersFloats(model) {
+		names = append(names, floatOrders...)
 	}
 	switch {
 	case calculatesFloats(model):

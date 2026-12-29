@@ -7,6 +7,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 
@@ -57,7 +58,14 @@ type copier struct {
 	variable  types.TypeAndValue       // see addressable
 	unlocked  map[*types.Func]bool     // the functions that checkLocks accepts
 	reserves  token.Pos                // a statement that reserved replaced, see reserved_capacity.go
-	locks     bool                     // The copy leaves out calls of Lock and Unlock, see locks.go.
+	tables    map[*types.Var]*functionVar
+	lost      *copyError // a struct with functions that the copy does not follow
+	outlines  outlineSites
+	readers   map[*types.Func]bool    // see readsOnly
+	variables map[string]bool         // the package variables in tables
+	changes   func(*types.Var) string // says what can change a package variable
+	reads     []string                // variables of Go's library, see elementCalls
+	locks     bool                    // The copy leaves out calls of Lock and Unlock, see locks.go.
 }
 
 // copyPackage holds the copies of functions of one package.
@@ -79,8 +87,11 @@ type copyError struct {
 // generic is set, the copy has no type parameters and calls no generic function
 // either, and args are the type arguments of f.
 //
+// If outlines is set, branches of the copies are in functions of their own, see
+// outlined_code.go.
+//
 // about says what the copies do with pointers to elements of a slice.
-func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (out *ssa.Function, about elementCalls, err error) {
+func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type, outlines bool) (out *ssa.Function, about elementCalls, err error) {
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || !generic && len(typeParameters(obj)) != 0 {
 		return nil, about, nil
@@ -97,17 +108,19 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		}
 	}
 	c := &copier{
-		unlocked: unlocked,
-		table:    table, fset: f.Prog.Fset, generic: generic,
+		unlocked: unlocked, outlines: outlineSites{on: outlines},
+		table: table, fset: f.Prog.Fset, generic: generic,
 		info:     newInfo(),
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
 		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choosers: map[string]*types.Func{}, choices: map[fieldChoice]*types.Selection{},
+		tables: map[*types.Var]*functionVar{}, readers: map[*types.Func]bool{}, variables: map[string]bool{}, changes: func(o *types.Var) string { return g.changes(f.Prog, o) },
 	}
 	explain := func(problem copyError) *instructionError {
 		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 	}
 	defer func() {
-		about.locks, about.reserves = c.locks, c.reserves
+		about.locks, about.reserves, about.large, about.reads = c.locks, c.reserves, c.outlines.wanted(), c.reads
+		about.variables = slices.Sorted(maps.Keys(c.variables))
 		if about.first = c.element; c.refused != nil {
 			about.refused = explain(*c.refused)
 			about.refused.feature = FeatureSlice
@@ -118,6 +131,9 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 			problem, ok := r.(copyError)
 			if !ok {
 				panic(r)
+			}
+			if c.lost != nil && strings.HasPrefix(problem.msg, unfollowedUse) {
+				problem = *c.lost // It is the reason why a method does not know a function.
 			}
 			out, err = nil, explain(problem)
 		}
@@ -271,10 +287,11 @@ type functionCode struct {
 	unit   *copyUnit    // the copy with the literal
 	free   []freeVar    // what the literal keeps, in the order of the captures
 	sig    *types.Signature
-	keeps  int           // the number of captures
-	record []recordField // for a struct with functions, see function_fields.go
-	parts  bool          // a method whose receiver is such a struct, which free then has
-	loop   *loopBody     // the body of a loop over an iterator, which has no other field
+	keeps  int             // the number of captures
+	record []recordField   // for a struct with functions, see function_fields.go
+	parts  bool            // a method whose receiver is such a struct, which free then has
+	loop   *loopBody       // the body of a loop over an iterator, which has no other field
+	choice *functionChoice // what a key finds in a map, see function_tables.go
 	// elements are the reads of the two elements that a comparison gets as
 	// parameters in place of their indexes. See sorts.go.
 	elements map[*ast.IndexExpr]*ast.Ident
@@ -304,6 +321,12 @@ type freeVar struct {
 type functionValue struct {
 	code     *functionCode
 	captures []capture
+	// object is the struct whose method this is, if the copy keeps the struct in
+	// parts and the method can change it. See function_objects.go.
+	object *functionObject
+	// reads is the struct that a method got the parts of, when it had this version.
+	reads   *functionObject
+	version int
 }
 
 // capture is a value that a function keeps. The expression of a stable capture
@@ -326,33 +349,40 @@ func (c capture) pointee() *types.Var {
 	return nil
 }
 
-// functionVar is what a variable holds: a function, or a list of them.
+// functionVar is what a variable holds: a function, a list of them or a map of
+// them.
 type functionVar struct {
 	list     bool
-	null     bool // a nil list
+	null     bool // a list or map that is nil if it has no elements
 	elements []*functionValue
-	room     *spareRoom // nil if the next append copies the list
-}
-
-// spareRoom is the memory behind the last element of a list that append made.
-// Two appends to the same list write the same place there, so only one of them
-// has a model.
-type spareRoom struct {
-	used bool
-	by   ast.Expr // the append
-	pass int      // copier.passes at that time
+	// when has a number for each element that is there only if a branch ran. The
+	// number is 1 then and otherwise 0. It is nil for any other element. See
+	// function_lists.go.
+	when []*capture
+	// mapped is set for a map, which also has a key for each element. The last one
+	// with a key counts. See function_tables.go.
+	mapped bool
+	keys   []mapEntryKey
+	room   *spareRoom
 }
 
 func (v *functionVar) key() string {
 	var ids []string
-	for _, e := range v.elements {
+	for i, e := range v.elements {
 		id := 0
 		if e.code != nil {
 			id = e.code.id
 		}
-		ids = append(ids, fmt.Sprint(id))
+		text := fmt.Sprint(id)
+		if v.guard(i) != nil {
+			text += "?"
+		}
+		if v.mapped {
+			text += "@" + v.keys[i].text()
+		}
+		ids = append(ids, text)
 	}
-	return fmt.Sprintf("%t:%t:%t:%s", v.list, v.null, v.room != nil, strings.Join(ids, ","))
+	return fmt.Sprintf("%t:%t:%t:%t:%s", v.list, v.null, v.mapped, v.room != nil, strings.Join(ids, ","))
 }
 
 func (v *functionVar) captures() []capture {
@@ -360,13 +390,22 @@ func (v *functionVar) captures() []capture {
 	for _, e := range v.elements {
 		out = append(out, e.captures...)
 	}
+	for _, c := range v.when {
+		if c != nil {
+			out = append(out, *c)
+		}
+	}
+	for _, k := range v.keys {
+		if k.kept != nil {
+			out = append(out, *k.kept)
+		}
+	}
 	return out
 }
 
-// rebuild returns v with other expressions for its captures. Whoever gets a list
-// this way cannot append to it if it has room, because others have it too.
+// rebuild returns v with other expressions for its captures.
 func (v *functionVar) rebuild(next func(capture) capture) *functionVar {
-	out := &functionVar{list: v.list, null: v.null}
+	out := &functionVar{list: v.list, null: v.null, mapped: v.mapped, room: v.room}
 	for _, e := range v.elements {
 		n := &functionValue{code: e.code}
 		for _, c := range e.captures {
@@ -374,8 +413,18 @@ func (v *functionVar) rebuild(next func(capture) capture) *functionVar {
 		}
 		out.elements = append(out.elements, n)
 	}
-	if v.room != nil {
-		out.room = &spareRoom{used: true}
+	again := func(c *capture) *capture {
+		if c == nil {
+			return nil
+		}
+		other := next(*c)
+		return &other
+	}
+	for _, c := range v.when {
+		out.when = append(out.when, again(c))
+	}
+	for _, k := range v.keys {
+		out.keys = append(out.keys, mapEntryKey{value: k.value, kept: again(k.kept)})
 	}
 	return out
 }
@@ -465,10 +514,16 @@ func (u *copyUnit) call(v *functionValue, e *ast.CallExpr) ast.Expr {
 func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr, *types.Signature) {
 	code := v.code
 	if code == nil {
-		u.fail(e.Pos(), "a call of a nil function")
+		// Go evaluates the arguments and then panics.
+		none := &functionVar{list: true, mapped: true, room: &spareRoom{}}
+		v = u.choiceOf(none, mapEntryKey{value: constant.MakeInt64(0)}, types.Typ[types.Int], u.src.info.TypeOf(e.Fun), "", e)
+		code = v.code
 	}
 	if code.loop != nil {
 		u.fail(e.Pos(), unknownYield)
+	}
+	if v.object != nil {
+		u.fail(e.Pos(), "a call that can change a struct with functions, inside another expression")
 	}
 	takes := slices.ContainsFunc(tupleTypes(code.sig.Params()), holdsFunctions)
 	if code.lit == nil && !takes && !code.parts {
@@ -504,7 +559,7 @@ func (u *copyUnit) copies(f *types.Func) bool {
 	if sameModule(u.pkg.pkg, f.Pkg()) {
 		return u.c.table.needsCopy(f, u.c.generic)
 	}
-	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts
+	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts || libraryCopy(f)
 }
 
 // attempt makes an optional copy: the caller can call the function itself.
@@ -617,6 +672,9 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 	// the arguments.
 	next := 0
 	keep := func(known *functionVar, captures []capture, bind func(*copyUnit, *functionVar)) {
+		if known.mapped && known.room != nil {
+			known.room.used = true // Somebody else has the map now.
+		}
 		vars := make([]*types.Var, len(captures))
 		for i, c := range captures {
 			if inline && c.stable {
@@ -626,18 +684,24 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 		}
 		setups = append(setups, func(n *copyUnit) {
 			i := 0
-			bind(n, known.rebuild(func(capture) capture {
+			inside := known.rebuild(func(capture) capture {
 				at := i
 				i++
 				if vars[at] == nil {
 					return captures[at]
 				}
 				return n.captured(vars[at])
-			}))
+			})
+			inside.lend()
+			bind(n, inside)
 		})
 	}
 	names := parameterNames(code)
-	if code.recv != nil {
+	if v.object != nil {
+		if names.recv != nil {
+			setups = append(setups, func(n *copyUnit) { n.objects[code.src.info.Defs[names.recv]] = v.object })
+		}
+	} else if code.recv != nil {
 		c := v.captures[0]
 		if c.part != nil {
 			var from types.Object

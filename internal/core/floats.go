@@ -28,7 +28,7 @@ const floatRangeAssumption = "Go converts a floating-point number that an intege
 var floatOps = map[token.Token]string{token.ADD: "float-add", token.SUB: "float-sub", token.MUL: "float-mul", token.QUO: "float-div"}
 
 // quoteFloatOp names the quoted form, apart from the executable one.
-var quoteFloatOp = map[string]string{"float-add": ".add", "float-sub": ".sub", "float-mul": ".mul", "float-div": ".div"}
+var quoteFloatOp = map[string]string{"float-add": ".add", "float-sub": ".sub", "float-mul": ".mul", "float-div": ".div", "float-min": ".min", "float-max": ".max"}
 
 func floatArithmetic(e *Expr) bool {
 	switch e.Op {
@@ -37,6 +37,10 @@ func floatArithmetic(e *Expr) bool {
 	}
 	return false
 }
+
+// floatOrders reports Go's builtin min and max on floating-point numbers, which
+// FloatOrder.lean defines. They do not round.
+func floatOrders(op string) bool { return op == "float-min" || op == "float-max" }
 
 func (p *Program) floatOp(match func(*Expr) bool) bool {
 	return visitExpressions(p, match) || slices.ContainsFunc(p.Callees, func(q *Program) bool { return q.floatOp(match) })
@@ -321,6 +325,10 @@ func calculate[T float32 | float64](op string, x, y T) T {
 		return x - y
 	case "float-mul":
 		return x * y
+	case "float-min":
+		return min(x, y)
+	case "float-max":
+		return max(x, y)
 	}
 	return x / y
 }

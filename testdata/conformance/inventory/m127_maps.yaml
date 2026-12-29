@@ -1,0 +1,4 @@
+stock: {challenges: [row-overwritten]}
+history: {challenges: [wrong-key]}
+kind: {challenges: [other-kind]}
+unmade: {challenges: [other-row]}
