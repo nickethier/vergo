@@ -132,6 +132,10 @@ func (c huntContext) Done() <-chan struct{} {
 	return done
 }
 
+// AfterFunc keeps context.WithTimeout from starting a goroutine that asks the
+// context. It would write down answers while the next call runs.
+func (huntContext) AfterFunc(func()) (stop func() bool) { return func() bool { return true } }
+
 var _ context.Context = huntContext{}
 
 // huntSpoil changes what a method got. The model must not read it again.
