@@ -95,6 +95,7 @@ rules:
   - {name: RuleCodeValue, topic: structs in fields}
   - {name: RuleCodesAll, topic: iterators, false: a code can be empty}
   - {name: RuleCodesAtMostAll, topic: iterators}
+  - {name: RuleCollectKeepsPrice, topic: options and new lists}
   - {name: RuleCompareContactsOpposite, topic: comparing strings}
   - {name: RuleCompareContactsSame, topic: comparing strings}
   - {name: RuleContainsFirst, topic: slices and loops}
@@ -246,6 +247,8 @@ rules:
   - {name: RuleLastSaleIsLast, topic: maps that a function builds}
   - {name: RuleLatePickupsFit, topic: lists of times}
   - {name: RuleLatestEitherOrder, topic: times}
+  - {name: RuleLeastPriceNotAbove, topic: options and new lists}
+  - {name: RuleLeastPriceShowsEmpty, topic: options and new lists, false: a price can be the highest number}
   - {name: RuleLeaveGone, topic: lists and recursion}
   - {name: RuleLeaveOne, topic: lists and recursion, false: a customer can wait twice}
   - {name: RuleLeaveOthers, topic: lists and recursion}
@@ -414,6 +417,15 @@ rules:
   - {name: RuleRackFinds, topic: objects with a lock or a map}
   - {name: RuleRackKeepsOthers, topic: objects with a lock or a map}
   - {name: RuleRackReturnsOnce, topic: objects with a lock or a map}
+  - {name: RuleRangeAllIsOpen, topic: options and new lists}
+  - {name: RuleRangeKeepsOptions, topic: options and new lists}
+  - {name: RuleRangeKeepsOrder, topic: options and new lists, false: an order by key that goes up is no order}
+  - {name: RuleRangeKnownOrder, topic: options and new lists}
+  - {name: RuleRangeLimitWins, topic: options and new lists}
+  - {name: RuleRangeOrderAlone, topic: options and new lists}
+  - {name: RuleRangePrefixEnds, topic: options and new lists, false: a prefix of bytes 0xff has no end}
+  - {name: RuleRangePrefixEndsLater, topic: options and new lists}
+  - {name: RuleRangePrefixHasLimit, topic: options and new lists}
   - {name: RuleRangeStartsCode, topic: strings}
   - {name: RuleReadBitsFits, topic: examples of real code}
   - {name: RuleReadOne, topic: examples of real code}
@@ -488,6 +500,9 @@ rules:
   - {name: RuleSeatFreed, topic: changing elements}
   - {name: RuleSeatTaken, topic: changing elements}
   - {name: RuleSeatsInside, topic: slices and loops}
+  - {name: RuleSectionKeyJoins, topic: options and new lists}
+  - {name: RuleSectionKeyLonger, topic: options and new lists, false: the key can be empty}
+  - {name: RuleSectionKeyStarts, topic: options and new lists}
   - {name: RuleSectionShort, topic: strings}
   - {name: RuleSellKeepsOthers, topic: changing elements}
   - {name: RuleSellNotNegative, topic: changing elements}

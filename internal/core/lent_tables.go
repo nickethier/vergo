@@ -31,6 +31,11 @@ func (g *graph) elementWriter(v *ssa.Global) string {
 		variable: v, elem: derefType(v.Type()).Underlying().(*types.Slice).Elem(),
 		values: map[ssa.Value]bool{}, fields: map[string]bool{}, stored: map[types.Object]bool{}, results: map[lentResult]bool{},
 	}
+	if g.errors.sources != nil {
+		w.arguments(g.errors.sources.packages[v.Pkg.Pkg])
+	} else {
+		w.arguments(nil)
+	}
 	start := v.Pkg.Func("init")
 	var functions []*ssa.Function
 	for _, f := range packageFunctions(v.Pkg) {
@@ -92,6 +97,25 @@ type lentSlice struct {
 	memory   bool                  // Anywhere else in memory, such as in a list or a captured variable.
 	results  map[lentResult]bool
 	changed  bool
+
+	whole, parts bool // A type parameter can stand for the slice, or for its elements.
+}
+
+// arguments looks at the types that the package gives for type parameters.
+func (w *lentSlice) arguments(src *packageSource) {
+	w.whole, w.parts = src == nil, src == nil
+	if src == nil {
+		return
+	}
+	for _, instance := range src.info.Instances {
+		for t := range instance.TypeArgs.Types() {
+			if s, ok := t.Underlying().(*types.Slice); ok {
+				_, parameter := types.Unalias(s.Elem()).(*types.TypeParam)
+				w.whole = w.whole || parameter || types.Identical(s.Elem(), w.elem)
+			}
+			w.parts = w.parts || types.Identical(t, w.elem)
+		}
+	}
 }
 
 func mark[K comparable](w *lentSlice, m map[K]bool, k K) {
@@ -109,14 +133,14 @@ func (w *lentSlice) anywhere() bool { return w.memory || len(w.fields)+len(w.res
 // type parameter can stand for the elements or for the whole slice.
 func (w *lentSlice) slice(t types.Type) bool {
 	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
-		return true
+		return w.whole
 	}
 	s, ok := t.Underlying().(*types.Slice)
 	if !ok {
 		return false
 	}
 	_, parameter := types.Unalias(s.Elem()).(*types.TypeParam)
-	return parameter || types.Identical(s.Elem(), w.elem)
+	return parameter && w.parts || types.Identical(s.Elem(), w.elem)
 }
 
 func fieldAt(t types.Type, i int) *types.Var {
@@ -287,7 +311,32 @@ func (w *lentSlice) returned(call *ssa.Call, i int) bool {
 	if f := w.own(c); f != nil {
 		return w.results[lentResult{f, i}]
 	}
-	return w.anywhere() && !inTest(call.Parent())
+	return w.anywhere() && !inTest(call.Parent()) && !w.makesResult(c)
+}
+
+// makesResult reports whether c calls code that cannot have the slice: a function
+// of the standard library that gets only numbers, texts and lists of them. A list
+// that can be the slice counts as written, see writes.
+func (w *lentSlice) makesResult(c *ssa.CallCommon) bool {
+	plain := func(t types.Type) bool {
+		if s, ok := t.Underlying().(*types.Slice); ok {
+			t = s.Elem()
+		}
+		_, ok := t.Underlying().(*types.Basic)
+		return ok
+	}
+	if slices.ContainsFunc(c.Args, func(a ssa.Value) bool { return !plain(a.Type()) }) {
+		return false
+	}
+	if c.IsInvoke() { // By its contract, it appends to the argument.
+		return c.Method.FullName() == "(hash.Hash).Sum"
+	}
+	f := c.StaticCallee()
+	if f == nil || f.Signature.Recv() != nil || f.Pkg == nil {
+		return false
+	}
+	first, _, _ := strings.Cut(f.Pkg.Pkg.Path(), "/")
+	return slices.Contains([]string{"bytes", "crypto", "encoding", "hash", "os", "strconv", "strings", "unicode"}, first)
 }
 
 func inTest(f *ssa.Function) bool {
