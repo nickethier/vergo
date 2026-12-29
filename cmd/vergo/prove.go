@@ -419,8 +419,9 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		return
 	}
 	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof}
-	if root.Adapter == "fuel-step" || p.HasLongBlock() {
-		// The quick proof knows nothing about loops, and a long block takes all its steps.
+	if root.Adapter == "fuel-step" || p.HasLongBlock() || passesReaders(model) {
+		// The quick proof knows nothing about loops, and a long block or a reader
+		// that goes through many calls takes all its steps.
 		fallback.After = ""
 	}
 	proof, library := detailedProof(p, model, contract, root)

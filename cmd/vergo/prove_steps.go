@@ -107,6 +107,12 @@ func readsMessages(model string) bool {
 	return strings.Contains(model, "GoRecords.«Reader") || strings.Contains(model, "Endian»")
 }
 
+// passesReaders reports whether a model hands a reader through many calls. A proof
+// that first unfolds all of them has the whole message in each condition.
+func passesReaders(model string) bool {
+	return strings.Contains(model, "GoRecords.«Reader") && strings.Count(model, "\ndef implementation ") > 6
+}
+
 // absentByte lets the steps find out that a text has no such byte.
 const absentByte = `theorem index_absent (xs : List (BitVec 8)) (c : BitVec 8) (h : c ∉ xs) : Vergo.indexByte xs c = -1 := by
   have : xs.findIdx? (· == c) = none := by
