@@ -3,8 +3,7 @@
 //	go run ./internal/citest -shard 1/3 -record ran.txt   # run the first of three shards
 //	go run ./internal/citest -check ran-1.txt ran-2.txt   # require every test exactly once
 //	go run ./internal/citest -tags stdlib -only-tagged    # run the tests that only the tag adds
-//	go run ./internal/citest -race ./internal/quint ./specs # run some packages with the race detector
-//	go run ./internal/citest -C pkg                       # run the tests of the module in pkg
+//	go run ./internal/citest -race ./pkg/... ./specs      # run some packages with the race detector
 //	go run ./internal/citest -lean-results DIR -exec CMD  # run a command that uses Lean
 //
 // Each test runs in its own process, because many tests change the working
@@ -78,12 +77,8 @@ func main() {
 	record := flag.String("record", "", "write the tests that ran to this file")
 	check := flag.Bool("check", false, "require the record files in the arguments to cover every test exactly once")
 	results := flag.String("lean-results", "", "directory for remembered results of Lean, see internal/leancache")
-	module := flag.String("C", ".", "directory of the module to test")
 	flag.Parse()
 	err := func() error {
-		if err := os.Chdir(*module); err != nil {
-			return err
-		}
 		if *check {
 			return checkRecords(*tags, flag.Args())
 		}
@@ -231,7 +226,7 @@ func discover(tests build) (units []unit, binaries map[string]binary, cleanup fu
 	// go test vets what it compiles, but go test -c does not.
 	packages := tests.packages
 	if len(packages) == 0 {
-		packages = []string{"./..."}
+		packages = []string{"./...", "./pkg/..."} // pkg is a module of its own
 	}
 	flags := []string{"-tags=" + tests.tags, "-race=" + strconv.FormatBool(tests.race)}
 	if _, err := command("go", slices.Concat([]string{"vet"}, flags, packages)...); err != nil {

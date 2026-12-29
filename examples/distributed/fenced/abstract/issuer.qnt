@@ -2,7 +2,7 @@
 // Successful grant replies arrive immediately. Tokens name grant epochs.
 // Each epoch lasts two elapsed ticks. There is no renewal in this model.
 module issuer {
-  import fencing as lease from "../../specs/fencing"
+  import fencing as lease from "../../../../specs/fencing"
 
   pure val ttl = 2
   var now: int

@@ -8,20 +8,15 @@ A two-phase ledger moves funds from pool A to pool B: `Reserve` sets an amount a
 | 2. Protocol | Quint via `vergo model` | Reserve/commit/abort conserves funds and commits once | [ledger.qnt](verify/ledger.qnt) |
 | 3. Implementation | `pkg/mbt` and `pkg/trace` | The mutex-protected `Ledger` refines the protocol, serially and under real goroutines | [transfer_mbt_test.go](transfer_mbt_test.go), [transfer_trace_test.go](transfer_trace_test.go), [ledger_trace.qnt](verify/ledger_trace.qnt) |
 
-You need Go, Lean, Quint and Java (for Apalache) on `PATH`. Start in the root of the checkout:
-
-```sh
-go build -o examples/distributed/vergo ./cmd/vergo
-cd examples/distributed
-```
+Run from the repository root with Go, Lean, Quint and Java (for Apalache) on `PATH`.
 
 ## Layer 1: prove the kernel
 
 ```sh
-./vergo check -profile move -pkg ./concurrent/transfer -func Move \
-  -proof concurrent/transfer/verify/Move.proof.lean     # "status": "model_proved"
-./vergo check -profile move -pkg ./concurrent/transfer -func MoveWrap \
-  -proof concurrent/transfer/verify/Move.proof.lean     # fails
+go run ./cmd/vergo check -profile move -pkg ./examples/concurrent/transfer -func Move \
+  -proof examples/concurrent/transfer/verify/Move.proof.lean     # "status": "model_proved"
+go run ./cmd/vergo check -profile move -pkg ./examples/concurrent/transfer -func MoveWrap \
+  -proof examples/concurrent/transfer/verify/Move.proof.lean     # fails
 ```
 
 `MoveWrap` drops the destination overflow guard. The proof's overflow case is left with the goal `False`: with `B` near 2⁶⁴ the kernel wraps `B` and no longer preserves the sum.
@@ -29,9 +24,9 @@ cd examples/distributed
 ## Layer 2: check the protocol
 
 ```sh
-./vergo model sim -spec concurrent/transfer/verify/ledger.qnt -invariant safe \
+go run ./cmd/vergo model sim -spec examples/concurrent/transfer/verify/ledger.qnt -invariant safe \
   -observe committedTransfer,abortedReservation,idempotentRetry,fullUtilization
-./vergo model verify -spec concurrent/transfer/verify/ledger.qnt -invariant safe -max-steps 4
+go run ./cmd/vergo model verify -spec examples/concurrent/transfer/verify/ledger.qnt -invariant safe -max-steps 4
 ```
 
 `safe` states conservation, non-negative balances, `reserved <= poolA`, and that each committed reservation moved its amount exactly once. The observations make `sim` fail with `vacuous_spec` if the random walk never commits, aborts, retries, or fully reserves A. The model keeps balances far below 2⁶⁴, so it assumes the kernel is correct. Layer 1 discharges that assumption.
@@ -39,7 +34,7 @@ cd examples/distributed
 ## Layer 3: check the Go code against the model
 
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./concurrent/transfer/...
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/concurrent/transfer/...
 ```
 
 - `TestTransferMBT` replays 60 model traces serially, each in a `testing/synctest` bubble, with coverage gates for commits, aborts and idempotent retries.
@@ -64,13 +59,13 @@ version: 1
 targets:
   - name: transfer-kernel
     engine: lean
-    package: ./concurrent/transfer
+    package: ./examples/concurrent/transfer
     func: Move
     profile: move
-    proof: concurrent/transfer/verify/Move.proof.lean
+    proof: examples/concurrent/transfer/verify/Move.proof.lean
   - name: transfer-protocol
     engine: quint
-    spec: concurrent/transfer/verify/ledger.qnt
+    spec: examples/concurrent/transfer/verify/ledger.qnt
     module: ledger
     invariant: safe
     observations: [committedTransfer, abortedReservation, idempotentRetry, fullUtilization]
@@ -78,7 +73,7 @@ targets:
     bmc_max_steps: 4
   - name: transfer-conformance
     engine: go-conformance
-    package: ./concurrent/transfer
+    package: ./examples/concurrent/transfer
     tests: [TestTransferMBT, TestTransferLinearizability]
     links: [transfer-kernel, transfer-protocol]
 ```

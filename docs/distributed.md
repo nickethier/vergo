@@ -17,7 +17,7 @@ Use `vergo explain ID` to compare a model or test plan with its last run.
 typed handlers, require coverage and replay a failing execution. Run
 `vergo plan --json` before verification to inspect the model bounds and
 the relationships between targets. Use [regress add](quint-reference.md#promote-a-reviewed-regression)
-to keep reviewed ITF cases. [Temporal diagnostics](../internal/quint/temporal.md)
+to keep reviewed ITF cases. [Temporal diagnostics](../pkg/shared/quint/temporal.md)
 use TLC to investigate finite models and scheduling assumptions.
 
 ## Distributed services
@@ -61,8 +61,8 @@ and an independent wire codec. The [TURN pilot](../research/turn34c/) races
 replies against client deadlines and checks that retries reuse existing
 allocations. Each pilot has its own Go module and verification manifest.
 
-The examples in `examples/distributed` are a Go module with [its own manifest](../examples/distributed/vergo.yaml),
-and so are the raft and gRPC examples. Verifying them requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint`
+The repository's root manifest includes the five distributed examples in its own module. Full self-verification
+requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint`
 installs Lean, Quint and Quint's evaluator. Java is for the bounded checks and
 temporal checks, and you install it yourself. Quint downloads Apalache at the
 first bounded check. To run just the existing Lean targets,

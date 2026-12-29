@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nickethier/vergo/pkg/shared/conformance"
-	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 

@@ -17,8 +17,8 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/install"
-	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/internal/quint/release"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // quintFixture extends setupFixture with a small Quint release.

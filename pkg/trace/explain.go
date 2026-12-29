@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/pkg/shared/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // eventIndent marks the lines of a generated check that hold one event each,

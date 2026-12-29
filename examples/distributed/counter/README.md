@@ -11,7 +11,7 @@ still count each request only once.
   wrote it, and the handlers and `Snapshot` were filled in by hand.
 
 The guide [Test code that sends messages](../../../docs/quint-messages.md)
-explains it step by step. In `examples/distributed`, run
+explains it step by step. From the repository root, run
 
 ```sh
 vergo verify counter-model counter-go

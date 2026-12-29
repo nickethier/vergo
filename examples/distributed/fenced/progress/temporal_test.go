@@ -20,7 +20,7 @@ func TestLeaseProgressTLC(t *testing.T) {
 	}
 	run := func(step, property string, exit int) quint.TemporalResult {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), cli, "temporal", "-spec", "fenced/progress/handoff.qnt",
+		cmd := exec.CommandContext(t.Context(), cli, "temporal", "-spec", "examples/distributed/fenced/progress/handoff.qnt",
 			"-step", step, "-property", property, "--json")
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr

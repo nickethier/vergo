@@ -295,8 +295,8 @@ your test sleeps, and `strftime('now')` in SQL returns the real time.
 
 The test library needs Go 1.25. If your `go.mod` has an older version, `go get`
 raises its `go` line to that, and a library passes this on to everyone who
-imports it. Put the model and its test in a nested module to avoid that. Here the library is
-`example.org/orders`.
+imports it. Put the model and its test in a nested module to avoid that. Here the
+library is `example.org/orders`.
 
 ```sh
 mkdir modeltest && cd modeltest

@@ -1,7 +1,7 @@
 // One logical transfer. false carries the command, true its acknowledgment.
 // The bound is on in-flight packets. Retired transmission ids are never reused.
 module outbox {
-  import network as net from "../../specs/network"
+  import network as net from "../../../../specs/network"
   pure val nodes = Set("c", "w")
   var messages: Set[net::Packet[bool]]
   var nextID: int

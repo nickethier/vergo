@@ -13,9 +13,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/pkg/shared/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // Driver adapts an implementation to the model's actions and observed state.

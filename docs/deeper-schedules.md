@@ -32,14 +32,13 @@ retaining the higher fence.
 
 ## Reproduce the evidence
 
-Start in the root of a checkout with Quint 0.35.0 and Java 21.
+Run from the repository root with Quint 0.35.0 and Java 21.
 
 ```sh
-go build -o examples/distributed/vergo ./cmd/vergo
-cd examples/distributed
+go build -o ./vergo ./cmd/vergo
 ./vergo verify fenced-protocol fenced-issuer fenced-recovery
 ./vergo status fenced-protocol fenced-issuer fenced-recovery
-VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestIssuerSchedules|TestRecoveryBMC|TestFencedModel)$' ./fenced/...
+VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestIssuerSchedules|TestRecoveryBMC|TestFencedModel)$' ./examples/distributed/fenced/...
 ```
 
 - The separate `fenced-issuer` receipt covers `safe` through nine steps.

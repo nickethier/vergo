@@ -16,10 +16,11 @@ import (
 //	return f(func() { out = append(out, x) }), out
 //
 // The compiler moves out to the heap before the call, so what the call appends
-// stays on the stack, and later calls overwrite it. No code of this module may
+// stays on the stack, and later calls overwrite it. No code of Vergo may
 // use a slice next to a call that changes it.
 func TestNoAppendBesideResult(t *testing.T) {
-	ps, err := packages.Load(&packages.Config{Mode: packages.LoadSyntax, Dir: "../..", Tests: true}, "./...")
+	t.Setenv("GOWORK", "") // use go.work, for the library in pkg
+	ps, err := packages.Load(&packages.Config{Mode: packages.LoadSyntax, Dir: "../..", Tests: true}, "./...", "./pkg/...")
 	if err != nil {
 		t.Fatal(err)
 	}

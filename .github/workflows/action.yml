@@ -8,11 +8,10 @@ on:
       - comment/**
       - internal/action/**
       - internal/core/**
-      - internal/conformance/**
       - internal/install/**
       - internal/lean/**
       - internal/manifest/**
-      - internal/quint/**
+      - internal/quint/release/**
       - internal/try/**
       - cmd/vergo/prove*.go
       - cmd/vergo/*.lean
@@ -22,6 +21,7 @@ on:
       - testdata/action/**
       - lean-toolchain
       - go.mod
+      - go.work
       - .github/workflows/action.yml
   push:
     branches:

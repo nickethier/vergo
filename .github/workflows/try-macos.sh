@@ -48,5 +48,4 @@ cat "$work/bad.txt"
 grep -qF "RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)" "$work/bad.txt"
 
 echo "== The proofs in vergo.yaml pass"
-"$vergo" verify
-(cd examples/distributed && "$vergo" verify outbox-kernel)
+"$vergo" verify evaluator-bool matrix outbox-kernel

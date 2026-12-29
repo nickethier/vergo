@@ -19,8 +19,8 @@ Runs on **both** `1.26.12` and `1.27.5` on every PR (`fast` job in `.github/work
 
 ```sh
 go mod verify
-go vet ./...
-go test -count=1 ./...   # without lean in PATH
+go vet ./... ./pkg/...
+go test -count=1 ./... ./pkg/...   # without lean in PATH
 ```
 
 CI runs the same tests with `go run ./internal/citest`, which runs several at a time.
@@ -33,7 +33,7 @@ The self-verification runs on **both** `1.26.12` and `1.27.5` on every PR (`self
 
 ```sh
 go run ./cmd/vergo verify
-go test -count=1 ./...   # with lean in PATH
+go test -count=1 ./... ./pkg/...   # with lean in PATH
 ```
 
 CI splits the tests across runners with `internal/citest`, which runs each test in its own process, several at a time. It works locally too, and is faster than `go test` on a machine with several cores:
@@ -46,15 +46,17 @@ go run ./internal/citest -shard 1/3      # what the first of three runners would
 Run it without `quint` in PATH, as the `core` job does. The `quint` job runs the packages with Quint tests on its own, with the race detector:
 
 ```sh
-go run ./internal/citest -race -j 6 ./internal/quint
-go run ./internal/citest -C examples/distributed -race -j 6
+go run ./internal/citest -race -j 6 ./pkg/shared/quint ./examples/distributed/...
 ```
 
-`-C` runs the tests of another module. `pkg` and `examples/distributed` have their own `go.mod`, so `./...` in the root leaves them out. The library and the command share four packages. `internal/copyshared` copies them, and a test fails if a copy is out of date:
+#### Modules in this repository
 
-```sh
-go run ./internal/copyshared
-```
+The `vergo` command and the [library for model tests](quint-testing.md) in `pkg` are two modules that are released together. The root `go.mod` requires a version of the library, and `go.work` takes that version from the checkout, so `go build ./cmd/vergo` needs no setup and a change can touch both. Two things follow:
+
+- **The other modules in this repository are on their own.** Those that people run by hand, such as `stdlib` and `examples/distributed/raft`, have a small `go.work` that keeps the one in the root from applying. In the rest, mostly in `testdata`, Go says that the directory "does not contain modules listed in go.work". Set `GOWORK=off` there, also to run `vergo`. The tests do so themselves. `./...` in the root leaves out `pkg`, so add `./pkg/...`.
+- **`go install github.com/nickethier/vergo/cmd/vergo@main` can fail between releases.** It ignores `go.work` and downloads the last released library, which may lack what the command on main needs. Between the pull request that raises the version and its tags, it always fails, and so does `go mod tidy` in the root. To try main, clone the repository and run `go install ./cmd/vergo`.
+
+Code that both modules need is in `pkg/shared`. Other modules can import it, because Go has no way to share it with the command only, but it is not for them.
 
 Before the first such run on a machine, run `quint verify` once by itself. It downloads Apalache, and two downloads at the same time break each other.
 

@@ -21,18 +21,20 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/nickethier/vergo/internal/lean"
+	"github.com/nickethier/vergo/internal/testutil"
 	"github.com/nickethier/vergo/skills"
 	"go.yaml.in/yaml/v3"
 )
 
 // The tests choose Lean through PATH, so a Lean from vergo setup must not
-// take its place.
+// take its place. They also use modules in testdata, which are not in go.work.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "vergo-test-home-*")
 	if err != nil {
 		panic(err)
 	}
 	os.Setenv("VERGO_HOME", home)
+	testutil.IgnoreWorkspace()
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/nickethier/vergo/pkg/shared/conformance"
-	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 func TestQuintReceiptRequiresExactBounds(t *testing.T) {

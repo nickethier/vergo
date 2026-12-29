@@ -6,17 +6,14 @@ A client and an echo server run in separate goroutines in one
 [driver](probe_mbt_test.go) supplies [datagram sockets](../../../pkg/simnet/)
 and [node clocks](../../../pkg/simclock/). Neither service imports Vergo.
 
-## Run it
-
-Start in the root of the checkout. The examples are a Go module of their own.
+## Run from the repository root
 
 ```sh
-go build -o examples/distributed/vergo ./cmd/vergo
-cd examples/distributed
+go build -o ./vergo ./cmd/vergo
 ./vergo plan probe-protocol probe-conformance
 ./vergo verify probe-protocol probe-conformance
 ./vergo status probe-protocol probe-conformance --json --full
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./probe
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/probe
 ```
 
 Use Quint 0.35.0 with its Rust evaluator. The simulation and conformance
@@ -29,8 +26,8 @@ results. Neither establishes eventual delivery.
 The saved case and malformed packet checks also run without Quint.
 
 ```sh
-./vergo replay -target probe-conformance probe/verify/regressions/late.itf.json
-go test -race -count=1 -run 'TestProbeRegression|TestMalformedPackets' ./probe
+./vergo replay -target probe-conformance examples/distributed/probe/verify/regressions/late.itf.json
+go test -race -count=1 -run 'TestProbeRegression|TestMalformedPackets' ./examples/distributed/probe
 ```
 
 ## What happens at a tie?

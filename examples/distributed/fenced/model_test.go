@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // Constrain the real actions to one schedule. Keep the enabling sets so
@@ -77,7 +77,7 @@ func fencedRunner(t *testing.T) *quint.Runner {
 }
 
 func TestRecoveryBMC(t *testing.T) {
-	f, err := manifest.Load("..")
+	f, err := manifest.Load("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestRecoveryBMC(t *testing.T) {
 	}
 	target := f.Targets[i]
 	const goal = "staleAfterRestart"
-	if target.Engine != "quint" || target.Spec != "fenced/verify/recovery.qnt" ||
+	if target.Engine != "quint" || target.Spec != "examples/distributed/fenced/verify/recovery.qnt" ||
 		target.Mode != "both" || target.Module != "recovery" || target.Invariant != "safe" ||
 		target.MaxSteps != 8 || target.BMCMaxSteps != 0 ||
 		!slices.Equal(target.BMCObservations, []string{goal}) || !slices.Equal(target.Observations, target.BMCObservations) {
@@ -185,7 +185,7 @@ func TestFencedModel(t *testing.T) {
 			defer cancel()
 			dir := t.TempDir()
 			for _, file := range []string{"network.qnt", "fencing.qnt"} {
-				body, err := os.ReadFile("../specs/" + file)
+				body, err := os.ReadFile("../../../specs/" + file)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -194,7 +194,7 @@ func TestFencedModel(t *testing.T) {
 				}
 			}
 			steps := strings.Fields(tc.schedule)
-			control := strings.ReplaceAll(scriptedModel(t, steps, tc.witness), "../../specs/", "./")
+			control := strings.ReplaceAll(scriptedModel(t, steps, tc.witness), "../../../../specs/", "./")
 			spec := filepath.Join(dir, "fenced.qnt")
 			run := func(src, status string) *quint.SimResult {
 				t.Helper()

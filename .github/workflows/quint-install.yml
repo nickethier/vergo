@@ -12,7 +12,7 @@ on:
       - .github/workflows/try-quint-starter.sh
       - internal/install/**
       - internal/quint/release/**
-      - internal/quint/quint.go
+      - pkg/shared/quint/quint.go
       - cmd/vergo/init_quint.go
       - cmd/vergo/init_quint/**
       - cmd/vergo/setup*.go

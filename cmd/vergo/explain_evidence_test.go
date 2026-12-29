@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 func TestExplainBeforeFirstVerification(t *testing.T) {

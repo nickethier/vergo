@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func TestLeaseContention(t *testing.T) {

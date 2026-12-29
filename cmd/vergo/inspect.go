@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 const inspectionScope = "Diagnostic only. The selected mbt.Run stops at configuration. Other test code runs. No receipt. Paths are relative to the Go module."

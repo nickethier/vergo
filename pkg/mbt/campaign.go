@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/pkg/shared/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // CoverageScope selects the executions counted by a coverage gate.

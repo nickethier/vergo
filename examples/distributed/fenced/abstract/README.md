@@ -43,7 +43,7 @@ From the module root, use Quint 0.35 and Java 21.
 vergo verify fenced-issuer
 vergo status fenced-issuer
 vergo explain fenced-issuer
-VERGO_REQUIRE_QUINT=1 go test -count=1 -run '^TestIssuer(Schedules|BMC)$' ./fenced/abstract
+VERGO_REQUIRE_QUINT=1 go test -count=1 -run '^TestIssuer(Schedules|BMC)$' ./examples/distributed/fenced/abstract
 ```
 
 `TestIssuerSchedules` uses 1,000 samples, nine transitions and seed 42. It checks the

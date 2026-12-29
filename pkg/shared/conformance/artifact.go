@@ -1,5 +1,9 @@
 // Package conformance defines the structured JSON artifact format emitted by
 // pkg/mbt and pkg/trace when VERGO_CONFORMANCE_ARTIFACT_DIR is set.
+//
+// This package is not for use by other modules. It is here because both the
+// vergo command and the library for model tests need it, and any release can
+// change it without notice.
 package conformance
 
 import (

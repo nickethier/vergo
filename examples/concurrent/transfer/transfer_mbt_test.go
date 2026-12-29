@@ -7,10 +7,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/nickethier/vergo/examples/distributed/concurrent/transfer"
-	"github.com/nickethier/vergo/pkg/shared/quint"
+	"github.com/nickethier/vergo/examples/concurrent/transfer"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // Initial pool and ids; they must match verify/ledger.qnt.

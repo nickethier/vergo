@@ -8,9 +8,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/pkg/shared/quint"
-	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // explainFailure describes a failed replay of tr for a person.
