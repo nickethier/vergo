@@ -73,7 +73,8 @@ func Carried(n uint64) error {
 	return err
 }
 
-func helper(x float64) bool { return min(x, 2) > 0 }
+func helper(x float64) bool { return Celsius{x} == Celsius{2} }
+type Celsius struct{ Degrees float64 }
 func Caller(x uint64, m map[string]bool, done chan int) bool {
 	return helper(float64(x)) && m != nil
 }

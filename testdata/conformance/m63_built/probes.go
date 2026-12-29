@@ -50,3 +50,14 @@ func Added(xs []int, n int) []int { return append(Evens(xs), n) }
 
 // Same returns its argument, which the caller can only read.
 func Same(xs []int) []int { return xs }
+
+// Reuse writes its argument.
+func Reuse(xs []int) []int {
+	out := xs[:0]
+	for _, x := range xs {
+		if x > 0 {
+			out = append(out, x)
+		}
+	}
+	return out
+}

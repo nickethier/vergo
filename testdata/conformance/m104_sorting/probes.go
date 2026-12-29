@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Row is a line of a result list.
@@ -114,4 +115,14 @@ func Near(s string) []int {
 		return cmp.Compare((a.Points-to)*(a.Points-to), (b.Points-to)*(b.Points-to))
 	})
 	return places(rows)
+}
+
+// Floats can contain values that are not equal to themselves.
+func Floats(xs []float64) []float64 { ys := slices.Clone(xs); slices.Sort(ys); return ys }
+
+// ByCompare calls a function that ends in assembly.
+func ByCompare(xs []string) []string {
+	ys := slices.Clone(xs)
+	slices.SortFunc(ys, strings.Compare)
+	return ys
 }

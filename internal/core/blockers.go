@@ -434,8 +434,11 @@ func (b *bodyAudit) addValue(t types.Type, pos token.Pos, format string, args ..
 // inputType looks through a slice that no struct field can have, because its
 // elements then decide what is missing.
 func (b *bodyAudit) inputType(t types.Type) types.Type {
-	if s, ok := t.Underlying().(*types.Slice); ok && (isList(b.l.argument(t)) || variantKey(s.Elem()) != "") {
-		return s.Elem()
+	if s, ok := t.Underlying().(*types.Slice); ok {
+		_, function := s.Elem().Underlying().(*types.Signature)
+		if function || isList(b.l.argument(t)) || variantKey(s.Elem()) != "" {
+			return s.Elem()
+		}
 	}
 	if m, ok := t.Underlying().(*types.Map); ok && isMap(b.l.argument(t)) {
 		return m.Elem()
@@ -800,7 +803,7 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 	if b.byteArray(v) {
 		return
 	}
-	if v.Heap && !boxedLocal(v) && !callsOwnMethod(v) && !(returned(v) && !hasPointerReceiver(b.f.Signature)) {
+	if !localAccesses(v, true) && !boxedLocal(v) && !callsOwnMethod(v) && !(returned(v) && !hasPointerReceiver(b.f.Signature)) {
 		captured := false
 		for _, ref := range *v.Referrers() {
 			if _, ok := ref.(*ssa.MakeClosure); ok {
@@ -980,9 +983,6 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		switch name := builtin.Name(); name {
 		case "len":
 		case "min", "max":
-			if float(b.l.typ(v.Type())) {
-				b.add(Fix(FeatureFloatArith), v.Pos(), "%s on %s", name, v.Type())
-			}
 		case "append", "copy", "cap", "clear", "delete":
 			if (name == "clear" || name == "delete") && b.ownMap(c.Args[0]) {
 				break
@@ -1037,7 +1037,7 @@ func (b *bodyAudit) call(v *ssa.Call) {
 	if b.l.hasText(v) {
 		return
 	}
-	if errorConstructor(callee) || b.l.formats(v) != nil {
+	if errorConstructor(callee) || writesLog(callee) || b.l.formats(v) != nil {
 		if problem := b.l.errorf.refused[v]; problem != "" {
 			b.add(FixErrorConstructor, v.Pos(), "%s", problem)
 		}

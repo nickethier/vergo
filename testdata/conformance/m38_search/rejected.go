@@ -17,8 +17,6 @@ func Unknown(xs []byte, pred func(byte) bool) int {
 	return slicesIndex(xs, pred)
 }
 
-func Nil(xs []byte) int { return slicesIndex(xs, nil) }
-
 func (t *Threshold) pointer(x byte) bool { return x == byte(*t) }
 
 func Borrow(xs []byte, t Threshold) int { return slicesIndex(xs, t.pointer) }

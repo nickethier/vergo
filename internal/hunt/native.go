@@ -118,7 +118,18 @@ func writable(t types.Type, pkg *types.Package) bool {
 
 // givable reports whether the driver can make arguments of a type.
 func givable(t types.Type, pkg *types.Package) bool {
-	return writableIn(t, pkg, true, nil) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg
+	return writableIn(t, pkg, true, nil) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg || pointer(t) && writableIn(t.(*types.Pointer).Elem(), pkg, true, nil)
+}
+
+// pointer reports whether t is a pointer to a declared struct.
+func pointer(t types.Type) bool {
+	p, ok := t.(*types.Pointer)
+	if !ok {
+		return false
+	}
+	_, named := p.Elem().(*types.Named)
+	_, structure := p.Elem().Underlying().(*types.Struct)
+	return named && structure
 }
 
 // writableIn also allows maps if maps is set. The comparison cannot tell the order
@@ -217,6 +228,11 @@ func (f function) literal(t types.Type, r *rand.Rand) string {
 			}
 		}
 		return name + "{" + strings.Join(entries, ", ") + "}"
+	case *types.Pointer:
+		if r.IntN(6) == 0 {
+			return "(" + name + ")(nil)"
+		}
+		return "&" + f.literal(u.Elem(), r)
 	case *types.Interface:
 		return fmt.Sprintf("huntOutside[%s](%d)", name, r.IntN(1<<16))
 	case *types.Struct:

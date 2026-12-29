@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"iter"
 	"maps"
 	"reflect"
 	"slices"
@@ -90,6 +91,37 @@ func listed(t types.Type) types.Type {
 		return list.Elem()
 	}
 	return t
+}
+
+// mapInterfaces yields the interface types in the elements of map type t. Pointers
+// are not followed.
+func mapInterfaces(t types.Type) iter.Seq[types.Type] {
+	return func(yield func(types.Type) bool) {
+		seen := map[types.Type]bool{}
+		var visit func(types.Type) bool
+		visit = func(t types.Type) bool {
+			if seen[t] {
+				return true
+			}
+			seen[t] = true
+			switch u := t.Underlying().(type) {
+			case *types.Interface:
+				return yield(t)
+			case *types.Map:
+				return visit(u.Elem())
+			case *types.Slice:
+				return visit(u.Elem())
+			case *types.Struct:
+				for f := range u.Fields() {
+					if !visit(f.Type()) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		visit(t)
+	}
 }
 
 func (s *variantSet) covers(t types.Type) bool {
@@ -185,7 +217,15 @@ func findInterfaceSteps(f *ssa.Function) (steps []interfaceStep) {
 			step(interfaceStep{key: key, iface: listed(t), held: held})
 		}
 	}
-	add := func(t types.Type) { hold(t, nil) }
+	add := func(t types.Type) {
+		if isGoMap(t) && !seen[t] {
+			seen[t] = true
+			for u := range mapInterfaces(t) {
+				hold(u, nil)
+			}
+		}
+		hold(t, nil)
+	}
 	for _, p := range f.Params {
 		add(p.Type())
 		errors = errors || holdsError(p.Type(), map[types.Type]bool{})
@@ -209,6 +249,10 @@ func findInterfaceSteps(f *ssa.Function) (steps []interfaceStep) {
 				writes = writes || !ownStorage(v.Addr)
 			case *ssa.MapUpdate:
 				writes = true
+			case *ssa.Call:
+				writes = writes || writtenMap(inst) != nil
+			}
+			switch v := inst.(type) {
 			case *ssa.MakeInterface:
 				if !isError(v.Type()) && !panicOnly(v) && !variadicPlumbing(v) {
 					hold(v.Type(), v.X.Type())

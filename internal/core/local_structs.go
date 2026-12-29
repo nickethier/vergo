@@ -23,6 +23,17 @@ func (p *Program) localStructs() bool {
 	return c == branchStores || c == explicitFuel|branchStores|loopControl
 }
 
+// lendsStructs reports whether p does more with its local structs than keep them
+// from one pass of a loop to the next: it calls a method on one or returns one.
+// Only then does the address of a struct matter.
+func (p *Program) lendsStructs() bool {
+	var calls func(n *Node) bool
+	calls = func(n *Node) bool {
+		return n != nil && (slices.ContainsFunc(n.ReceiverStores, func(s ReceiverStore) bool { return s.Call }) || calls(n.Yes) || calls(n.No))
+	}
+	return p.Step == nil || len(p.NewResults) != 0 || calls(p.Entry) || calls(p.Step) || slices.ContainsFunc(p.Blocks, func(b Block) bool { return calls(b.Body) })
+}
+
 // findLocalStructs numbers the variables that hold such a struct from 1. It also
 // numbers the new structs that l.f returns or gets from a call. With loops, it
 // also numbers the structs that a loop may have to keep.

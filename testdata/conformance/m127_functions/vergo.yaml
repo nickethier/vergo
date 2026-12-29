@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: fee
+    package: example.org/vergo/conformance/m127/functions
+    func: Fee
+    contract: verify/Fee.lean
+    proof: verify/FeeProof.lean
+  - name: missing
+    package: example.org/vergo/conformance/m127/functions
+    func: Missing
+    contract: verify/Missing.lean
+    proof: verify/MissingProof.lean
+  - name: judge
+    package: example.org/vergo/conformance/m127/functions
+    func: Judge
+    contract: verify/Judge.lean
+    proof: verify/JudgeProof.lean
+  - name: wrapped
+    package: example.org/vergo/conformance/m127/functions
+    func: Wrapped
+    contract: verify/Wrapped.lean
+    proof: verify/WrappedProof.lean

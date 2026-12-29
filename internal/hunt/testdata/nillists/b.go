@@ -3,6 +3,7 @@ package nillists
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -410,4 +411,53 @@ func Filtered(xs []int) (bool, int) {
 	own := append([]int(nil), xs...)
 	out := filtered(own)
 	return out == nil, len(out)
+}
+
+// Behind gets a pointer.
+func Behind(b *box, n int) (bool, bool, int) {
+	if b == nil {
+		return true, false, -1
+	}
+	if b.Items == nil {
+		return false, true, len(b.Tags)
+	}
+	b.Items[0] = n
+	return false, b.Items == nil, b.Items[0]
+}
+
+func grow(b *box, n int) {
+	if b.Items == nil {
+		b.Items = []int{}
+	}
+	if n > 0 {
+		b.Items = append(b.Items, n)
+	}
+}
+
+func Grow(b *box, n int) (bool, int) {
+	if b == nil {
+		return false, 0
+	}
+	grow(b, n)
+	return b.Items == nil, len(b.Items)
+}
+
+// Dropped filters a list in place.
+func Dropped(xs []int, n int) (bool, bool, int) {
+	own := slices.Clone(xs)
+	kept := own[:0]
+	for _, x := range own {
+		if x > n {
+			kept = append(kept, x)
+		}
+	}
+	return own == nil, kept == nil, len(kept)
+}
+
+func Groups(xs []int) (bool, bool) {
+	groups := map[int][]int{}
+	for _, x := range xs {
+		groups[x&1] = append(groups[x&1], x)
+	}
+	return groups[0] == nil, groups == nil
 }

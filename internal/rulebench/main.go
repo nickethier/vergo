@@ -4,11 +4,16 @@
 //	go run ./internal/rulebench          # print the report
 //	go run ./internal/rulebench -write   # rewrite docs/rule-coverage.md
 //	go run ./internal/rulebench -since v0.4.0
+//	go run ./internal/rulebench -native  # run on this platform and compare
 //
 // With -since it also builds that version of Vergo, tries it on the rules that
 // this one does not settle, and fails if the older one settles any of them.
 //
-// It needs Lean on PATH and runs the service's code. It downloads nothing.
+// With -native, the results are for the platform it runs on instead of
+// linux/amd64. It fails if a rule that the page calls settled is not settled
+// here. Add -run REGEXP to check only some of the rules.
+//
+// It needs Lean, on PATH or from vergo setup, and runs the service's code. It downloads nothing.
 package main
 
 import (
@@ -20,6 +25,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -47,6 +54,8 @@ type pin struct {
 	// Lost says why Vergo no longer settles a rule that a release settled. It
 	// is for a loss that is meant to stay, and is empty otherwise.
 	Lost string `yaml:"lost"`
+	// ARM64 says why Vergo refuses the rule on arm64 only, or is empty.
+	ARM64 string `yaml:"arm64"`
 }
 
 const (
@@ -65,14 +74,23 @@ type result struct {
 func main() {
 	write := flag.Bool("write", false, "rewrite "+reportFile)
 	since := flag.String("since", "", "fail if this version, such as a release tag, settles more of the rules")
+	native := flag.Bool("native", false, "use this computer's platform and compare with "+reportFile)
+	only := flag.String("run", "", "with -native, check only the rules that match this regular `expression`")
 	flag.Parse()
-	if err := run(*write, *since); err != nil {
+	if err := run(*write, *since, *native, *only); err != nil {
 		fmt.Fprintln(os.Stderr, "rulebench:", err)
 		os.Exit(1)
 	}
 }
 
-func run(write bool, since string) error {
+func run(write bool, since string, native bool, only string) error {
+	if native && (write || since != "") || !native && only != "" {
+		return errors.New("-write and -since need every rule on linux/amd64, so they exclude -native and -run, and -run needs -native")
+	}
+	selected, err := regexp.Compile(only)
+	if err != nil {
+		return err
+	}
 	pins, err := readPins(pinFile)
 	if err != nil {
 		return fmt.Errorf("run rulebench from the repository root: %w", err)
@@ -93,6 +111,9 @@ func run(write bool, since string) error {
 		}
 	}
 	for name, value := range buildContext {
+		if native && (name == "GOOS" || name == "GOARCH") {
+			value = map[string]string{"GOOS": runtime.GOOS, "GOARCH": runtime.GOARCH}[name]
+		}
 		if err := os.Setenv(name, value); err != nil {
 			return err
 		}
@@ -101,13 +122,23 @@ func run(write bool, since string) error {
 	if err != nil {
 		return err
 	}
-	verdicts, err := verify(vergo, "")
+	pins = slices.DeleteFunc(pins, func(p pin) bool { return !selected.MatchString(p.Name) })
+	rules := slices.DeleteFunc(found.Rules, func(r core.Rule) bool { return !selected.MatchString(r.Name) })
+	limit := "5m"
+	if native {
+		// GitHub's Intel Macs are less than half as fast as its Linux machines.
+		limit = "15m"
+	}
+	verdicts, err := verify(vergo, only, limit)
 	if err != nil {
 		return err
 	}
-	results, err := combine(pins, found.Rules, verdicts)
+	results, err := combine(pins, rules, verdicts)
 	if err != nil {
 		return err
+	}
+	if native {
+		return compare(results, runtime.GOARCH)
 	}
 	goVersion, err := exec.Command("go", "env", "GOVERSION").Output()
 	if err != nil {
@@ -132,7 +163,7 @@ func run(write bool, since string) error {
 	if since == "" || len(names) == 0 {
 		return nil
 	}
-	before, err := verify(older, "^("+strings.Join(names, "|")+")$")
+	before, err := verify(older, "^("+strings.Join(names, "|")+")$", "5m")
 	if err != nil {
 		return fmt.Errorf("%s: %w", since, err)
 	}
@@ -183,6 +214,29 @@ func lost(version string, before []verdict, results []result) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// compare prints the results and fails if this platform settles less than the
+// page, which is for linux/amd64.
+func compare(results []result, arch string) error {
+	page, err := os.ReadFile(reportFile)
+	if err != nil {
+		return err
+	}
+	counts := map[string]int{}
+	for _, r := range results {
+		counts[r.status]++
+		fmt.Printf("%-9s %s\n", r.status, r.Name)
+	}
+	fmt.Printf("\n%d proved, %d broken, %d unproved, %d blocked (%s/%s)\n", counts[proved], counts[broken], counts[unproved], counts[blocked], runtime.GOOS, arch)
+	return regressions(string(page), expected(results, arch))
+}
+
+// expected leaves out the rules that Vergo refuses on arch for a known reason.
+func expected(results []result, arch string) []result {
+	return slices.DeleteFunc(slices.Clone(results), func(r result) bool {
+		return arch == "arm64" && r.ARM64 != "" && r.status == blocked
+	})
 }
 
 func readPins(name string) ([]pin, error) {
@@ -240,9 +294,10 @@ type verdict struct {
 }
 
 // verify runs a vergo command on the rules that match run, or on all of them.
-func verify(vergo, run string) ([]verdict, error) {
+// Lean gets at most limit for each rule.
+func verify(vergo, run, limit string) ([]verdict, error) {
 	// The report should depend on the proofs more than on the computer.
-	args := []string{"verify", "--json", "-timeout", "5m"}
+	args := []string{"verify", "--json", "-timeout", limit}
 	if run != "" {
 		args = append(args, "-run", run)
 	}

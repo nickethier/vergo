@@ -1,0 +1,70 @@
+name: m127_library
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.float, type.slice, type.map, func.call, func.method]
+packages:
+  - path: example.org/vergo/conformance/m127
+    candidates: [Bus.Handles, Fees.Count, Backwards, Clamp, Compared, Copied, Ends, Extras, Highest, Kana, Least, Least32, Middle, Missing, Most, Most32, Narrow, Ordered, Pays, Port, Prices, Region, Reversed, Runs, SearchFloat, SearchInt, SearchString, Shown, Sorted, Steady, Steps, Turned, Unique, Waiting, bytesOf, code, codes, number, numbers, words]
+    blockers:
+      - selector: Bus.Publish
+        code: unsupported_operation
+        feature: type.map
+      - selector: Alias
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Cleared
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Closest
+        code: unsupported_callee
+        feature: func.call
+      - selector: Drop
+        code: unsupported_argument
+        feature: type.map
+      - selector: Label
+        code: unsupported_callee
+        feature: func.call
+      - selector: Pay
+        code: unsupported_operation
+        feature: type.map
+      - selector: Shared
+        code: unsupported_argument
+        feature: type.map
+      - selector: Text
+        code: unsupported_callee
+        feature: func.method
+      - selector: Turn
+        code: unsupported_extraction
+        feature: type.slice
+challenges:
+  - name: other-end
+    package: example.org/vergo/conformance/m127
+    target: backwards
+    func: Backwards
+    file: lists.go
+    old: 'slices.Reverse(out)'
+    new: 'slices.Sort(out)'
+    witness: 'xs := Backwards([]int{1, 2}); return xs[0] == 2'
+  - name: adds-zero
+    package: example.org/vergo/conformance/m127
+    target: steps
+    func: Steps
+    file: lists.go
+    old: 'return slices.Compact(slices.Clone(xs))'
+    new: 'return append(slices.Compact(slices.Clone(xs)), 0)'
+    witness: 'return len(Steps([]int{4, 4})) == 1'
+  - name: drops-number
+    package: example.org/vergo/conformance/m127
+    target: ordered
+    func: Ordered
+    file: probes.go
+    old: 'return ys'
+    new: 'if len(ys) > 1 { return nil }; return ys'
+    witness: 'return len(Ordered([]float64{1, 2})) == 2'
+  - name: any-topic
+    package: example.org/vergo/conformance/m127
+    target: handles
+    func: Bus.Handles
+    file: maps.go
+    old: '_, ok := b.handlers[topic]'
+    new: 'ok := len(b.handlers) != 0'
+    witness: 'return !(&Bus{map[string]func(string) error{"a": nil}, true}).Handles("b")'

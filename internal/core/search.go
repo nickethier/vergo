@@ -51,17 +51,23 @@ var byteSearchDefinitions = map[string]string{
 }
 
 // textSearch is a call of strings.Index for a constant text of two or more
-// bytes. Go chooses one of several algorithms by the processor and the length
-// of both strings, and some are written in assembly. Vergo trusts the
-// documented result of the whole function, and reports that as an assumption.
+// bytes, or for one that is not a constant. Go chooses one of several algorithms
+// by the processor and the length of both strings, and some are written in
+// assembly. Vergo trusts the documented result of the whole function, and
+// reports that as an assumption. An empty text is at position 0.
 const textSearch = "index-text"
 
 // textSearchCall reports whether f is the body of strings.Index, and text a
 // constant for which it is trusted.
 func textSearchCall(f *ssa.Function, args []*Expr) bool {
-	return f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "internal/stringslite" && f.Pkg.Func("Index") == f &&
-		len(args) == 2 && longerText(args[1])
+	return isTextSearch(f) && len(args) == 2 && longerText(args[1])
 }
+
+func isTextSearch(f *ssa.Function) bool {
+	return f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "internal/stringslite" && f.Pkg.Func("Index") == f
+}
+
+func variableText(e *Expr) bool { return e != nil && e.Op != "const" && e.Type == "string" }
 
 func longerText(e *Expr) bool {
 	return e != nil && e.Op == "const" && e.Type == "string" && len(e.Value) >= 4 // two hexadecimal digits for a byte
@@ -82,7 +88,7 @@ func (l *lowering) searchCall(env bindings, c *ssa.Call) *Expr {
 	op := byteSearchCall(f)
 	if f != nil && f.Name() == "Index" && len(c.Call.Args) == 2 {
 		s, text := l.value(env, c.Call.Args[0]), l.value(env, c.Call.Args[1])
-		if s != nil && s.Type == "string" && textSearchCall(f, []*Expr{s, text}) {
+		if s != nil && s.Type == "string" && (textSearchCall(f, []*Expr{s, text}) || isTextSearch(f) && variableText(text)) {
 			l.p.Erased |= erasedTextSearch
 			return &Expr{Op: textSearch, Type: "int", Args: []*Expr{s, text}}
 		}
@@ -532,7 +538,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 
 // indexText is the evaluator's version of a trusted text search.
 func indexText(s, text []uint64) uint64 {
-	for i := range s {
+	for i := range len(s) + 1 {
 		if len(text) <= len(s)-i && slices.Equal(s[i:i+len(text)], text) {
 			return uint64(i)
 		}
@@ -540,6 +546,11 @@ func indexText(s, text []uint64) uint64 {
 	return ^uint64(0) // -1
 }
 
-func textSearchAssumption(path string) string { return path + textSearchTrust }
+func (p *Program) textSearchAssumption(path string) string {
+	if visitExpressions(p, func(e *Expr) bool { return e.Op == textSearch && variableText(e.Args[1]) }) {
+		return path + variableTextTrust
+	}
+	return path + textSearchTrust
+}
 
 func searchAssumption(path string) string { return path + searchTrust }

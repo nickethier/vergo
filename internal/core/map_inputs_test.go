@@ -182,7 +182,6 @@ func TestMapInputRejections(t *testing.T) {
 		"Clear":      "expected a local or nil map",
 		"ByPoint":    "unsupported argument",
 		"ByAny":      "unsupported argument",
-		"Nested":     "unsupported argument",
 		"Deleted":    "unresolved argument",
 	} {
 		if _, err := core.Load(mapInputsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

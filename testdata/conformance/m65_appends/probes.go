@@ -47,3 +47,15 @@ func Quoted(dst []byte, s string) []byte {
 	dst = append(dst, s...)
 	return AppendByte(dst, '"')
 }
+
+// Shared extends A, which B shares. Only A gets the new element.
+func Shared(n int) Pair {
+	var p Pair
+	p.push(n)
+	p.join()
+	p.push(n)
+	return p
+}
+
+// Element extends a slice in an element of a slice.
+func Element(cs []Cart) []string { return append(cs[0].Notes, "x") }

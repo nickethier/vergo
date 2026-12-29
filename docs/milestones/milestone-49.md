@@ -22,7 +22,7 @@ A local struct is modeled as a value. Each write and each call of a writing meth
 | Read or write a field, or copy the whole struct | Accept |
 | Call a pointer method of the struct | Accept, and check that method as in [Milestone 48](milestone-48.md#why-this-is-sound) |
 | Give it a second name, as in `b := &a` | Accept. Both names mean the same value. |
-| Pass it, or the address of a field, to any other function | Reject |
+| Pass it, or the address of a field, to any other function | Reject. Since [milestone 124](milestone-124.md), Vergo follows a call of a function whose code it has |
 | Return it, store it, capture it, compare it or convert it to an interface | Reject |
 | Choose between two addresses, or use it in `defer` or `go` | Reject |
 

@@ -1,7 +1,10 @@
 // Package addresses reads and writes web addresses with net/url.
 package addresses
 
-import "net/url"
+import (
+	"net/url"
+	"strconv"
+)
 
 // Host returns the host of an address, or nothing if it is no address.
 func Host(raw string) string {
@@ -36,3 +39,6 @@ func Term(s string) (string, bool) {
 	t, err := url.QueryUnescape(s)
 	return t, err == nil
 }
+
+// Quoted calls strconv.Quote, which the messages of url's errors use.
+func Quoted(s string) string { return strconv.Quote(s) }

@@ -7,7 +7,7 @@ packages:
     blockers:
       - selector: Copied
         code: unsupported_callee
-        feature: func.method
+        feature: func.call
       - selector: Here
         code: unsupported_callee
         feature: func.call

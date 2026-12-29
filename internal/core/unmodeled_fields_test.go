@@ -26,7 +26,7 @@ func TestUnmodeledFieldBoundary(t *testing.T) {
 	t.Setenv("GOARCH", "amd64")
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
-		"Server.Call": "", "Compares": "comparison of", "Contains": "comparison of", "Runs": "used in a way that Vergo does not follow",
+		"Server.Call": "", "Compares": "comparison of", "Contains": "comparison of", "Runs": "nil == nil",
 		"Kids": "field Kids of type []", "Changed": "field apply of type func", "Nil": "unsupported local storage",
 	} {
 		if _, err := core.Load("testdata/unmodeled", ".", name); err == nil || !strings.Contains(err.Error(), want) {

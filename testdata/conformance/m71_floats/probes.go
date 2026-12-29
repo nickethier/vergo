@@ -116,10 +116,10 @@ func Largest(xs []float64) float64 {
 	return best
 }
 
-// Rejected operations.
-
 // Smaller has rules of its own for NaN and -0.
 func Smaller(x, y float64) float64 { return min(x, y) }
+
+// Rejected operations.
 
 // Same compares structs that hold floating-point numbers.
 func Same(a, b Range) bool { return a == b }

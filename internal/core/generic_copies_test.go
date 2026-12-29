@@ -65,7 +65,6 @@ func TestGenericUses(t *testing.T) {
 		"Concat":     "unsupported local storage",
 		"Declared":   "unsupported local storage",
 		"Tree.Depth": "field parts",
-		"Turned":     "slices.Reverse",
 	} {
 		if _, err := core.Load(genericFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

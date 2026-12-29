@@ -1,0 +1,169 @@
+package core
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// A model has either pointers as values or structs that functions change for
+// their caller, but not both. A constructor with options often needs both:
+//
+//	func New(opts ...Option) *Client {
+//		c := config{timeout: time.Second}
+//		for _, o := range opts {
+//			o(&c)
+//		}
+//		return &Client{http: &http.Client{Timeout: c.timeout}}
+//	}
+//
+// For a function that has no other model, this copy has the code of a function
+// that gets the address of a local variable where the call is, see inline.go.
+// The code then uses the variable itself, so nothing gets its address. What is
+// left are pointers that nothing writes through.
+
+//
+// Another copy is for a slice in a local variable that code both replaces and
+// changes, as in
+//
+//	last := &rows[len(rows)-1]
+//	last.cells = append(last.cells, c)
+//
+// The copy moves the variable to a struct, see shared_state.go. The stores are
+// then those of held_slices.go.
+
+// moreCopies says what a copy does for a function that has no other model.
+type moreCopies struct {
+	flat   bool // It has the code of functions that change a local struct.
+	writes bool // It moves slices with stores to their elements to a struct.
+	inputs bool // It copies the structs behind the pointers that a rule gets, see own_pointers.go.
+}
+
+// help reports whether such a copy can differ from the original.
+func (m moreCopies) help(r copyReason) bool {
+	return m.flat && r.lends || m.writes && r.writes || m.inputs
+}
+
+// lastRoot tries these copies. It returns nil if none helps. A scan looks at many
+// functions, so err, which says why f has no model, has to be about such code. The
+// error of a rule can come from another function.
+func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program {
+	about := func(problems ...string) bool {
+		return g.rule || slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(err.Error(), p) })
+	}
+	lent := about("unsupported local storage", "local struct", "unsupported receiver", "through a pointer", "something else may reach")
+	written := about("store to ", "live value at loop header", "something else may reach")
+	obj, ok := f.Object().(*types.Func)
+	if !ok || g.errors.sources == nil || g.linked || g.unknown != nil || g.owned {
+		return nil
+	}
+	if args == nil {
+		args = defaultArguments(obj.Signature())
+	}
+	r := g.errors.sources.reason(obj)
+	inputs := false
+	if g.rule {
+		src, decl := g.errors.sources.declaration(obj)
+		inputs = decl != nil && len(src.ownInputs(decl)) != 0
+	}
+	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}} {
+		if more.flat && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) {
+			continue
+		}
+		more.inputs = more.flat && inputs
+		if p := g.lastCopy(f, more, args); p != nil {
+			return p
+		}
+	}
+	return nil
+}
+
+func (g *graph) lastCopy(f *ssa.Function, more moreCopies, args []types.Type) *Program {
+	other, elements, err := g.specialized(f, true, more, args, false)
+	if other == nil || err != nil {
+		return nil
+	}
+	p, err := g.lowerCopy(f, other, elements, true, more, args)
+	if err != nil || elements.check(p, f.Prog.Fset) != nil {
+		return nil
+	}
+	elements.record(p)
+	if len(args) != 0 {
+		p.TypeArgs = typeNames(args)
+	}
+	return p
+}
+
+// writtenSlices finds the local variables whose elements body changes or takes
+// the address of.
+func writtenSlices(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+	out := map[types.Object]bool{}
+	add := func(e ast.Expr) {
+		if root, path := partPath(info, e); len(path) != 0 && path[0].field == nil {
+			out[info.Uses[root]] = true
+		}
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			for _, e := range x.Lhs {
+				add(e)
+			}
+		case *ast.IncDecStmt:
+			add(x.X)
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				add(x.X)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// lendsAddress reports whether the call c passes the address of a variable that
+// holds a struct.
+func lendsAddress(info *types.Info, c *ast.CallExpr) bool {
+	variable := func(e ast.Expr) bool {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		v, ok := info.Uses[id].(*types.Var)
+		return ok && !isPointerType(v.Type()) && ownerType(v.Type()) != nil && !modeledElsewhere(ownerType(v.Type()))
+	}
+	if x, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok {
+		if sel := info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal && isPointerType(sel.Obj().(*types.Func).Signature().Recv().Type()) && variable(x.X) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(c.Args, func(a ast.Expr) bool {
+		x, ok := ast.Unparen(a).(*ast.UnaryExpr)
+		return ok && x.Op == token.AND && variable(x.X)
+	})
+}
+
+// lendsLocal reports whether the call e of v passes the address of a variable of
+// the copy to a function of the same module.
+func (u *copyUnit) lendsLocal(v *functionValue, e *ast.CallExpr) bool {
+	if v.code.lit == nil && !sameModule(u.pkg.pkg, v.code.fn.Pkg()) {
+		return false
+	}
+	if slices.ContainsFunc(v.captures, func(c capture) bool { return c.pointee() != nil && c.part == nil }) {
+		return true
+	}
+	return slices.ContainsFunc(e.Args, func(a ast.Expr) bool {
+		switch a := ast.Unparen(a).(type) {
+		case *ast.UnaryExpr:
+			id, ok := ast.Unparen(a.X).(*ast.Ident)
+			return ok && a.Op == token.AND && ownerType(u.src.info.TypeOf(id)) != nil
+		case *ast.Ident:
+			return u.pointees[u.src.info.Uses[a]] != nil
+		}
+		return false
+	})
+}

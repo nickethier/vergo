@@ -3,7 +3,7 @@ name: m99_built_maps
 features: [type.map, builtin.append_copy, builtin.delete, builtin.clear, stmt.range_slice, stmt.range_map]
 packages:
   - path: example.org/vergo/conformance/m99
-    candidates: [NilSame, NilResult, Config.Raise, Config.Level, Set.Has, Set.self, Total.Add, Total.Present, Ages, Allowed, Both, ByName, Clone, Count, CountOf, Dedup, DedupInts, Defaults, Distinct, Group, Kinds, Levels, Merge, Most, Narrow, NewSet, Oldest, Open, OrDefaults, Pick, Positions, Same, Seen, SumOf, Sums, Swap, Together, Totals, TwoSum, Until, Wrap, first, generic, groupsOf, level, sized]
+    candidates: [NilSame, NilResult, Config.Raise, Config.Level, Set.Has, Set.self, Total.Add, Total.Present, Ages, Allowed, Both, ByName, Clone, Count, CountOf, Dedup, DedupInts, Defaults, Distinct, Group, Kinds, Levels, Merge, Most, Narrow, NewSet, Oldest, Open, OrDefaults, Pick, Positions, Same, Seen, SumOf, Sums, Swap, Together, Totals, TwoSum, Until, Wrap, first, generic, groupsOf, level, sized, ByTeam]
     blockers:
       - selector: Address
         code: unsupported_operation
@@ -36,9 +36,6 @@ packages:
         code: unsupported_extraction
         feature: builtin.append_copy
       - selector: ByAge
-        code: unsupported_result
-        feature: type.map
-      - selector: ByTeam
         code: unsupported_result
         feature: type.map
       - selector: Chosen

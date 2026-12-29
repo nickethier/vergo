@@ -133,7 +133,6 @@ func TestWholeNumberRejections(t *testing.T) {
 		t.Setenv("GOARCH", arch)
 		for name, want := range map[string]string{
 			"Bits": bits, "Negative": bits, "EvenHalf": bits,
-			"Either":   "a function variable that depends on a branch or a loop",
 			"Fraction": "unsupported callee: math.Modf",
 		} {
 			if _, err := core.Load(wholeFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
