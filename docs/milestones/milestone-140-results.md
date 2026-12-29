@@ -87,7 +87,7 @@ each(n, func(i int) { x = append(x, i) })
 return len(x)
 ```
 
-If a function literal changes the variable, the model started with an empty list instead of the copy of `a`. The same happened for `x := maps.Clone(m)`, since before that milestone. A rule about such code could be proved although it is false. The model is now right, and [the smallest case](../../internal/hunt/testdata/found/cloned.go) is part of the tests.
+If a function literal changes the variable, the model started with an empty list instead of the copy of `a`. The same happened for `x := maps.Clone(m)`, since before that milestone. A rule about such code could be proved although it is false. The model is right since [pull request 358](https://github.com/nickethier/vergo/pull/358), and [the smallest case](../../internal/hunt/testdata/found/cloned.go) is part of the tests.
 
 ## Limits
 

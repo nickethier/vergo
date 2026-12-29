@@ -1,7 +1,9 @@
 package try
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -185,12 +187,162 @@ func RuleEndless(s Store) bool    { for { if n, _ := s.Get(0); n*0 == 1 { return
 	}
 	if r := results["RuleCanceled"]; r.Status != Broken || !strings.Contains(r.Call(), "cancel()") {
 		t.Errorf("RuleCanceled: %+v %+v", r, r.Failure)
-	} else if err := r.Save(dir); err != nil {
-		t.Error(err)
-	} else if out, _ := exec.Command("go", "-C", dir, "test", "./till").CombinedOutput(); !strings.Contains(string(out), "RuleCanceled is false") {
-		t.Errorf("the saved test does not fail: %s", out)
 	}
-	if err := results["RuleSame"].Save(dir); err == nil {
-		t.Error("saved a test without the code from outside")
+	// A test answers calls with the same values, so that it fails too.
+	if r := results["RuleEndless"]; r.Failure == nil || r.Failure.NotSaved == "" {
+		t.Errorf("RuleEndless: %+v", r)
+	}
+	saved := saveAll(t, dir, "./till", results)
+	if len(saved) < 13 {
+		t.Errorf("saved only %d tests", len(saved))
+	}
+	source, err := os.ReadFile(filepath.Join(dir, saved["RuleSame"].Saved))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(saved["RuleSame"].Saved), "rulesame_"), "_test.go")
+	if got := strings.ReplaceAll(string(source), id, "ID"); got != savedStore {
+		t.Errorf("RuleSame is saved as\n%s", got)
+	}
+}
+
+const savedStore = `package till
+
+import (
+	"testing"
+)
+
+// Found by vergo try.
+func TestRuleSame_ID(t *testing.T) {
+	if !RuleSame(&fakeStore1_ID{}) {
+		t.Error("RuleSame is false for this input")
+	}
+}
+
+// fakeStore1_ID answers calls with the values that Vergo made up, in this order.
+type fakeStore1_ID struct {
+	getCalls int
+}
+
+func (fake *fakeStore1_ID) Get(int) (r0 int, r1 error) {
+	fake.getCalls++
+	switch fake.getCalls {
+	case 1:
+		return 0, nil
+	case 2:
+		return 1, nil
+	}
+	return
+}
+
+func (fake *fakeStore1_ID) Item(int) (r0 *Item) {
+	return
+}
+
+func (fake *fakeStore1_ID) Log(string) {
+}
+`
+
+// saveAll saves the failures that a test can repeat, and checks that each test
+// fails, for the same reason and not because a call panics or does not end.
+func saveAll(t *testing.T, dir, pkg string, results map[string]*Result) map[string]*Result {
+	t.Helper()
+	saved := map[string]*Result{}
+	for name, r := range results {
+		if r.Failure == nil || r.Failure.NotSaved != "" {
+			continue
+		}
+		if err := r.Save(dir); err != nil {
+			t.Error(err)
+		} else if r.Failure.NotSaved != "" {
+			t.Errorf("%s: %s", name, r.Failure.NotSaved)
+		}
+		saved[name] = r
+	}
+	exe := filepath.Join(t.TempDir(), "saved.test.exe")
+	if out, err := exec.Command("go", "-C", dir, "test", "-c", "-o", exe, pkg).CombinedOutput(); err != nil {
+		t.Fatalf("the saved tests do not compile: %s", out)
+	}
+	for name, r := range saved {
+		// Each test runs alone, because a panic ends the process.
+		out, _ := exec.Command(exe, "-test.run", "^Test"+name+"_").CombinedOutput()
+		if !strings.Contains(string(out), "--- FAIL: Test"+name+"_") {
+			t.Errorf("the saved test of %s does not fail: %s", name, out)
+		}
+		if r.Failure.Panic == "" && !strings.Contains(string(out), name+" is false for this input") {
+			t.Errorf("the saved test of %s fails for another reason: %s", name, out)
+		}
+	}
+	return saved
+}
+
+// Code from outside can call a function that it gets, stand behind more than
+// one input, and return more code from outside.
+func TestSaveFakes(t *testing.T) {
+	dir := setup(t, map[string]string{
+		"go.mod": "module example.org/pay\n\ngo 1.23\n",
+		"till/till.go": `package till
+
+import (
+	"errors"
+	"iter"
+	"time"
+)
+
+var ErrGone = errors.New("gone")
+
+type Store interface {
+	Get(id int) (int, error)
+	Next(name string, more ...int) Store
+	At() time.Time
+	Both(a func(int), b func(string) bool) int
+	Chan(c <-chan int, m map[string][]byte, a any, f func(int, ...string) (int, error)) bool
+}
+
+type Price func(name string) (cents int)
+
+type Shop struct {
+	Store Store
+	price Price
+	each  iter.Seq[int]
+}
+`,
+		"till/till_test.go": `package till
+
+import (
+	"errors"
+	"time"
+)
+
+func RuleGone(s Store) bool { _, err := s.Get(1); return !errors.Is(err, ErrGone) }
+func RuleNext(s Store) bool {
+	n := s.Next("a", 1, 2)
+	if n == nil { return true }
+	x, _ := n.Get(1)
+	return x != 7
+}
+func RuleTwo(a, b Store) bool { x, _ := a.Get(1); y, _ := b.Get(1); return x <= y }
+func RuleAt(s Store) bool { return !s.At().Before(s.At()) }
+func RuleBoth(s Store) bool {
+	n, m := 0, 0
+	s.Both(func(x int) { n += x }, func(string) bool { m++; return true })
+	s.Both(nil, func(string) bool { m++; return true })
+	return n != 5 || m < 2
+}
+func RuleChan(s Store) bool { return !s.Chan(nil, nil, nil, nil) }
+func RulePrice(p Price) bool { return p("a") == p("b") }
+func RuleShop(s Shop) bool { return s.price("a") < 9 }
+func RuleEach(s Shop) bool { n := 0; for x := range s.each { n += x; if n > 9 { break } }; return n < 8 }
+func RuleClock(s Store, t time.Time) bool { return s.At() != t || t.Round(0) == t }
+`,
+	})
+	results := tryAll(t, dir, "example.org/pay/till")
+	for name, r := range results {
+		if r.Status != Broken {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	if saved := saveAll(t, dir, "./till", results); len(saved) != 10 {
+		t.Errorf("saved only %d tests", len(saved))
 	}
 }

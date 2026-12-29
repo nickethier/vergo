@@ -2,7 +2,7 @@
 
 A rule takes at least one input, returns a single `bool` and lives in a `_test.go` file. It has no type parameters and is not variadic. `go test` ignores it. It returns `true` for inputs that it is not about.
 
-`vergo scan` names functions that are worth a rule and writes a first one for each. Those are guesses from the types and names. Change them to say what the code should do.
+`vergo scan` names functions that are worth a rule and writes a first one for each. Those are guesses from the types and names. Change them to say what the code should do, then run `vergo try`. If scan says that Vergo cannot model a function, a rule about it is still worth writing, because `vergo try` tests it against the real code.
 
 ## Shapes that work well
 

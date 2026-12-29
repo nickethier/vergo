@@ -49,7 +49,7 @@ func tryModule(root string, args []string) (any, string, error) {
 	pkg := ""
 	for i := range report.Rules {
 		r := &report.Rules[i]
-		if *save && r.Failure != nil && !r.Failure.Hung && !r.Failure.Unrepeatable && !r.Failure.Outside && !r.Failure.Waits {
+		if *save && r.Failure != nil && r.Failure.NotSaved == "" {
 			if err := r.Save(root); err != nil {
 				return report, out.String(), moduleError("save_failed", err)
 			}
@@ -114,12 +114,18 @@ func tryPackages(root string, rules []core.Rule, constants map[string]*core.Cons
 	return nil
 }
 
+// zeroedFields names a few of the fields. An any can hold many types.
 func zeroedFields(r try.Result) string {
+	const most = 4
 	verb := "was"
 	if len(r.Zeroed) > 1 {
 		verb = "were"
 	}
-	return fmt.Sprintf("%s %s always zero, because vergo try cannot make a value of that type.", strings.Join(r.Zeroed, ", "), verb)
+	names := strings.Join(r.Zeroed[:min(len(r.Zeroed), most)], ", ")
+	if rest := len(r.Zeroed) - most; rest > 0 {
+		names += fmt.Sprintf(" and %s", plural(rest, "other field"))
+	}
+	return fmt.Sprintf("%s %s always zero, because vergo try cannot make a value of that type.", names, verb)
 }
 
 // triedInputs says how many inputs a rule had, and how many of them it left
@@ -170,12 +176,8 @@ func writeTried(out *strings.Builder, r try.Result) {
 		switch {
 		case r.Failure.Unrepeatable:
 			fmt.Fprintln(out, "    A second call with this input did not fail, so the rule depends on something besides its inputs.")
-		case r.Failure.Hung:
-			fmt.Fprintln(out, "    Not saved as a Go test, because the test would not finish either.")
-		case r.Failure.Outside:
-			fmt.Fprintln(out, "    Not saved as a Go test, because Vergo made up the code behind an interface or function. Write a type that returns these values to repeat it.")
-		case r.Failure.Waits:
-			fmt.Fprintln(out, "    Not saved as a Go test, because the code waits. Vergo called it with a clock that skips such times.")
+		case r.Failure.NotSaved != "":
+			fmt.Fprintf(out, "    Vergo cannot save it as a Go test, because %s.\n", r.Failure.NotSaved)
 		case r.Saved != "":
 			fmt.Fprintf(out, "    Saved as a Go test in %s\n", r.Saved)
 		default:
