@@ -39,6 +39,7 @@ const (
 	erasedDigest      // see DigestText
 	erasedErrorText   // see ErrorText
 	erasedSlices      // other bodies, see slice_sources.go
+	erasedContexts    // see contextsText
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
