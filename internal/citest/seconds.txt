@@ -306,6 +306,7 @@ vergo TestConformance/m111_url 200
 vergo TestConformance/m116_iterators 200
 vergo TestConformance/m119_readers 87
 vergo TestConformance/m11_composition 218
+vergo TestConformance/m124_places 170
 vergo TestConformance/m126_parsers 95
 vergo TestConformance/m127_functions 80
 vergo TestConformance/m127_library 200

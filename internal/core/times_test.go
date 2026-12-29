@@ -78,7 +78,6 @@ func TestTimeUses(t *testing.T) {
 		"In":         "package variable UTC is not a known constant",
 		"IsUTC":      "field loc of type *time.Location is not modeled",
 		"Job.Follow": "unsupported local storage or address use",
-		"Linked":     "unsupported local storage or address use",
 		"Rounded":    "too large for Lean to check",
 		"Year":       "field loc of type *time.Location is not modeled",
 	} {

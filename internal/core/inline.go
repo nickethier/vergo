@@ -268,6 +268,9 @@ func (u *copyUnit) mustInline(v *functionValue, e *ast.CallExpr) bool {
 	if v.code.decl == nil {
 		return false
 	}
+	if u.c.more.flat && u.lendsLocal(v, e) {
+		return true
+	}
 	found := false
 	for _, a := range e.Args {
 		found = u.passesWriter(a) || found

@@ -186,8 +186,33 @@ func (c *objectUse) follows(src *packageSource, decl *ast.FuncDecl, o *types.Var
 		}
 	}
 	chained := map[ast.Expr]bool{} // calls that return o, where the code does not keep it
+	// The copy has no memory for the elements of a list of structs, so nothing can
+	// write to a part of one or keep its address, as in onlyReads.
+	changed := func(list ...ast.Expr) {
+		for _, e := range list {
+			e = listOf(info, e)
+			for e != nil {
+				sel, is := ast.Unparen(e).(*ast.SelectorExpr)
+				if !is {
+					ok = ok && named(e) == nil
+					break
+				}
+				e = sel.X
+			}
+		}
+	}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				changed(x.X)
+			}
+		case *ast.IncDecStmt:
+			changed(x.X)
+		case *ast.AssignStmt:
+			changed(x.Lhs...)
+		case *ast.RangeStmt:
+			changed(x.Key, x.Value)
 		case *ast.ExprStmt:
 			chained[ast.Unparen(x.X)] = true
 		case *ast.FuncLit:
@@ -217,6 +242,9 @@ func (c *objectUse) follows(src *packageSource, decl *ast.FuncDecl, o *types.Var
 		case *ast.SelectorExpr:
 			chained[ast.Unparen(x.X)] = true
 			id, sel := named(x.X), info.Selections[x]
+			if sel != nil && sel.Kind() == types.MethodVal && isPointerType(sel.Obj().(*types.Func).Signature().Recv().Type()) {
+				changed(x.X)
+			}
 			if id == nil || sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 {
 				break
 			}

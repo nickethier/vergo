@@ -47,6 +47,7 @@ type copyUnit struct {
 	revealed map[types.Object]types.Type // the pointers in interface variables, see revealed.go
 	settled  map[types.Object]bool       // variables that say whether a type assertion succeeds
 	missing  map[types.Object]bool       // variables that hold nil because one failed
+	inputs   []ownInput                  // the pointers that a rule gets, see own_pointers.go
 
 	// maybe is set in code that may not run exactly once, or not after the
 	// code before it in the source.
@@ -262,6 +263,12 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 		return out
 	}
 	if out, ok := u.revealStmt(s); ok {
+		return out
+	}
+	if out, ok := u.ownPointers(s); ok {
+		return out
+	}
+	if out, ok := u.keepsElement(s); ok {
 		return out
 	}
 	if out, ok := u.textStmt(s); ok {

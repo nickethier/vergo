@@ -212,6 +212,9 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 		if q, other := g.ownedRoot(f); q != nil && other == nil {
 			return q, nil
 		}
+		if q := g.lastRoot(f, args, err); q != nil {
+			return q, nil
+		}
 		if q, other := g.handedRoot(f); q != nil && other == nil {
 			return q, nil
 		}
@@ -222,7 +225,7 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 // copyRoot lowers a copy of f without function values. err says why f itself
 // has no model.
 func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
-	other, elements, problem := g.specialized(f, false, nil, false)
+	other, elements, problem := g.specialized(f, false, moreCopies{}, nil, false)
 	var held lockError
 	if errors.As(problem, &held) {
 		return nil, problem
@@ -237,7 +240,7 @@ func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
 	if other == nil {
 		return nil, err
 	}
-	q, problem := g.lowerCopy(f, other, elements, false, nil)
+	q, problem := g.lowerCopy(f, other, elements, false, moreCopies{}, nil)
 	if problem == nil {
 		elements.record(q)
 		if err := elements.check(q, f.Prog.Fset); err != nil {
@@ -255,9 +258,9 @@ func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
 
 // lowerCopy lowers a copy of f. If the copy has many branches about functions,
 // it first tries one that is smaller.
-func (g *graph) lowerCopy(f, other *ssa.Function, about elementCalls, generic bool, args []types.Type) (*Program, error) {
+func (g *graph) lowerCopy(f, other *ssa.Function, about elementCalls, generic bool, more moreCopies, args []types.Type) (*Program, error) {
 	if about.large {
-		if small, _, err := g.specialized(f, generic, args, true); small != nil && err == nil {
+		if small, _, err := g.specialized(f, generic, more, args, true); small != nil && err == nil {
 			h := g.fresh()
 			h.rule, h.copied = g.rule, true
 			if p, err := h.direct(small); err == nil {
@@ -629,6 +632,7 @@ type lowering struct {
 	// receiverStores holds the fields that a writing method can change.
 	receiverStores [][]int
 	structs        map[ssa.Value]int        // local structs whose pointer methods are called
+	loads          map[ssa.Value]*ssa.UnOp  // see followed
 	facts          []errorFact              // what the path says about errors
 	initializers   map[ssa.Instruction]bool // set skipped fields only
 	ignored        map[ssa.Value]bool       // pointers that go only into skipped fields
@@ -638,6 +642,7 @@ type lowering struct {
 	byteArrays     map[*ssa.Alloc]bool
 	lentText       *Expr                   // the input for a part of a local array of the caller
 	shared         map[*ssa.Alloc]bool     // local structs whose address becomes a pointer value
+	stillHolds     map[ssa.Value]bool      // see stillHeld
 	heldSlices     map[string]heldSlice    // see held
 	kept           map[*ssa.IndexAddr]bool // elements whose address becomes a pointer value
 	entryFacts     []errorFact             // what every way into a loop says about the arguments
