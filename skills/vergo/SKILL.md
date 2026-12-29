@@ -50,6 +50,7 @@ Treat every rule that was there before your task as accepted. If you think one i
 - **`unproved`:** there is no failing input and no proof. The code can still be right. Read the reason, then see [how to help a proof](references/rules.md#when-a-rule-stays-unproved). If it stays unproved, say so. Never report it as proved.
 - **`blocked`:** Vergo cannot model the rule or something it calls, so it did not look for a proof. `vergo try` still tests it. Report it like an unproved rule. `vergo rules --all-blockers -run '^RuleXxx$'` lists everything in the way, which shows whether a small change to the code would help.
 - **`passed`** from `vergo try` is a test result, not a proof.
+- **`barely tested`** from `vergo try` means that almost every input left the rule at an early `return true`. Do not report it as passed. Take simpler inputs and build a valid value from them inside the rule, or raise `-n`.
 
 ## When you add a rule
 
@@ -80,6 +81,6 @@ A proof covers the rule, not the whole program. Do not say that code is "verifie
 - [Test a service against a Quint model](references/models.md), for a protocol, a queue or anything that must survive crashes and lost messages
 - [Contracts and proofs in Lean](references/lean.md), only for what a Go rule cannot say
 
-If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`.
+If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo scan`, `rules` and `try` and tests against Quint models still work. Only proofs need it, and `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`.
 
 `vergo setup` writes this skill. To get it for a newer Vergo, delete this folder and run `vergo setup -lean=false` again. That command also adds a short section to the end of `AGENTS.md` or `CLAUDE.md` if neither links to this skill, and creates an `AGENTS.md` if there is none. Tell the person if it changed one.

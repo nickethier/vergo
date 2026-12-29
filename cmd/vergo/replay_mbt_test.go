@@ -96,7 +96,7 @@ targets:
 	// A change of projection invalidates even a replay that happens to
 	// compare the same fields in this particular model.
 	writeModuleFile(t, root, "counter_test.go", strings.Replace(brokenCampaign, "Spec:", `Observe:[]string{"n"},Spec:`, 1))
-	if _, _, err := replayModule(root, args); err == nil || !strings.Contains(err.Error(), "projection") {
+	if _, _, err := replayModule(root, args); err == nil || !strings.Contains(err.Error(), "Observe") {
 		t.Fatalf("projection drift: %v", err)
 	}
 	// Fail twice on the same field, with a different actual value. A reducer
@@ -118,7 +118,7 @@ targets:
 		t.Fatalf("unexpected evidence %v %v", entries, err)
 	}
 	writeModuleFile(t, root, "counter.qnt", "module counter {}")
-	if _, _, err := replayModule(root, args); err == nil || !strings.Contains(err.Error(), "differs") {
+	if _, _, err := replayModule(root, args); err == nil || !strings.Contains(err.Error(), "another version of") {
 		t.Fatalf("model drift: %v", err)
 	}
 }

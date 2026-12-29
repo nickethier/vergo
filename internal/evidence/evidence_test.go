@@ -142,3 +142,25 @@ func TestManifestMatches(t *testing.T) {
 		t.Fatal("accepted a missing dependency with the original digest")
 	}
 }
+
+// Go has other words for a module that go.work leaves out if a listed module is
+// around it.
+func TestOutsideWorkspace(t *testing.T) {
+	for _, use := range []string{"./listed", "."} {
+		dir := t.TempDir()
+		write(t, dir, "go.work", "go 1.26.0\n\nuse "+use+"\n")
+		write(t, dir, filepath.Join(use, "go.mod"), "module example.org/listed\n\ngo 1.26.0\n")
+		write(t, dir, filepath.Join(use, "p.go"), "package listed\n")
+		write(t, dir, "left/go.mod", "module example.org/left\n\ngo 1.26.0\n")
+		write(t, dir, "left/service/p.go", "package service\n")
+		left := filepath.Join(dir, "left")
+		t.Setenv("GOWORK", "")
+		if _, err := CollectTest(left, "./service", false); err == nil || !strings.Contains(err.Error(), "go work use .") || strings.Contains(err.Error(), dir) {
+			t.Errorf("use %s: %v", use, err)
+		}
+		t.Setenv("GOWORK", "off")
+		if _, err := CollectTest(left, "./service", false); err != nil {
+			t.Error(err)
+		}
+	}
+}

@@ -70,9 +70,24 @@ func CheckBinding(tr *itf.Trace, r ReplayResult) (*Provenance, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return nil, fmt.Errorf("invalid ITF #meta.vergo: %w", err)
 	}
-	if p.Test == "" || p.Test != r.Test || p.Target != "" && r.Target != "" && p.Target != r.Target ||
-		p.SpecSHA256 != r.SpecSHA256 || p.Module != r.Module || p.Invariant != r.Invariant || !slices.Equal(p.Observe, r.Observe) {
-		return nil, errors.New("saved MBT target, test, projection or model differs from current configuration")
+	var changed []string
+	for _, c := range []struct {
+		what string
+		same bool
+	}{
+		{"the test", p.Test != "" && p.Test == r.Test},
+		{"the target", p.Target == "" || r.Target == "" || p.Target == r.Target},
+		{"the model", p.SpecSHA256 == r.SpecSHA256},
+		{"the module of the model", p.Module == r.Module},
+		{"the invariant", p.Invariant == r.Invariant},
+		{"the list in Observe", slices.Equal(p.Observe, r.Observe)},
+	} {
+		if !c.same {
+			changed = append(changed, c.what)
+		}
+	}
+	if len(changed) > 0 {
+		return nil, &StaleTrace{changed}
 	}
 	if p.SourceSHA256 != "" {
 		if b, err := hex.DecodeString(p.SourceSHA256); err != nil || len(b) != sha256.Size || p.Target == "" || p.ExecutionSHA256 == "" {
@@ -83,6 +98,13 @@ func CheckBinding(tr *itf.Trace, r ReplayResult) (*Provenance, error) {
 		return nil, errors.New("saved MBT execution differs from its recorded digest")
 	}
 	return &p, nil
+}
+
+// StaleTrace says why saved steps no longer belong to a test.
+type StaleTrace struct{ Changed []string }
+
+func (e *StaleTrace) Error() string {
+	return "these steps were saved for another version of " + strings.Join(e.Changed, " and ")
 }
 
 // BindTrace annotates a reviewed case with its exact source digest. Reject

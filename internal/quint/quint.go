@@ -247,6 +247,9 @@ func (r *Runner) Typecheck(ctx context.Context, spec string) error {
 	}
 	out, err := r.run(ctx, "", "typecheck", spec)
 	if err != nil {
+		if exit := new(exec.ExitError); errors.As(err, &exit) && strings.Contains(out.stderr, "Error [QNT") {
+			return fmt.Errorf("Quint cannot compile the model:\n%s", strings.TrimSpace(out.stderr))
+		}
 		return out.diagnostic("typecheck", err)
 	}
 	return nil
@@ -393,9 +396,15 @@ type SimResult struct {
 	Seed           string
 	Duration       time.Duration
 	Violations     int
+	Longest        int // Steps of the longest run, or -1 if Quint did not say.
 	RawJSON        []byte
 	Stdout, Stderr string
 }
+
+// NoSteps explains a simulation whose Longest is 0. Its invariant was checked
+// in initial states only.
+const NoSteps = `no random run of the model took a step, so the invariant was only checked at the start.
+Every action of the model is impossible in its initial state. A common reason is a nondet in step that picks from a set which is still empty. That stops the actions that do not use it too. Move such a nondet into the action that needs it.`
 
 func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error) {
 	args := []string{"run", "--backend=rust"}
@@ -420,7 +429,17 @@ func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error)
 		status, violations = "refuted", 1
 		failure = &ModelFailure{Mode: "sim", Seed: out.seed, Samples: opts.Samples, MaxSteps: opts.MaxSteps, ITF: out.itf, captureErr: out.captureErr}
 	}
-	return &SimResult{failure, status, out.seed, out.duration, violations, out.raw, out.stdout, out.stderr}, nil
+	return &SimResult{failure, status, out.seed, out.duration, violations, longestRun(out.raw), out.raw, out.stdout, out.stderr}, nil
+}
+
+// longestRun counts the steps of the trace in a result. Quint reports the
+// longest one if no run broke the invariant.
+func longestRun(raw []byte) int {
+	var result struct{ Trace []json.RawMessage }
+	if json.Unmarshal(raw, &result) != nil {
+		return -1
+	}
+	return len(result.Trace) - 1
 }
 
 type ObservationOpts struct {
