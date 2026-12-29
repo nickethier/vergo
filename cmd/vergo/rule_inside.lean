@@ -1435,6 +1435,7 @@ def addJob (ses : Session) (name : String) (place : IO.Ref Place) (type : MetaM 
 /-- Prove everything, and everything that the proofs need. `more` does the same for what is called. -/
 partial def Session.settle (ses : Session) (more : MetaM Bool) : MetaM Unit := do
   let mut again := true
+  let mut count := 0
   while again do
     again := false
     let mut i := 0
@@ -1444,6 +1445,8 @@ partial def Session.settle (ses : Session) (more : MetaM Bool) : MetaM Unit := d
       unless ← job.needed do continue
       if let some p ← job.proof.get then if ← ses.valid p then continue
       checkSystem "loops"
+      count := count + 1
+      if count > 2500 then throwError "too many guesses"
       if ← runJob ses job then
         let some p ← job.proof.get | continue
         for x in ← ses.uses p do
@@ -1761,6 +1764,8 @@ def chooseRanks (together : Together) (cols : Array Col) (consts : Array Int) (b
         if a != b && !cols[a]!.fixed && !cols[b]!.fixed then all := all.push { flag := some i, x := .col a, x' := .col b, y := .const 0 }
   all := all.filter (!banned.contains ·)
   let likely := all.map fun r => (r, r.compared together)
+  -- Without an example, a number that the code compares is likely.
+  if passes.isEmpty then return (likely.find? (·.2)).map fun (r, _) => #[r]
   let mut left := passes
   let mut out := #[]
   for _ in [0:6] do
@@ -2253,6 +2258,7 @@ partial def withLoop (w : Walk) (R doneF Q : Expr) (q : Wanted) (needs : IO.Ref 
           let now ← ranks.get
           if (← of.get) == (← version.get) then
             banned.modify (·.push now[← wrong.get]!)
+            if (← banned.get).size > 12 then throwError "nothing gets smaller"
             ranks.set (← choose)
             version.modify (· + 1))
       -- Other proofs may be about numbers that turned out to be wrong.

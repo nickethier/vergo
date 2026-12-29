@@ -46,18 +46,19 @@ func worksInside(model string) bool {
 
 // withInside adds an attempt to a proof about loops, before loop_rule. That one
 // looks for facts about whole lists, and needs more time to give up on such a loop.
-// If another attempt for shorter slices can follow, it leaves time for that. Rules
-// with a standard library function that loop_rule knows go to that one at once.
+// If a pass cuts a list and another attempt for shorter slices can follow, it
+// leaves time for that. Rules with a standard library function that loop_rule
+// knows go to that one at once.
 func withInside(p *core.Program, model, proof string, library libraries, another bool) (string, libraries) {
 	if !worksInside(model) || len(library) != 1 || splitsStrings(p) || runsStrings(p, "TrimSpace") || runsStrings(p, "EqualFold") {
 		return proof, library
 	}
 	module := insideModule(library[0])
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\nimport "+module.name+"\n", 1)
-	last := "    | loop_rule\n"
-	if another {
-		last = "    | within 50000 => loop_rule\n"
+	attempts := "    | within 800000 => inside_rule\n    | loop_rule\n"
+	if another && cutsInside(model) {
+		attempts = "    | within 150000 => inside_rule\n    | within 50000 => loop_rule\n"
 	}
-	proof = strings.Replace(proof, "\n    | loop_rule\n", "\n    | within 1500000 => inside_rule\n"+last, 1)
+	proof = strings.Replace(proof, "\n    | loop_rule\n", "\n"+attempts, 1)
 	return proof, append(library[:len(library):len(library)], module)
 }
