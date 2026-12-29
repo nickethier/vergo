@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -88,11 +89,11 @@ func TestFlags(t *testing.T) {
 		native bool
 		only   string
 	}{{true, "", true, ""}, {false, "v1.0.0", true, ""}, {true, "", false, "A"}, {false, "", false, "A"}} {
-		if err := run(test.write, test.since, test.native, test.only); err == nil || !strings.Contains(err.Error(), "exclude") {
+		if err := run(test.write, test.since, test.native, test.only, ""); err == nil || !strings.Contains(err.Error(), "exclude") {
 			t.Errorf("%+v: got %v", test, err)
 		}
 	}
-	if err := run(false, "", true, "("); err == nil || !strings.Contains(err.Error(), "missing closing") {
+	if err := run(false, "", true, "(", ""); err == nil || !strings.Contains(err.Error(), "missing closing") {
 		t.Errorf("got %v for a bad expression", err)
 	}
 }
@@ -172,5 +173,31 @@ func TestCombine(t *testing.T) {
 	}
 	if _, err := combine([]pin{holds}, nil, nil); err == nil {
 		t.Error("a listed rule that does not exist must fail")
+	}
+}
+
+func TestPartsHaveEveryRuleOnce(t *testing.T) {
+	pins := []pin{{Name: "RuleA"}, {Name: "RuleAB"}, {Name: "RuleB"}, {Name: "RuleC"}, {Name: "RuleD"}}
+	seen := map[string]int{}
+	for _, part := range []string{"1/3", "2/3", "3/3"} {
+		expression, err := partOf(pins, part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range pins {
+			if regexp.MustCompile(expression).MatchString(p.Name) {
+				seen[p.Name]++
+			}
+		}
+	}
+	for _, p := range pins {
+		if seen[p.Name] != 1 {
+			t.Errorf("%s is in %d parts", p.Name, seen[p.Name])
+		}
+	}
+	for _, part := range []string{"0/3", "4/3", "1/6", "1", "1/3x", "-1/3"} {
+		if _, err := partOf(pins, part); err == nil {
+			t.Errorf("no error for part %q", part)
+		}
 	}
 }
