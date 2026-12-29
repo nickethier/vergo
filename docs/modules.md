@@ -309,7 +309,7 @@ func readSize(r io.Reader) (uint32, error) {
 | `io.LimitReader(r, n)`, also with `io.ReadAll` | Yes, for such a reader |
 | `binary.Read(r, order, &x)` | Yes, if `x` is a number, a Boolean, or a struct of them. Not for a slice |
 | `r.(io.ByteReader)` | Yes, if Vergo knows the type of the reader |
-| A helper that writes to its slice argument, `copy`, `binary.BigEndian.PutUint16(b[2:], n)` | Yes, if the function that calls it made the slice |
+| A helper that writes to its slice argument, `copy`, `binary.BigEndian.PutUint16(b[2:], n)` | Yes, if the function that calls it made the slice, or if a rule got the slice as an input |
 | A method that appends to a slice in its struct | Yes |
 | `binary.Write`, `bufio.Reader` | No |
 
@@ -317,6 +317,7 @@ A reader of bytes in memory is a `*bytes.Reader`, a `*strings.Reader`, an `*io.L
 
 - The rule has to call a function that takes the bytes, such as `Parse(data []byte)`. Vergo does not know the reader of `readSize` on its own.
 - Each struct and each buffer that a call changes needs one name at a time. Vergo rejects `both(&c, &c)`, and a call that fills a buffer while another slice still uses its memory.
+- A rule can pass its own input as the buffer, as in `PutShelf(shelf, buf, off)`. That needs a type for the buffer that no other input can share memory with: Vergo rejects a rule that writes to one of two `[]byte` inputs, or to a `[]byte` beside an input of type `any`.
 - `io.ReadAll` with a limit and `binary.Read` for a struct are assumptions that reports name.
 - Vergo accepts functions with many reads one after the other, but often cannot prove a rule about them in time. Write rules about the parts first.
 

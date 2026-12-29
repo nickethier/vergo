@@ -435,6 +435,7 @@ vergo TestLoopRules 205
 vergo TestLowerBound 14
 vergo TestLowerRules 565
 vergo TestMachineCLI 30
+vergo TestMessageStepRules 60
 vergo TestModelClaimScope 10
 vergo TestModuleQuota 11
 vergo TestMoveCLI 16

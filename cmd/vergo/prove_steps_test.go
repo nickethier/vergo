@@ -218,11 +218,43 @@ func ReadFrame(data []byte) (f Frame, err error) {
 	return Frame{head[0], head[1] != 0, binary.BigEndian.Uint16(head[2:])}, nil
 }
 
+// ReadBody reads a frame with a body, whose checksum takes a loop over the body.
+func ReadBody(data []byte) (body []byte, err error) {
+	r := bytes.NewReader(data)
+	f, err := ReadFrame(data)
+	if err != nil {
+		return nil, err
+	}
+	body = make([]byte, f.Size)
+	if _, err := io.ReadFull(r, body); err != nil {
+		return nil, err
+	}
+	if sum(body) != f.Kind {
+		return nil, errShort
+	}
+	return body, nil
+}
+
+func sum(b []byte) (n uint8) {
+	for _, c := range b {
+		n = n*31 + c
+	}
+	return n
+}
+
 func Pack(mark byte, n uint32) []byte {
 	b := make([]byte, 5)
 	b[0] = mark
 	binary.BigEndian.PutUint32(b[1:], n)
 	return b
+}
+
+func Put(v uint16, buf []byte, off int) bool {
+	if off+2 > len(buf) {
+		return false
+	}
+	binary.BigEndian.PutUint16(buf[off:], v)
+	return true
 }
 `
 
@@ -247,10 +279,27 @@ func RulePackReadsBack(mark byte, n uint32) bool {
 	return b[0] == mark && binary.BigEndian.Uint32(b[1:]) == n
 }
 
+func RuleBodySize(data []byte) bool {
+	body, err := ReadBody(data)
+	return err != nil || len(body) <= len(data)
+}
+
+func RuleShortBody(data []byte) bool { _, err := ReadBody(data); return len(data) >= 4 || err != nil }
+
 func RuleFalseEmpty(data []byte) bool { _, err := ReadFrame(data); return err == nil || len(data) == 0 }
+
+func RulePutReadsBackShortSlices(v uint16, buf []byte, off int) bool {
+	if off < 0 || off > len(buf) {
+		return true
+	}
+	if !Put(v, buf, off) {
+		return off+2 > len(buf)
+	}
+	return binary.BigEndian.Uint16(buf[off:]) == v
+}
 `
 
-// These rules need the facts about lists of bytes.
+// These rules need the facts about lists of bytes, and go past a loop over the body.
 func TestMessageStepRules(t *testing.T) {
-	proveRules(t, messageSource, messageTests, 3)
+	proveRules(t, messageSource, messageTests, 6)
 }

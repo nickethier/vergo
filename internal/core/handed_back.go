@@ -72,6 +72,9 @@ func (g *graph) handedRoot(f *ssa.Function) (*Program, error) {
 	// Without copies, a buffer that a reader fills is a part of the data.
 	for _, copies := range []bool{false, true} {
 		h := &handed{table: table, prog: f.Prog, root: obj, copies: copies, funcs: map[string]*handedFunc{}, layouts: map[string]*layout{}, named: map[string]int{}, lists: map[*types.Var]bool{}, scope: map[string]types.Object{}, real: map[types.Object]types.Object{}, objects: map[types.Object]string{}, module: table.changing(obj)}
+		if g.rule {
+			h.own = ownLists(obj.Signature().Params())
+		}
 		fn, pkg, err := h.rewrite(types.SizesFor("gc", map[int]string{32: "386", 64: "amd64"}[g.bits]))
 		if fn == nil {
 			return nil, err
@@ -97,8 +100,10 @@ type handed struct {
 	table   *sourceTable
 	prog    *ssa.Program
 	root    *types.Func
-	copies  bool // Buffers get copies of the data.
-	lent    bool // A buffer is a part of the data.
+	own     map[int]bool // slices that a rule gets and may write to, see ownLists
+	wrote   bool         // The root writes to one of them.
+	copies  bool         // Buffers get copies of the data.
+	lent    bool         // A buffer is a part of the data.
 	funcs   map[string]*handedFunc
 	layouts map[string]*layout
 	named   map[string]int
@@ -137,7 +142,7 @@ func (h *handed) rewrite(sizes types.Sizes) (fn *ssa.Function, pkg *types.Packag
 		forms[i] = plain(sig.Params().At(i).Type())
 	}
 	h.instance(h.root, forms, nil, 0, h.root.Pos())
-	if len(h.stands) == 0 && !slices.ContainsFunc(slices.Collect(maps.Values(h.funcs)), func(f *handedFunc) bool { return len(f.back) != 0 }) {
+	if len(h.stands) == 0 && !h.wrote && !slices.ContainsFunc(slices.Collect(maps.Values(h.funcs)), func(f *handedFunc) bool { return len(f.back) != 0 }) {
 		return nil, nil, nil // The code is as before.
 	}
 	pkg = types.NewPackage(h.root.Pkg().Path(), h.root.Pkg().Name())

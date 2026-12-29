@@ -595,7 +595,7 @@ func (u *handedUnit) writable(base *handedPlace, text string) string {
 func (u *handedUnit) filledAt(base *handedPlace, pos token.Pos) {
 	s := base.slot
 	if s.param >= 0 && s.text == base.text && s.form.kind == plainForm {
-		if u.fn == u.h.root {
+		if u.fn == u.h.root && !u.h.own[s.param] {
 			u.fail(pos, "write to the elements of an argument")
 		}
 		s.filled = true

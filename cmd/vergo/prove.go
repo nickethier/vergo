@@ -381,6 +381,11 @@ func detailedAttempts(p *core.Program, model, contract string, root core.RenderI
 		// time for the second attempt, which assumes that.
 		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 400000\n", 1)
 	}
+	if packsBytes(model) && calculatesLengths(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+		// An offset such as off+2 wraps around in a slice that is too long. Leave
+		// time for the attempt without those.
+		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 200000\n", 1)
+	}
 	proof, library = withLinkedTypes(model, proof, library)
 	proof, library = withWords(p, model, contract, proof, library)
 	proof, library = withProducts(p, model, contract, proof, library)

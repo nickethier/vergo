@@ -351,7 +351,7 @@ func (u *handedUnit) function() string {
 		u.variables = append(u.variables, s)
 		u.grant(s)
 		if _, ok := f.t.Underlying().(*types.Slice); ok && f.kind == plainForm {
-			u.fresh[s.text] = u.fn != u.h.root
+			u.fresh[s.text] = u.fn != u.h.root || u.h.own[i]
 		}
 		t := u.h.text(f)
 		if i == len(u.out.forms)-1 && sig.Variadic() {
@@ -385,6 +385,7 @@ func (u *handedUnit) function() string {
 // finish puts the parameters that the function hands back into its returns.
 func (u *handedUnit) finish(header []string) string {
 	body := u.lines.String()
+	own := ""
 	for i, s := range u.params {
 		_, isMoved := u.out.moves[i]
 		for _, r := range u.returns {
@@ -407,6 +408,12 @@ func (u *handedUnit) finish(header []string) string {
 		if isMoved || !changed {
 			continue
 		}
+		if u.fn == u.h.root && u.h.own[i] && s.filled {
+			// Nobody looks at the inputs of a rule when it is done.
+			u.h.wrote = true
+			own += u.ownCopy(s)
+			continue
+		}
 		u.out.back = append(u.out.back, i)
 		u.out.filled[i] = s.filled
 	}
@@ -427,14 +434,11 @@ func (u *handedUnit) finish(header []string) string {
 	}
 	// The models want an error to be the last result.
 	var results []string
-	copies := ""
+	copies := own
 	for _, i := range u.out.back {
 		s := u.params[i]
 		results = append(results, u.h.text(s.form))
-		if s.written {
-			t := u.h.text(s.form)
-			copies += fmt.Sprintf("%s = append(%s(nil), %s...)\n", s.text, t, s.text)
-		}
+		copies += u.ownCopy(s)
 	}
 	for i, r := range u.out.results {
 		if !r.set {
@@ -450,6 +454,15 @@ func (u *handedUnit) finish(header []string) string {
 		}
 	}
 	return fmt.Sprintf("func %s(%s) (%s) {\n%s%s}\n", u.out.name, strings.Join(header, ", "), strings.Join(results, ", "), copies, u.split(body))
+}
+
+// ownCopy copies the slice s at the start of the function if the code writes to
+// its elements in place, which the models allow for a new slice only.
+func (u *handedUnit) ownCopy(s *handedSlot) string {
+	if !s.written {
+		return ""
+	}
+	return fmt.Sprintf("%s = append(%s(nil), %s...)\n", s.text, u.h.text(s.form), s.text)
 }
 
 // look finds the variables that need a special form.
