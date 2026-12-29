@@ -1,18 +1,18 @@
 # Vergo commands
 
-Most people need `rules`, `try` and `verify`. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one.
+Start with `scan`, which suggests a rule, and `try`, which looks for an input that breaks it. Neither needs more than Go. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one.
 
 ## Everyday commands
 
 | Command | What it does | Read more |
 | --- | --- | --- |
 | `vergo demo` | Watch Vergo find a bug in a small example | [README](../README.md) |
+| `vergo scan ./...` | Suggest functions and Go rules to start with. `--all` lists every function | [Find a place to start](rules.md#find-a-place-to-start) |
 | `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
-| `vergo try` | Look for inputs that break them, without Lean | [Rules in Go](rules.md) |
+| `vergo try` | Look for inputs that break them, without Lean. Also for code that Vergo cannot model | [Rules in Go](rules.md) |
 | `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
 | `vergo setup` | Install Lean, build the proof library and write a skill for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
 | `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there. Exits 1 without Lean only with `-require-lean` | |
-| `vergo scan ./...` | [Suggest functions and Go rules](rules.md#find-a-place-to-start) to start with. `--all` lists every function | |
 | `vergo version` | Show the installed version | |
 
 ## Rules written in Lean

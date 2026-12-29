@@ -42,7 +42,9 @@ func (h *HeldTypes) findFakes(p *packages.Package, names map[string]string) {
 		switch u := t.Underlying().(type) {
 		case *types.Struct:
 			for f := range u.Fields() {
-				visit(f.Type())
+				if !libraryField(t, f) {
+					visit(f.Type())
+				}
 			}
 		case *types.Pointer:
 			visit(u.Elem())

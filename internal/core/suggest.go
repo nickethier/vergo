@@ -23,14 +23,20 @@ type Suggestions struct {
 	// Others are more functions that a rule can call, best first, when there
 	// is no good guess at a rule for them. There are at most maxOthers.
 	Others []SuggestedRule
-	// Covered counts candidates that a Go rule already calls.
-	Covered int
+	// Tried are rules about functions that Vergo cannot model. vergo try can
+	// test them and vergo verify cannot prove them yet. They only fill up Rules,
+	// so both together have at most as many as the caller asked for.
+	Tried []SuggestedRule
+	// Covered counts candidates that a Go rule already calls, and
+	// CoveredBlocked functions that Vergo cannot model.
+	Covered, CoveredBlocked int
 	// Unloaded lists packages whose tests do not load, so that no rule in them
 	// can be checked.
 	Unloaded []string
 }
 
-// SuggestedRule is a Go rule that Vergo can model. It is a guess at what the
+// SuggestedRule is a Go rule, which Vergo can model unless it is in
+// Suggestions.Tried. It is a guess at what the
 // function should do, and nobody has tested or proved it.
 type SuggestedRule struct {
 	Package  string
@@ -45,8 +51,9 @@ type SuggestedRule struct {
 const maxOthers = 5
 
 // Suggest picks up to limit candidates of a scan that are most worth a rule,
-// best first, and writes a rule for each. It returns only rules that Rules
-// would report as ready. It does not run Lean or any package code.
+// best first, and writes a rule for each. Apart from those in Tried, it returns
+// only rules that Rules would report as ready. It does not run Lean or any
+// package code.
 func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions, err error) {
 	// golang.org/x/tools can panic while it builds SSA. Suggestions are extra,
 	// so the scan must survive that.
@@ -59,7 +66,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 	var patterns []string
 	for _, p := range report.Packages {
 		for _, s := range p.Symbols {
-			if s.Status == discoveryCandidate {
+			if s.Status == discoveryCandidate || s.Status == discoveryBlocked && !s.Generated {
 				candidates[s.QualifiedName] = s
 				if !slices.Contains(patterns, p.Package) {
 					patterns = append(patterns, p.Package)
@@ -94,7 +101,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 			chosen[p.PkgPath] = p
 		}
 	}
-	var drafts []*draft
+	var drafts, tried []*draft
 	for _, pattern := range patterns {
 		p := chosen[pattern]
 		if p == nil || len(packageIssues(dir, p)) != 0 {
@@ -118,19 +125,23 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 				if !ok {
 					continue
 				}
-				if covered[fn.FullName()] {
+				blocked := symbol.Status == discoveryBlocked
+				switch {
+				case covered[fn.FullName()] && blocked:
+					result.CoveredBlocked++
+				case covered[fn.FullName()]:
 					result.Covered++
-					continue
+				case blocked:
+					tried = append(tried, draftRules(p, fn, decl, symbol)...)
+				default:
+					drafts = append(drafts, draftRules(p, fn, decl, symbol)...)
 				}
-				drafts = append(drafts, draftRules(p, fn, decl, symbol)...)
 			}
 		}
 	}
 	// Type check each draft as if it were one more test file.
 	drafts = slices.DeleteFunc(drafts, func(d *draft) bool { return !d.check() })
-	slices.SortStableFunc(drafts, func(a, b *draft) int {
-		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.pkg.PkgPath, b.pkg.PkgPath), compareLocations(a.symbol.Location, b.symbol.Location))
-	})
+	slices.SortStableFunc(drafts, compareDrafts)
 
 	_, src := allPackages(ps)
 	known := sourcesOf(ps, cfg)
@@ -160,12 +171,17 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 			continue
 		}
 		used[d.symbol.QualifiedName] = true
-		*list = append(*list, SuggestedRule{
-			Package: d.pkg.PkgPath, Selector: d.symbol.Selector, Location: d.symbol.Location,
-			Name: d.name, Source: d.source, Imports: d.imports,
-		})
+		*list = append(*list, d.suggested())
 	}
+	result.Tried = suggestTried(ps, tried, limit-len(result.Rules))
 	return result, nil
+}
+
+func (d *draft) suggested() SuggestedRule {
+	return SuggestedRule{
+		Package: d.pkg.PkgPath, Selector: d.symbol.Selector, Location: d.symbol.Location,
+		Name: d.name, Source: d.source, Imports: d.imports,
+	}
 }
 
 // panicsEasily reports whether a rule panics for a small input, such as an
@@ -232,6 +248,7 @@ func coveredByRules(p *packages.Package, covered map[string]bool) {
 // draft is a rule that has not been checked yet.
 type draft struct {
 	pkg     *packages.Package
+	fn      *types.Func
 	symbol  DiscoveredSymbol
 	score   int
 	name    string
@@ -398,6 +415,7 @@ type drafter struct {
 	call     string
 	reserved map[string]bool
 	drafts   []*draft
+	blocked  bool // Vergo cannot model the function
 }
 
 // draftRules proposes rules about a function, or none if a rule would say
@@ -407,11 +425,14 @@ func draftRules(p *packages.Package, fn *types.Func, decl *ast.FuncDecl, symbol 
 	if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 || sig.Results().Len() == 0 {
 		return nil
 	}
+	if symbol.Status == discoveryBlocked && strings.Contains(p.PkgPath, "mock") {
+		return nil // stands in for real code in tests
+	}
 	facts := inspectBody(p.TypesInfo, decl.Body)
 	if facts.decisions == 0 && !facts.wraps && !facts.panics {
 		return nil // a getter, a setter or a constant
 	}
-	d := &drafter{pkg: p, fn: fn, symbol: symbol, reserved: map[string]bool{"true": true, "nil": true}}
+	d := &drafter{pkg: p, fn: fn, symbol: symbol, blocked: symbol.Status == discoveryBlocked, reserved: map[string]bool{"true": true, "nil": true}}
 	if !d.bind(sig) {
 		return nil
 	}
@@ -494,7 +515,7 @@ func (d *drafter) bind(sig *types.Signature) bool {
 		if ptr, ok := typ.(*types.Pointer); ok && i == 0 && sig.Recv() != nil {
 			typ = types.Unalias(ptr.Elem())
 		}
-		if !d.generated(typ, nil) {
+		if !d.generated(typ, nil) && !d.blocked || d.blocked && !d.plain(typ, nil) {
 			return false
 		}
 		d.inputs = append(d.inputs, ruleInput{typ: typ})
@@ -634,6 +655,12 @@ func (d *drafter) constants(t types.Type) []string {
 
 // zero writes the zero value of a comparable type.
 func (d *drafter) zero(t types.Type) string {
+	if d.blocked {
+		switch t.Underlying().(type) {
+		case *types.Pointer, *types.Slice, *types.Map:
+			return "nil"
+		}
+	}
 	if !types.Comparable(t) {
 		return ""
 	}
@@ -685,6 +712,10 @@ func (d *drafter) rejects(isErr bool) {
 		}
 	}
 	for _, in := range params {
+		// A rule that leaves out nil pointers cannot be about them.
+		if _, ptr := in.typ.Underlying().(*types.Pointer); ptr {
+			continue
+		}
 		if zero := d.zero(in.typ); zero != "" {
 			kind, what := "Empty", "An empty "+in.name
 			switch in.typ.Underlying().(type) {
@@ -695,7 +726,11 @@ func (d *drafter) rejects(isErr bool) {
 					kind, what = "Zero", "A zero "+in.name
 				}
 			}
-			d.add(0, "Rejects"+kind+exportedName(in.name), what+" is never accepted.", "return %s != %s || %s", in.name, zero, reject)
+			given := in.name + " != " + zero
+			if zero == "nil" { // a list or a map
+				given = "len(" + in.name + ") != 0"
+			}
+			d.add(0, "Rejects"+kind+exportedName(in.name), what+" is never accepted.", "return %s || %s", given, reject)
 			// Many predicates are true for a zero value. Only a check that
 			// decides what to accept is likely to refuse it.
 			d.drafts[len(d.drafts)-1].weak = !isErr && !decides(d.fn.Name())
@@ -841,7 +876,7 @@ func (d *drafter) add(bonus int, suffix, claim, format string, args ...any) {
 			params.WriteString(" " + d.typeName(in.typ))
 		}
 	}
-	body := fmt.Sprintf(format, args...)
+	body := d.notNil() + fmt.Sprintf(format, args...)
 	name := "Rule"
 	for part := range strings.SplitSeq(d.symbol.Selector, ".") {
 		name += exportedName(part)
@@ -858,7 +893,7 @@ func (d *drafter) add(bonus int, suffix, claim, format string, args ...any) {
 		}
 	}
 	d.drafts = append(d.drafts, &draft{
-		pkg: d.pkg, symbol: d.symbol, score: d.score + bonus, name: name, source: string(source), imports: imports,
+		pkg: d.pkg, fn: d.fn, symbol: d.symbol, score: d.score + bonus, name: name, source: string(source), imports: imports,
 	})
 }
 
