@@ -475,6 +475,7 @@ vergo TestPartitionCaller 45
 vergo TestPathRules 300
 vergo TestPdqSortCLI 383
 vergo TestPdqSortSourceMutation 418
+vergo TestPlaceRules 300
 vergo TestPlacedRules 60
 vergo TestPortRules 467
 vergo TestProjectHelperDAG 8

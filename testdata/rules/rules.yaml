@@ -5,6 +5,7 @@
 # Lost explains why a rule that the last release settled is meant to stay open.
 # Arm64 explains why Vergo refuses a rule on that processor only.
 rules:
+  - {name: RuleAddPriceSorted, topic: sorting}
   - {name: RuleAddUsageNoOverflow, topic: examples of real code}
   - {name: RuleAddUsedExact, topic: shifts and bit masks}
   - {name: RuleAddressEndsWithHost, topic: functions as values}
@@ -66,6 +67,7 @@ rules:
   - {name: RuleCapDelayInRange, topic: floating-point numbers}
   - {name: RuleCardCheckoutHasCard, topic: interfaces}
   - {name: RuleCardCheckoutsInRange, topic: interfaces}
+  - {name: RuleCarryingHas, topic: slices and loops}
   - {name: RuleCartAdd, topic: slices and loops}
   - {name: RuleCashCostsNothing, topic: functions as values}
   - {name: RuleCashCoversAll, topic: interfaces}
@@ -204,6 +206,8 @@ rules:
   - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
   - {name: RuleHandKeepsTotal, topic: changing elements}
   - {name: RuleHasDigit, topic: examples of real code}
+  - {name: RuleHasPriceAnyOrder, topic: sorting, false: the prices may not be sorted}
+  - {name: RuleHasPriceSorted, topic: sorting}
   - {name: RuleHeaderFields, topic: binary messages}
   - {name: RuleHeaderShort, topic: binary messages}
   - {name: RuleHeaderVer, topic: examples of real code}
