@@ -117,6 +117,13 @@ func eitherOp(b bool) *op {
 	return &op{}
 }
 
+func copyOp(o *op) *op {
+	if o == nil {
+		return nil
+	}
+	return &op{n: o.n}
+}
+
 func (o *op) apply(opts []option) {
 	for _, f := range opts {
 		f(o)
@@ -157,6 +164,10 @@ func get(key string, opts ...option) op {
 		"Two":      {"(n int) bool { o := get(\"a\", withPrefix, withCount(n)); return o.prefix && o.n == n && o.sort == nil }", true},
 		"Made":     {"(n int) bool { o := newOp(); withCount(n)(o); return o.n == n }", true},
 		"Apart":    {"(n int) bool { o, p := newOp(), newOp(); withCount(n)(o); return o.n == n && p.n == 0 }", true},
+		"Copied":   {"(n int) bool { o := copyOp(&op{n: n}); o.n++; o.sort = &order{}; return o.n == n+1 }", true},
+		"Nil":      {"(n int) bool { o := copyOp(nil); if o == nil { return true }; o.n++; return o.n == n }", false},
+		"Later":    {"(n int) bool { o := copyOp(nil); if n > 3 { return true }; o.n++; o.sort = &order{}; return o.n == n }", false},
+		"Recovers": {"(n int) (ok bool) { defer func() { ok = recover() != nil }(); o := copyOp(nil); o.n = 3; o.sort = &order{}; return o.n == n }", false},
 		"Kept":     {"(n int) bool { o := keptOp(); withCount(n)(o); return keptOp().n == n }", false},
 		"Either":   {"(b bool, n int) bool { o := eitherOp(b); withCount(n)(o); return o.n == n }", false},
 		"Compared": {"(n int) bool { o, p := newOp(), newOp(); withCount(n)(o); return o != p }", false},

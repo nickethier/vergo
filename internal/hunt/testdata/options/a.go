@@ -459,3 +459,128 @@ func Appended(k string, c byte) (string, string) {
 	o := set(withBytes(b), func(o *op) { o.next = append(o.key, c) }, func(o *op) { o.end = append(o.key, c+1) })
 	return string(o.next), string(o.end)
 }
+
+// A constructor that can return nil.
+
+type answer struct {
+	parts []*part
+	count int
+}
+
+type part struct {
+	name string
+	text []byte
+}
+
+func start(from *answer) *answer {
+	if from == nil {
+		return nil
+	}
+	return &answer{count: from.count}
+}
+
+func short(p *part, only bool) *part {
+	if p == nil {
+		return nil
+	}
+	q := &part{name: p.name}
+	if !only {
+		q.text = p.text
+	}
+	return q
+}
+
+func (a *answer) shorten(only, empty bool) *answer {
+	out := start(a)
+	if empty {
+		out.parts = nil
+	} else {
+		out.parts = []*part{short(a.parts[0], only)}
+	}
+	return out
+}
+
+func Shorten(name string, n int, only, empty bool) (string, int, int, bool) {
+	a := &answer{count: n, parts: []*part{{name: name, text: []byte(name)}}}
+	b := a.shorten(only, empty)
+	if len(b.parts) == 0 {
+		return "", b.count, 0, true
+	}
+	return b.parts[0].name, b.count, len(b.parts[0].text), b.parts[0].text == nil
+}
+
+func ShortenNil(n int, none, empty bool) (int, int) {
+	var a *answer
+	if !none {
+		a = &answer{count: n}
+	}
+	b := a.shorten(true, empty)
+	return b.count, len(b.parts)
+}
+
+func StartNil(none bool, n int) int {
+	var from *answer
+	if !none {
+		from = &answer{count: n}
+	}
+	a := start(from)
+	if a == nil {
+		return -1
+	}
+	a.count++
+	return a.count
+}
+
+func StartLater(none bool, n int) int {
+	var from *answer
+	if !none {
+		from = &answer{count: n}
+	}
+	a := start(from)
+	if n > 3 {
+		return n
+	}
+	a.count++
+	return a.count
+}
+
+func StartEither(none bool, n int) int {
+	var from *answer
+	if !none {
+		from = &answer{count: n}
+	}
+	a := start(from)
+	if n > 3 && a.count > 5 {
+		return n
+	}
+	if none {
+		return -2
+	}
+	a.count++
+	return a.count
+}
+
+func StartNow(none bool, n int) int {
+	var from *answer
+	if !none {
+		from = &answer{count: n}
+	}
+	a := start(from)
+	a.count++
+	return a.count
+}
+
+func StartRecovers(none bool, n int) (out int) {
+	var from *answer
+	if !none {
+		from = &answer{count: n}
+	}
+	defer func() {
+		if recover() != nil {
+			out -= 100
+		}
+	}()
+	a := start(from)
+	out, a.count = n, 5
+	return a.count
+}

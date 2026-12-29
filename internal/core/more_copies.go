@@ -41,6 +41,7 @@ type moreCopies struct {
 	flat   bool // It has the code of functions that change a local struct.
 	writes bool // It moves slices with stores to their elements to a struct.
 	inputs bool // It copies the structs behind the pointers that a rule gets, see own_pointers.go.
+	nils   bool // It can panic earlier than Go, see madePointer.
 	orders bool // It goes over maps that a function gets in the order of the model, see any_order.go.
 	shares bool // Literals for code from outside share the variables around them, see allHanded.
 }
@@ -78,6 +79,7 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 			continue
 		}
 		more.inputs = more.flat && inputs
+		more.nils = more.flat && !g.errors.sources.recovers(obj, map[*types.Func]bool{})
 		if p := g.lastCopy(f, more, args); p != nil {
 			return p
 		}
