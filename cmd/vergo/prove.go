@@ -363,13 +363,15 @@ func detailedAttempts(p *core.Program, model, contract string, root core.RenderI
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		if shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+		longSlices := slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice)
+		if longSlices && shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) {
 			// The number of a flag is 64 times an index, which wraps around in a
 			// slice that is too long. Leave time for the attempt without those,
 			// unless the rule is about shorter ones anyway.
 			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
 		}
 		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		proof, library = withInside(p, model, proof, library, longSlices && calculatesLengths(model))
 		return withSteps(model, contract, proof, library, true)
 	case calculatesFloats(model):
 		proof, library := floatProof(model, contract)
