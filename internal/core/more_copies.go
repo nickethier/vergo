@@ -154,7 +154,14 @@ func (u *copyUnit) lendsLocal(v *functionValue, e *ast.CallExpr) bool {
 	if v.code.lit == nil && (v.code.fn == nil || !sameModule(u.pkg.pkg, v.code.fn.Pkg())) {
 		return false
 	}
-	if slices.ContainsFunc(v.captures, func(c capture) bool { return c.pointee() != nil && c.part == nil }) {
+	if v.keepsAddress() {
+		return true
+	}
+	pointee := func(a ast.Expr) bool {
+		id, ok := ast.Unparen(a).(*ast.Ident)
+		return ok && u.pointees[u.src.info.Uses[id]] != nil
+	}
+	if x, ok := ast.Unparen(e.Fun).(*ast.SelectorExpr); ok && v.code.fn != nil && v.code.fn.Signature().Recv() != nil && pointee(x.X) {
 		return true
 	}
 	return slices.ContainsFunc(e.Args, func(a ast.Expr) bool {
@@ -163,7 +170,7 @@ func (u *copyUnit) lendsLocal(v *functionValue, e *ast.CallExpr) bool {
 			id, ok := ast.Unparen(a.X).(*ast.Ident)
 			return ok && a.Op == token.AND && ownerType(u.src.info.TypeOf(id)) != nil
 		case *ast.Ident:
-			return u.pointees[u.src.info.Uses[a]] != nil
+			return pointee(a)
 		}
 		return false
 	})

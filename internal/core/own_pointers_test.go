@@ -88,3 +88,96 @@ func IsBox(v any) bool { _, ok := v.(*Box); return ok }
 		}
 	}
 }
+
+// Options write to a struct that the function calling them has made. The
+// package options of internal/hunt/testdata compares such code with compiled Go.
+func TestOptionPointers(t *testing.T) {
+	const code = `package shop
+
+type order struct{ target, dir int }
+
+type op struct {
+	key    []byte
+	sort   *order
+	prefix bool
+	n      int
+}
+
+type option func(*op)
+
+func newOp() *op { return &op{key: []byte("")} }
+
+var kept = &op{}
+
+func keptOp() *op { return kept }
+func eitherOp(b bool) *op {
+	if b {
+		return kept
+	}
+	return &op{}
+}
+
+func (o *op) apply(opts []option) {
+	for _, f := range opts {
+		f(o)
+	}
+}
+
+func withSort(t, d int) option {
+	return func(o *op) {
+		if t == 0 && d == 1 {
+			d = 0
+		}
+		o.sort = &order{t, d}
+	}
+}
+func withPrefix(o *op)       { o.prefix = true }
+func withCount(n int) option { return func(o *op) { o.n += n } }
+
+func isPrefix(opts []option) bool {
+	o := newOp()
+	o.apply(opts)
+	return o.prefix
+}
+
+func get(key string, opts ...option) op {
+	if isPrefix(opts) && isPrefix(opts) {
+		panic("twice")
+	}
+	o := op{key: []byte(key)}
+	o.apply(opts)
+	return o
+}
+`
+	rules := map[string]struct {
+		body  string
+		ready bool
+	}{
+		"Sort":     {"(t, d int) bool { o := get(\"a\", withSort(t, d)); return o.sort.target == t }", true},
+		"Two":      {"(n int) bool { o := get(\"a\", withPrefix, withCount(n)); return o.prefix && o.n == n && o.sort == nil }", true},
+		"Made":     {"(n int) bool { o := newOp(); withCount(n)(o); return o.n == n }", true},
+		"Apart":    {"(n int) bool { o, p := newOp(), newOp(); withCount(n)(o); return o.n == n && p.n == 0 }", true},
+		"Kept":     {"(n int) bool { o := keptOp(); withCount(n)(o); return keptOp().n == n }", false},
+		"Either":   {"(b bool, n int) bool { o := eitherOp(b); withCount(n)(o); return o.n == n }", false},
+		"Compared": {"(n int) bool { o, p := newOp(), newOp(); withCount(n)(o); return o != p }", false},
+		"Listed":   {"(n int) bool { o := newOp(); l := []*op{o}; withCount(n)(o); return l[0].n == n }", false},
+		"Shared":   {"(t, d int) bool { o := get(\"a\", withSort(t, d)); p := o; p.sort.dir = 7; return o.sort.dir == 7 }", false},
+	}
+	var b strings.Builder
+	b.WriteString("package shop\n\n")
+	for name, r := range rules {
+		b.WriteString("func Rule" + name + r.body + "\n")
+	}
+	report, err := Rules(suggestModule(t, map[string]string{"code.go": code, "code_test.go": b.String()}), nil)
+	if err != nil {
+		t.Fatal(err, report.Errors)
+	}
+	if len(report.Rules) != len(rules) {
+		t.Errorf("%d rules, want %d", len(report.Rules), len(rules))
+	}
+	for _, r := range report.Rules {
+		if ready := r.Status == RuleReady; ready != rules[strings.TrimPrefix(r.Name, "Rule")].ready {
+			t.Errorf("%s: ready %v, issue %+v", r.Name, ready, r.Issue)
+		}
+	}
+}

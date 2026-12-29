@@ -1738,8 +1738,10 @@ func (l *lowering) bindCallee(target callable, borrow, invoke bool, callback, li
 
 func (l *lowering) finishCall(e *Expr, id int) {
 	e.Op, e.ID = "call", id
-	if l.unknown != nil {
-		e.Site = l.nextCall() // Two equal calls can return different things. numberSites makes it final.
+	if l.unknown != nil || l.p.Records[e.Type].Pointer {
+		// Two equal calls can return different things, and a test of one returned
+		// pointer says nothing about the other. numberSites makes it final.
+		e.Site = l.nextCall()
 	}
 	if len(l.p.callee(id).Results) != 1 {
 		e.Type = "tuple"

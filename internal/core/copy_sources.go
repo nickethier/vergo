@@ -142,6 +142,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			}
 			if v, _ := src.ownPointer(decl, x); v != nil {
 				lends = true
+			} else if !lends {
+				v, _ := t.madePointer(src, decl, x)
+				lends = v != nil
 			}
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
