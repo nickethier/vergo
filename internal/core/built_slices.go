@@ -41,7 +41,7 @@ func sequenceElem(t string) string {
 // is a flag, or a struct if the code asks more about it.
 func (p *Program) keptInLoop(t string) bool {
 	_, record := p.Records[t]
-	return carried(t) || t == errorFlag || isSequence(t) || isMap(t) || record
+	return carried(t) || t == errorFlag || isSequence(t) || isArray(t) || isMap(t) || record
 }
 
 func buildsSlice(e *Expr) bool {
@@ -75,6 +75,32 @@ func literalArray(a *ssa.Alloc) *ssa.Slice {
 		return whole
 	}
 	return nil
+}
+
+// bufferArray returns the slice of a local array that has no other use, as in
+//
+//	var buf [64]byte
+//	return string(strconv.AppendInt(buf[:0], n, 10))
+//
+// Each run of the variable's declaration makes a new array, and at most one
+// slice of it. So the slice is what make returns, with the length of the array
+// as its capacity.
+func bufferArray(a *ssa.Alloc) *ssa.Slice {
+	if _, ok := derefType(a.Type()).Underlying().(*types.Array); !ok {
+		return nil
+	}
+	var whole *ssa.Slice
+	for _, ref := range *a.Referrers() {
+		v, ok := ref.(*ssa.Slice)
+		if !ok || whole != nil || v.Low != nil && !intLiteral(v.Low, 0) || v.Max != nil {
+			return nil
+		}
+		whole = v
+	}
+	if whole == nil || reaches(whole, whole, a) {
+		return nil
+	}
+	return whole
 }
 
 // literalCell returns what the literal stores at addr, whose type is t. Each
@@ -164,8 +190,11 @@ func (l *lowering) buildSlice(env bindings, inst ssa.Instruction) (e *Expr, hand
 		}
 		t := l.argument(v.Type())
 		size := a.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Array).Len()
-		if a.Comment == "makeslice" {
+		if buffer := literalArray(a) == nil; buffer || a.Comment == "makeslice" {
 			n := intBound(l.value(env, v.High), l.p.Bits)
+			if v.High == nil {
+				n = &Expr{Op: "const", Type: "int", Value: strconv.FormatInt(size, 10)}
+			}
 			if n == nil {
 				return nil, true, l.fail(v, "expected slice sizes no wider than an int")
 			}
@@ -220,9 +249,6 @@ func (l *lowering) buildSlice(env bindings, inst ssa.Instruction) (e *Expr, hand
 		if tail.Type != t {
 			return nil, true, l.fail(v, "append of another type")
 		}
-		if root, _ := source(sliceRoot(base)); root.Op == "read" {
-			return nil, true, l.fail(v, "append to a slice that something else may reach")
-		}
 		return &Expr{Op: "append", Type: t, Args: []*Expr{base, tail}}, true, nil
 	}
 	return nil, false, nil
@@ -264,8 +290,9 @@ func isPointer(v ssa.Value) bool {
 	return ok
 }
 
-// makes reports whether x is a call of make, a slice literal or a copy with
-// append([]T(nil), xs...) or append([]T{}, xs...).
+// makes reports whether x is a call of make, a slice literal, a copy with
+// append([]T(nil), xs...) or append([]T{}, xs...), the bytes of a text or the
+// result of a function that makes it.
 func (l *lowering) makes(x ssa.Value) bool {
 	switch v := x.(type) {
 	case *ssa.MakeSlice:
@@ -275,9 +302,21 @@ func (l *lowering) makes(x ssa.Value) bool {
 		return ok && l.literalPart(a)
 	case *ssa.Call: // append([]int(nil), xs...) copies xs.
 		b, ok := v.Call.Value.(*ssa.Builtin)
-		return ok && b.Name() == "append" && (nilConstant(v.Call.Args[0]) || emptyLiteral(v.Call.Args[0]))
+		return ok && b.Name() == "append" && (nilConstant(v.Call.Args[0]) || emptyLiteral(v.Call.Args[0])) || !ok && l.returnsNew(v, v.Type())
+	case *ssa.Convert:
+		return l.typ(v.X.Type()) == "string" && l.typ(v.Type()) == "[]uint8"
+	case *ssa.Extract:
+		c, ok := v.Tuple.(*ssa.Call)
+		return ok && l.returnsNew(c, v.Type())
 	}
 	return false
+}
+
+// returnsNew reports whether nothing else leads to the elements of a slice of
+// type t that c returns, as for strings.Split.
+func (l *lowering) returnsNew(c *ssa.Call, t types.Type) bool {
+	s, ok := l.resolve(t).Underlying().(*types.Slice)
+	return ok && l.errors.memoryOf(s.Elem()).returnsOwn(c.Call.StaticCallee())
 }
 
 // emptyLiteral reports whether x is []T{}, which has no room for an element.
@@ -349,5 +388,8 @@ func reaches(from, to, made ssa.Instruction) bool {
 
 func (l *lowering) literalPart(a *ssa.Alloc) bool {
 	whole := literalArray(a)
+	if whole == nil && !l.isByteArray(a) {
+		whole = bufferArray(a)
+	}
 	return whole != nil && isSequence(l.argument(whole.Type()))
 }

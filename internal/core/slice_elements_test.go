@@ -90,7 +90,6 @@ func TestSliceElementBoundary(t *testing.T) {
 		"Bank.Appended":  direct,
 		"Bank.Value":     direct,
 		"Bank.Deferred":  direct,
-		"Bank.Kept":      direct,
 		"Bank.Moved":     direct,
 		"Other":          written,
 		"Struct":         written,

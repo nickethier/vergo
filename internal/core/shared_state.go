@@ -43,6 +43,14 @@ func (u *copyUnit) share() {
 		return
 	}
 	elements := u.elementSlices()
+	if u.c.more.writes {
+		_, body := u.source()
+		for o := range writtenSlices(u.src.info, body) {
+			if !elements[o].IsValid() {
+				elements[o] = o.Pos()
+			}
+		}
+	}
 	if len(u.uses.changed)+len(elements) == 0 {
 		return
 	}

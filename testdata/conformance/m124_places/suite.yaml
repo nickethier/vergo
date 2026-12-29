@@ -1,0 +1,63 @@
+name: m124_places
+# Go features the candidates exercise, from internal/core/features.go.
+features: [builtin.append_copy, type.slice, type.array, stmt.for]
+packages:
+  - path: example.org/vergo/conformance/m124
+    candidates: [Framed, Grouped, Kept, Masked, Most, Units, order.normalize, table.add]
+    blockers:
+      - selector: Ahead
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Forked
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Inner
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Lost
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Stale
+        code: unsupported_extraction
+        feature: type.slice
+challenges:
+  - name: new-list
+    package: example.org/vergo/conformance/m124
+    target: grouped
+    func: Grouped
+    file: probes.go
+    old: 'r.vals = append(r.vals, v)'
+    new: 'r.vals = []int{v}'
+    witness: '_, n := Grouped([]int{1, 11}); return n == 2'
+  - name: keeps-zero
+    package: example.org/vergo/conformance/m124
+    target: kept
+    func: Kept
+    file: probes.go
+    old: 'if x > 0 {'
+    new: 'if x >= 0 {'
+    witness: 'return len(Kept([]int{0})) == 0'
+  - name: masks-last
+    package: example.org/vergo/conformance/m124
+    target: masked
+    func: Masked
+    file: probes.go
+    old: 'parts[0] = "*"'
+    new: 'parts[len(parts)-1] = "*"'
+    witness: 'return Masked("a.b") == "*.b"'
+  - name: keeps-zeros
+    package: example.org/vergo/conformance/m124
+    target: framed
+    func: Framed
+    file: probes.go
+    old: 'append(frame[:0], kind'
+    new: 'append(frame[:1], kind'
+    witness: 'return len(Framed(1, nil)) == 2'
+  - name: no-limit
+    package: example.org/vergo/conformance/m124
+    target: units
+    func: Units
+    file: probes.go
+    old: 'o.units = min(o.units, o.limit)'
+    new: 'o.units = min(o.units, o.limit+1)'
+    witness: 'n, _ := Units(9, 4); return n == 4'

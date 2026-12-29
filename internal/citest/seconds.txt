@@ -305,6 +305,7 @@ vergo TestConformance/m111_url 200
 vergo TestConformance/m116_iterators 200
 vergo TestConformance/m119_readers 87
 vergo TestConformance/m11_composition 218
+vergo TestConformance/m124_places 170
 vergo TestConformance/m126_parsers 95
 vergo TestConformance/m127_functions 80
 vergo TestConformance/m127_library 200
@@ -406,6 +407,7 @@ vergo TestFalseAddressRules 230
 vergo TestFalseRulesAreNotProved 32
 vergo TestFalseSeveralLoopRules 206
 vergo TestFieldsRules 383
+vergo TestFlagRules 130
 vergo TestFloatLoopRules 87
 vergo TestFloatRules 165
 vergo TestFoundRules 761
@@ -490,6 +492,7 @@ vergo TestSearchRules 63
 vergo TestSetupBuildsLibrary 5
 vergo TestSeveralLoopRules 117
 vergo TestSharedVariableRules 92
+vergo TestShortSliceRules 32
 vergo TestShorteningRules 189
 vergo TestShrinkCall 5
 vergo TestShrinkTrace 9

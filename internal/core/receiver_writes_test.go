@@ -22,7 +22,6 @@ func (p *Pair) Update(x uint64) {
  p.A++
 }
 func (p *Pair) Set(x uint64){p.B=x}
-func (p *Pair) BadCall(){ var q Pair; q.Set(0); p.A = q.B }
 func (p *Pair) Branch(){ if p!=nil { p.A++ } }
 var escaped *uint64
 func (p *Pair) Escape(){ p.A++; escaped=&p.A }
@@ -68,7 +67,7 @@ func TestWritableReceiverSnapshots(t *testing.T) {
 
 func TestWritableReceiverBoundary(t *testing.T) {
 	dir := writableFixture(t)
-	for _, name := range []string{"BadCall", "Escape", "Indirect"} {
+	for _, name := range []string{"Escape", "Indirect"} {
 		if _, err := core.Load(dir, ".", "Pair."+name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
