@@ -372,6 +372,9 @@ func (g *graph) listRoot(f *ssa.Function, args []types.Type, err error) *Program
 	if !r.changed && !(owned && slices.ContainsFunc([]string{"something else may reach", "may have overwritten", "store to "}, about)) {
 		return nil
 	}
+	if !g.rule && (about("is not modeled") || about("unsupported local storage or address use") && about(" = ")) {
+		return nil // About a field, or a store to one. Copies of a large function take seconds each.
+	}
 	if args == nil {
 		args = defaultArguments(obj.Signature())
 	}
