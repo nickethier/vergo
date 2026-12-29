@@ -226,6 +226,15 @@ partial def comparedBy (name : Name) (seen : IO.Ref NameSet) (found : NameSet) :
 def hasLoop (name : Name) : MetaM Bool := return (← getEnv).contains (name.getPrefix ++ `run)
 def isLarge (name : Name) : MetaM Bool := do return (← hasLoop name) || !(← callsOf name).isEmpty
 
+/-- How often a function is in some code. -/
+partial def occurrences (name : Name) : Expr → Nat
+  | .const n _ => if n == name then 1 else 0
+  | .app f a => occurrences name f + occurrences name a
+  | .lam _ t b _ | .forallE _ t b _ => occurrences name t + occurrences name b
+  | .letE _ t v b _ => occurrences name t + occurrences name v + occurrences name b
+  | .mdata _ b | .proj _ _ b => occurrences name b
+  | _ => 0
+
 /-- A rule usually calls one function, which calls one that does the work. The steps
 go through these, so that nothing about them is lost. -/
 partial def onlyCalls (name : Name) (found : NameSet) : MetaM NameSet := do
@@ -233,6 +242,12 @@ partial def onlyCalls (name : Name) (found : NameSet) : MetaM NameSet := do
   let large ← (← callsOf name).filterM fun c => isLarge c.1
   let names := large.foldl (fun s c => s.insert c.1) ({} : NameSet)
   if names.size != 1 || large.any (·.2) then return found
+  -- What a second call does would be the same work again.
+  let mut uses := 0
+  for part in [`implementation, `entry] do
+    if let some (.defnInfo info) := (← getEnv).find? (name.getPrefix ++ part) then
+      uses := uses + (occurrences large[0]!.1 info.value)
+  if uses > 1 then return found
   onlyCalls large[0]!.1 found
 
 /-- A function with the same code as `name`, always the same one. -/
@@ -637,6 +652,12 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x f₀ : Expr) (steps : 
         if leaves[j]!.type.isConstOf ``Int then
           later' := later'.push (← abstract' fun ss => do
             mkEq (mkIntSub (← sizeOfList ss[i]!) ss[j]!) (mkIntSub sizes[i]! values[j]!))
+    -- An error that a struct keeps stays.
+    if t.isConstOf ``Bool then
+      later' := later'.push (← abstract' fun ss => do mkArrow (← mkEq ss[i]! (mkConst ``false)) (← mkEq values[i]! (mkConst ``false)))
+    if isErrorKind leaves[i]! then
+      let none' ← mkNumeral t 0
+      later' := later'.push (← abstract' fun ss => do mkArrow (← mkEq ss[i]! none') (← mkEq values[i]! none'))
     if t.isConstOf ``Int then
       later' := later'.push (← abstract' fun ss => mkLe values[i]! ss[i]!)
       later' := later'.push (← abstract' fun ss => mkLe ss[i]! values[i]!)

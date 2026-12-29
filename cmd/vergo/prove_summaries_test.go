@@ -151,6 +151,46 @@ func ReadGauge(data []byte) (Reading, error) {
 	return out, g.failed
 }
 
+// A Scroll is a cursor of its own.
+type Scroll struct {
+	text []byte
+	at   int
+	bad  bool
+}
+
+func (s *Scroll) next() byte {
+	if s.at >= len(s.text) {
+		s.bad = true
+		return 0
+	}
+	c := s.text[s.at]
+	s.at++
+	return c
+}
+
+func (s *Scroll) digits() (n int) {
+	for i := 0; i < 2; i++ {
+		c := s.next()
+		if c < '0' || c > '9' {
+			s.bad = true
+			return 0
+		}
+		n = 10*n + int(c-'0')
+	}
+	return n
+}
+
+// ReadClock reads a time such as 09:30.
+func ReadClock(text []byte) (hour, minute int, ok bool) {
+	s := &Scroll{text: text}
+	hour = s.digits()
+	if s.next() != ':' {
+		return 0, 0, false
+	}
+	minute = s.digits()
+	return hour, minute, !s.bad
+}
+
 // ReadLines reads parts until one is empty.
 func ReadLines(data []byte) (lines int, end bool, err error) {
 	g := &Gauge{r: bytes.NewReader(data), most: 100}
@@ -193,6 +233,8 @@ func RuleGaugeFits(data []byte) bool {
 	return err != nil || len(g.Place)+len(g.Note)+6 <= len(data)
 }
 
+func RuleClockShort(text []byte) bool { _, _, ok := ReadClock(text); return !ok || len(text) >= 5 }
+
 func RuleLinesEnd(data []byte) bool { _, end, err := ReadLines(data); return end || err != nil }
 `
 
@@ -210,12 +252,14 @@ func RuleFalseTicketFits(data []byte) bool {
 
 func RuleFalseGaugeShort(data []byte) bool { _, err := ReadGauge(data); return len(data) >= 7 || err != nil }
 
+func RuleFalseClockShort(text []byte) bool { _, _, ok := ReadClock(text); return !ok || len(text) >= 6 }
+
 func RuleFalseLinesEnd(data []byte) bool { _, end, _ := ReadLines(data); return end }
 `
 
 // These rules need to know how far each call has read, also in a loop.
 func TestReaderSummaryRules(t *testing.T) {
-	proveRules(t, ticketSource, ticketTests, 9)
+	proveRules(t, ticketSource, ticketTests, 10)
 }
 
 // A summary must not say more than the code does. The other proofs of these rules
@@ -237,7 +281,7 @@ func TestWrongReaderSummaryRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found.Rules) != 5 {
+	if len(found.Rules) != 6 {
 		t.Fatalf("%d rules", len(found.Rules))
 	}
 	for _, rule := range found.Rules {
