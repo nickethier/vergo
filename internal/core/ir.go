@@ -58,8 +58,10 @@ type Program struct {
 	ReceiverStores   []ReceiverStore `json:"receiver_stores,omitempty"`
 	// OwnFuel says that every call to a function with a loop starts with as much
 	// fuel as this function got.
-	OwnFuel                bool `json:"own_fuel,omitempty"`
-	Recursive              bool `json:",omitempty"` // direct calls to self use selfCallee
+	OwnFuel   bool `json:"own_fuel,omitempty"`
+	Recursive bool `json:",omitempty"` // direct calls to self use selfCallee
+	// SmallSteps says that code after branches is in callees, see long_branches.go.
+	SmallSteps             bool `json:"small_steps,omitempty"`
 	Inputs, Results, Slots []string
 	// StructSlots gives the slot in which a loop keeps each local struct, or -1.
 	// A slot belongs to one struct for the whole loop.

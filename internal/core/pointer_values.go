@@ -203,7 +203,9 @@ func (s *skipSet) reach(t types.Type, x *codeIndex) {
 	if types.IsInterface(t) {
 		if key, ok := s.variants.record(t); ok {
 			for _, held := range s.variants.types[key] {
-				s.reach(pointedTo(held), x)
+				if !s.variants.isApart(key, held) {
+					s.reach(pointedTo(held), x)
+				}
 			}
 		}
 		return

@@ -27,9 +27,10 @@ func (p *Program) stepwise() bool {
 // computed from one, so with these it runs out of stack. Where one call asks
 // about the error that another returns, or gets the result of a function whose
 // calls make calls, it compares the inner call again for each use, which grows
-// with every level.
+// with every level. It also compares both calls after a branch in full, so it
+// takes twice as long for each level of the code from long_branches.go.
 func (p *Program) needsStepwise() bool {
-	return p.repeatsCalls() || visitExpressions(p, func(e *Expr) bool {
+	return p.SmallSteps && len(p.Callees) != 0 || p.repeatsCalls() || visitExpressions(p, func(e *Expr) bool {
 		switch e.Op {
 		case "+", "*":
 			return slices.ContainsFunc(e.Args, largeLiteral)

@@ -30,24 +30,32 @@ const (
 
 // inlineState is the part of a copyUnit for code that goes where a call was.
 type inlineState struct {
-	pending []ast.Stmt                  // statements to run before the current one
-	roots   []ast.Expr                  // what the current statement evaluates, see canHoist
-	found   map[ast.Expr]*functionValue // made by the statements in pending, see value
-	mixed   bool                        // The copy has code from other places in the source.
+	pending  []ast.Stmt                     // statements to run before the current one
+	roots    []ast.Expr                     // what the current statement evaluates, see canHoist
+	found    map[ast.Expr]*functionValue    // made by the statements in pending, see value
+	lists    map[*ast.CallExpr]returnedList // see returned_lists.go
+	hoisted  map[ast.Expr]bool              // calls whose code runs before the statement that they are in
+	mixed    bool                           // The copy has code from other places in the source.
+	hoisting ast.Expr                       // what canHoist is about
 
-	inside   *copyUnit     // the unit whose code this is a part of, or nil
-	code     *functionCode // what goes there
-	direct   bool          // All literals of the unit go inline, so they share its variables.
-	fluent   bool          // It returns its receiver, see chain.
-	leave    *types.Label  // for a return statement, or nil if there can be none
-	results  []*types.Var  // variables for the results
-	iterates *loopBody     // the loop, if the code is its iterator
-	last     map[ast.Stmt]bool
+	inside    *copyUnit     // the unit whose code this is a part of, or nil
+	code      *functionCode // what goes there
+	direct    bool          // All literals of the unit go inline, so they share its variables.
+	fluent    bool          // It returns its receiver, see chain.
+	leave     *types.Label  // for a return statement, or nil if there can be none
+	results   []*types.Var  // variables for the results
+	oneStruct bool          // It returns a pointer to the variable hands, see runPointer.
+	hands     *types.Var
+	iterates  *loopBody // the loop, if the code is its iterator
+	last      map[ast.Stmt]bool
 
+	after  []ast.Stmt                           // what follows the code, see windowArgument
+	names  map[types.Object]*listName           // parameters that are variables of the code around it, see changed_lists.go
 	values map[types.Object]*types.TypeAndValue // parameters that are constants
 	// pointees has the variables that pointer parameters always point to. The code
 	// uses such a variable itself, so its address stays in the function.
 	pointees map[types.Object]*types.Var
+	targets  map[ast.Expr]*types.Var     // what calls that already ran point to, see made_pointers.go
 	jumps    map[types.Object]loopLabels // for labels of loops over iterators
 }
 
@@ -104,6 +112,9 @@ func (u *copyUnit) take() []ast.Stmt {
 
 // canHoist reports whether e can run before the rest of the current statement.
 func (u *copyUnit) canHoist(e ast.Expr) bool {
+	hoisting := u.hoisting
+	defer func() { u.hoisting = hoisting }()
+	u.hoisting = e
 	found := false
 	for _, root := range u.roots {
 		ok := u.hoistable(root, e, &found)
@@ -172,7 +183,10 @@ func (u *copyUnit) hoistable(x, e ast.Expr, found *bool) bool {
 // any call. If later is set, Go runs the calls in x after that call.
 func (u *copyUnit) pure(x ast.Expr, later bool) bool {
 	info := u.src.info
-	if tv := info.Types[x]; tv.Value != nil || tv.IsType() || tv.IsNil() {
+	if tv := info.Types[x]; tv.Value != nil || tv.IsType() || tv.IsNil() || u.hoisted[x] {
+		return true
+	}
+	if u.steady(x, later) {
 		return true
 	}
 	all := func(list ...ast.Expr) bool {
@@ -187,7 +201,7 @@ func (u *copyUnit) pure(x ast.Expr, later bool) bool {
 		if u.c.packageTable(u, o) != nil {
 			return true
 		}
-		return u.around(o) && !u.uses.shared[o] && u.refs[o] == nil && u.states[o].state == nil
+		return u.around(o) && !u.uses.shared[o] && u.refs[o] == nil && (u.states[o].state == nil || u.c.more.lists && u.states[o].from == u.local)
 	case *ast.FuncLit:
 		return true
 	case *ast.ParenExpr:
@@ -215,8 +229,17 @@ func (u *copyUnit) pure(x ast.Expr, later bool) bool {
 	case *ast.KeyValueExpr:
 		return all(x.Value) && (info.Types[x.Key].Type == nil || all(x.Key))
 	case *ast.CallExpr:
+		if u.returnedBy(x) != nil {
+			return true // It has already run.
+		}
+		if u.c.lists && builtinName(info, x) == "append" && isFunctionList(info.TypeOf(x)) {
+			return all(x.Args...) // Nothing sees the new list, or what it puts behind an old one.
+		}
 		if info.Types[x.Fun].IsType() {
-			return convertsBasic(info, x) && all(x.Args...)
+			return convertsBasic(info, x) && all(x.Args...) && !(u.c.more.lists && u.readsList(x.Args[0]))
+		}
+		if u.c.more.lists && builtinName(info, x) == "len" && u.readsList(x.Args[0]) {
+			return all(x.Args...) // A call changes only the elements.
 		}
 		if !all(x.Args...) {
 			return false
@@ -268,7 +291,7 @@ func (u *copyUnit) mustInline(v *functionValue, e *ast.CallExpr) bool {
 	if v.code.decl == nil {
 		return false
 	}
-	if u.c.more.flat && u.lendsLocal(v, e) {
+	if u.c.more.flat && u.lendsLocal(v, e) || u.c.more.lists && u.changesList(v) {
 		return true
 	}
 	found := false
@@ -408,6 +431,9 @@ func (u *copyUnit) inlineCall(v *functionValue, e *ast.CallExpr) ast.Expr {
 	}
 	out, results := u.expand(v, e, nil)
 	u.pending = append(u.pending, out...)
+	if u.c.more.lists {
+		u.hoist(e)
+	}
 	return u.c.use(results[0], e.Pos())
 }
 
@@ -425,6 +451,9 @@ func (u *copyUnit) inlined(s ast.Stmt) ([]ast.Stmt, bool) {
 		}
 		if loop := u.yields(call); loop != nil {
 			return u.site(loop, call, u.last[s]), true
+		}
+		if out, n := u.copyCall(call); n != nil {
+			return out, true
 		}
 		if v := u.inlineValue(call); v != nil {
 			out, _ := u.expand(v, call, nil)
@@ -500,7 +529,7 @@ func (u *copyUnit) expand(v *functionValue, e *ast.CallExpr, loop *loopBody) ([]
 		}
 		r := code.sig.Results().At(i)
 		if holdsFunctions(r.Type()) {
-			u.fail(e.Pos(), "a function that is returned is used in a way that Vergo does not follow")
+			u.fail(e.Pos(), unfollowedResult)
 		}
 		var v *types.Var
 		if id := names.results[i]; id != nil && id.Name != "_" {
@@ -524,7 +553,7 @@ func (u *copyUnit) expand(v *functionValue, e *ast.CallExpr, loop *loopBody) ([]
 	if len(n.gives) != 0 {
 		u.fail(e.Pos(), "a strings.Builder passed to code that has to go where the call is")
 	}
-	return append(out, u.c.once(done.List, n.leave, e)), n.results
+	return append(append(out, u.c.once(done.List, n.leave, e)), n.after...), n.results
 }
 
 // enter returns a unit for the code of v that is a part of u, and the statement
@@ -546,6 +575,14 @@ func (u *copyUnit) enter(v *functionValue, e *ast.CallExpr, held bool) (*copyUni
 	bound := u.slotsFor(v, e, held, true)
 	n := u.c.unitFor(code)
 	n.inside, n.code, n.direct = u, code, u.direct
+	for _, s := range bound.slots {
+		if s.list != nil {
+			if n.names == nil {
+				n.names = map[types.Object]*listName{}
+			}
+			n.names[s.from] = s.list
+		}
+	}
 	n.start()
 	uses := code.src.variableUses(code.decl)
 	pos := e.Pos()
@@ -565,6 +602,13 @@ func (u *copyUnit) enter(v *functionValue, e *ast.CallExpr, held bool) (*copyUni
 		set.Rhs = append(set.Rhs, x)
 	}
 	for _, s := range bound.slots {
+		if s.window != nil {
+			before, own, after := u.ownPart(s.window)
+			out = append(append(out, s.window.before...), before)
+			bind(s, own.make())
+			n.after = append(n.after, after...)
+			continue
+		}
 		if s.expr == nil {
 			// Go makes a slice for the last arguments.
 			if e.Ellipsis.IsValid() {
@@ -581,7 +625,18 @@ func (u *copyUnit) enter(v *functionValue, e *ast.CallExpr, held bool) (*copyUni
 			bind(s, list)
 			continue
 		}
+		if s.list != nil {
+			n.rename(s.from, s.list)
+			if s.list.path != nil && s.list.follows {
+				// Go reads the field now, and that can panic.
+				out = append(out, &ast.AssignStmt{Lhs: []ast.Expr{&ast.Ident{NamePos: pos, Name: "_"}}, TokPos: pos, Tok: token.ASSIGN, Rhs: []ast.Expr{s.list.path(pos)}})
+			}
+			continue
+		}
 		once := s.from != nil && uses.assigned[s.from] == 1 && !uses.shared[s.from]
+		if p, ok := s.from.(*types.Var); ok && !once && u.c.more.chains {
+			once = u.c.table.samePointer(code.src, code.decl, p)
+		}
 		if once && s.points != nil {
 			n.pointees[s.from] = s.points
 			continue
@@ -589,6 +644,13 @@ func (u *copyUnit) enter(v *functionValue, e *ast.CallExpr, held bool) (*copyUni
 		x := s.expr()
 		if tv := u.c.info.Types[x]; tv.Value != nil && once {
 			n.values[s.from] = &types.TypeAndValue{Type: s.typ, Value: tv.Value}
+			continue
+		}
+		if lit := newLiteral(x); lit != nil && once && u.c.more.chains && plainPointer(s.typ) {
+			own := n.own(types.NewVar(n.node.Pos(), n.pkg.pkg, s.name, derefType(s.typ)))
+			n.pointees[s.from] = own
+			set.Lhs, set.Rhs = append(set.Lhs, u.c.definition(own)), append(set.Rhs, lit)
+			named = true
 			continue
 		}
 		bind(s, x)
@@ -633,8 +695,15 @@ func (u *copyUnit) leaveWith(x *ast.ReturnStmt) []ast.Stmt {
 	if u.maybe != 0 {
 		u.left = true
 	}
+	if u.oneStruct {
+		p := u.pointsTo(x.Results[0])
+		if p == nil || u.hands != nil && p != u.hands {
+			u.fail(x.Pos(), "a function that returns a pointer that Vergo does not follow")
+		}
+		u.hands = p
+	}
 	var out []ast.Stmt
-	if len(x.Results) != 0 && !u.fluent {
+	if len(x.Results) != 0 && !u.fluent && !u.oneStruct {
 		set := &ast.AssignStmt{TokPos: x.Pos(), Tok: token.ASSIGN}
 		for _, r := range u.results {
 			set.Lhs = append(set.Lhs, u.c.use(r, x.Pos()))
@@ -985,6 +1054,11 @@ func (u *copyUnit) constantBool(e ast.Expr) constant.Value {
 // pointeeField copies p.f as x.f if p always points to the variable x.
 func (u *copyUnit) pointeeField(e *ast.SelectorExpr) ast.Expr {
 	id, ok := ast.Unparen(e.X).(*ast.Ident)
+	if u.c.more.chains {
+		if x := u.pointsTo(e.X); x != nil {
+			return u.fieldOfMade(x, e)
+		}
+	}
 	if !ok || u.pointees[u.src.info.Uses[id]] == nil {
 		return nil
 	}

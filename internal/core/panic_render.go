@@ -59,7 +59,7 @@ func (v *view) substringGuard(e *Expr, render func(*Expr) string) string {
 	if !v.signed && !v.machine {
 		v.reject("a substring needs signed indexes")
 	}
-	return fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", render(e.Args[1]), render(e.Args[2]), render(e.Args[0]))
+	return fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", render(e.Args[1]), render(e.Args[2]), v.stated(e.Args[0], render(e.Args[0])))
 }
 
 // makeGuard renders the condition under which make returns.
@@ -81,7 +81,7 @@ func (v *view) machineGuard(e *Expr, render func(*Expr) string) string {
 	case "read", "store", "put":
 		i := render(e.Args[1])
 		from := measured(e.Args[0])
-		return fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, lengthOf(from, render(from)))
+		return fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, lengthOf(from, v.stated(from, render(from))))
 	case "+", "-", "*": // Machine integer arithmetic wraps.
 	case "<<", ">>":
 		if signedShiftCheck(e) {

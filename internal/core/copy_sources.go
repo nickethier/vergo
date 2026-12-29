@@ -24,16 +24,19 @@ type sourceTable struct {
 	module    []*packages.Package
 	moduleErr error
 	foreign   map[string]string
-	builder   *bool                          // see knowsBuilder
-	sorts     *types.Package                 // see sorts.go
-	readers   map[*types.Package]*types.Func // see readFunction
-	changed   map[string]string              // see changedBy
-	messages  *bool                          // see knowsErrors
-	keepsNil  map[token.Pos]bool             // calls append(nil, x...) in copies that return nil only if x is nil
-	sets      map[string]*types.Func         // see setFunction
-	hands     map[*types.Func]bool           // see handsOver
-	looks     map[types.Object]bool          // see looksAt
-	changes   map[types.Object]bool          // see changesPointer
+	builder   *bool                                 // see knowsBuilder
+	sorts     *types.Package                        // see sorts.go
+	readers   map[*types.Package]*types.Func        // see readFunction
+	changed   map[string]string                     // see changedBy
+	messages  *bool                                 // see knowsErrors
+	keepsNil  map[token.Pos]bool                    // calls append(nil, x...) in copies that return nil only if x is nil
+	sets      map[string]*types.Func                // see setFunction
+	hands     map[*types.Func]bool                  // see handsOver
+	looks     map[types.Object]bool                 // see looksAt
+	changes   map[types.Object]bool                 // see changesPointer
+	lists     map[*types.Func]map[types.Object]bool // see changedLists
+	elements  map[types.Object]bool                 // see onlyElements
+	returned  map[*types.Func]returnedPointer       // see made_pointers.go
 }
 
 type packageSource struct {
@@ -104,7 +107,11 @@ type copyReason struct {
 	reveals   bool // It passes a pointer to a struct as an interface, see revealed.go.
 	contexts  bool // It asks a context or waits for a timer, see contexts.go.
 	lends     bool // It passes the address of a local variable, see more_copies.go.
+	chains    bool // It passes on a pointer to a struct that it makes, see made_pointers.go.
 	writes    bool // It changes elements of a slice in a local variable, see more_copies.go.
+	branches  bool // It has many branches in a row, see long_branches.go.
+	lists     bool // It calls a function that returns a list of functions, see returned_lists.go.
+	changed   bool // It calls a function that changes a list of its caller, see changed_lists.go.
 	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
 }
 
@@ -127,7 +134,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 	if decl == nil {
 		return copyReason{}
 	}
-	found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic := false, false, false, false, false, false, false, len(writtenSlices(src.info, decl.Body)) != 0, false, len(typeParameters(f)) != 0
+	found, parts, texts, locks, reserves, reveals, lends, writes, contexts, chains, lists, changed, branches, generic := false, false, false, false, false, false, false, len(writtenSlices(src.info, decl.Body)) != 0, false, false, false, false, longBranches(decl), len(typeParameters(f)) != 0
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		contexts = contexts || n != nil && asksContext(src.info, n)
@@ -156,10 +163,13 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			found = found || !called[x]
 		case *ast.CallExpr:
 			fun := ast.Unparen(x.Fun)
+			lists = lists || returnsList(src.info, x)
+			chains = chains || t.passesPointer(src.info, x)
 			parts = parts || lendsPart(src.info, x)
 			lends = lends || lendsAddress(src.info, x)
 			reveals = reveals || revealsArgument(src.info, x) || revealsConversion(src.info, x)
 			texts = texts || runeFunction(src.info, x) != ""
+			changed = changed || builtinName(src.info, x) == "copy" || changesPart(src.info, x)
 			generic = generic || choosesText(src.info, x) || builtinName(src.info, x) == "copy"
 			switch i := fun.(type) {
 			case *ast.IndexExpr:
@@ -180,7 +190,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				texts = texts || libraryCopy(g) || searchesSet(src.info, x) || writesBuilder(g) || len(builderArguments(src.info, x)) != 0
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
-					found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, lends || r.lends, writes || r.writes, contexts || r.contexts, generic || r.generic
+					found, parts, texts, locks, reserves, reveals, lends, writes, contexts, chains, lists, changed, branches, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, lends || r.lends, writes || r.writes, contexts || r.contexts, chains || r.chains, lists || r.lists, changed || r.changed || len(t.changedLists(g)) != 0, branches || r.branches, generic || r.generic
 				} else if copiesTexts(g.Pkg()) {
 					texts = texts || t.reason(g).texts
 				} else if reservesTexts(g.Pkg()) {
@@ -201,9 +211,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !o.IsField() && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && holdsTable(o.Type())
 			}
 		}
-		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !generic
+		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !chains || !lists || !changed || !branches || !generic
 	})
-	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, generic: generic}
+	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, chains: chains, lists: lists, changed: changed, branches: branches, generic: generic}
 	return t.uses[f]
 }
 

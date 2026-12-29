@@ -350,3 +350,118 @@ func (p *Program) withPart(e *Expr, path string, x *Expr) *Expr {
 	}
 	return out
 }
+
+// withoutUnread returns the program without the slices in slots that no visit
+// reads. A loop can keep one after another check has replaced its uses, and the
+// struct of shared_state.go keeps every variable to the end. Nothing can see what
+// memory such a slice has. It returns nil if there is none.
+func (p *Program) withoutUnread() *Program {
+	if p.Entry == nil || p.Step == nil {
+		return nil
+	}
+	read := map[place]bool{}
+	mark := func(at place) {
+		for _, path := range p.slicePlaces(p.Slots[at.index]) {
+			if path == at.path || strings.HasPrefix(path, at.path+".") || strings.HasPrefix(at.path, path+".") {
+				read[place{at.index, path}] = true
+			}
+		}
+	}
+	var use func(e *Expr)
+	use = func(e *Expr) {
+		if e == nil {
+			return
+		}
+		if base, at := source(e); base.Op == "slot" {
+			mark(at)
+			return
+		}
+		for _, a := range e.Args {
+			use(a)
+		}
+	}
+	// keep looks at the value that the place at gets for the next visit.
+	var keep func(at place, e *Expr)
+	keep = func(at place, e *Expr) {
+		if isSequence(e.Type) {
+			if read[at] {
+				use(e)
+			}
+			return
+		}
+		if _, record := p.Records[e.Type]; !record {
+			use(e)
+			return
+		}
+		if base, from := source(e); e.Op == "struct" || base.Op == "slot" {
+			for _, path := range p.slicePlaces(e.Type) {
+				if base.Op == "slot" && read[place{at.index, at.path + path}] {
+					mark(place{from.index, from.path + path})
+				}
+			}
+			if e.Op == "struct" {
+				for i, a := range e.Args {
+					keep(place{at.index, at.path + "." + strconv.Itoa(i)}, a)
+				}
+			}
+			return
+		}
+		use(e)
+	}
+	var walk func(n *Node)
+	walk = func(n *Node) {
+		if n == nil {
+			return
+		}
+		for _, e := range slices.Concat(append(slices.Clone(n.OnFailure), n.Checks)...) {
+			use(e)
+		}
+		use(n.Cond)
+		for _, s := range slices.Concat(p.ReceiverStores, n.ReceiverStores) {
+			use(s.Value)
+		}
+		for i, e := range n.Values {
+			if n.Kind == "next" {
+				keep(place{index: i}, e)
+			} else {
+				use(e)
+			}
+		}
+		walk(n.Yes)
+		walk(n.No)
+	}
+	for last := -1; last != len(read); {
+		last = len(read)
+		walk(p.Step)
+	}
+	var unread []place
+	for i, t := range p.Slots {
+		for _, path := range p.slicePlaces(t) {
+			if !read[place{i, path}] {
+				unread = append(unread, place{i, path})
+			}
+		}
+	}
+	if len(unread) == 0 {
+		return nil
+	}
+	var change func(n *Node) *Node
+	change = func(n *Node) *Node {
+		if n == nil {
+			return nil
+		}
+		m := *n
+		if n.Kind == "next" {
+			m.Values = slices.Clone(n.Values)
+			for _, at := range unread {
+				t := p.part(&Expr{Op: "slot", Type: p.Slots[at.index], ID: at.index}, at.path).Type
+				m.Values[at.index] = p.withPart(m.Values[at.index], at.path, &Expr{Op: "const", Type: t, Value: "[]"})
+			}
+		}
+		m.Yes, m.No = change(n.Yes), change(n.No)
+		return &m
+	}
+	q := *p
+	q.Entry, q.Step = change(p.Entry), change(p.Step)
+	return &q
+}

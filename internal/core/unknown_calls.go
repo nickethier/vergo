@@ -217,7 +217,7 @@ func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 					continue
 				}
 				kind, _ := standFor(callee)
-				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || environmentCall(callee) != "" || logMethod(callee) || isHole(callee) {
+				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || environmentCall(callee) != "" || randomCall(callee) != "" || logMethod(callee) || isHole(callee) {
 					if (asks || isHole(callee)) && !yield(c) {
 						return
 					}
@@ -349,6 +349,10 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 		if name := cmp.Or(addressQuestion(f), environmentCall(f)); name != "" {
 			env[c], err = l.unknownAnswer(c, name, c.Type())
 			return nil, true, err
+		}
+		if name := randomCall(f); name != "" {
+			n, err := l.randomNumber(b, j, env, c, name, checks, stores)
+			return n, true, err
 		}
 		if kind, _ := standFor(f); kind != "" {
 			n, err := l.standStep(b, j, c, env, *checks, stores)
@@ -1091,6 +1095,7 @@ func OnlyForRules(roots []*Program) error {
 	for _, p := range roots {
 		if calls := p.UnknownCalls(); len(calls) != 0 {
 			names, _, _ := calledNames(calls)
+			names = append(names, slices.DeleteFunc(calls, func(c string) bool { return !isRandom(c) })...)
 			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(names, ", "))
 		}
 		if p.hasNilPairs() {
@@ -1103,7 +1108,15 @@ func OnlyForRules(roots []*Program) error {
 // UnknownCallsNote is what the report says about calls to unknown code in r and
 // its callees. It is empty if there are none.
 func (r RenderInterface) UnknownCallsNote() string {
-	return unknownCallsAssumption(unknownCallsOf([]RenderInterface{r}))
+	return unknownCallsNote(unknownCallsOf([]RenderInterface{r}))
+}
+
+func unknownCallsNote(calls []string, inputs bool) string {
+	text := unknownCallsAssumption(calls, inputs)
+	if slices.ContainsFunc(calls, isRandom) {
+		text = strings.TrimSpace(text + " " + RandomNumbersAssumption)
+	}
+	return text
 }
 
 // unknownCallsOf reads the calls from rendered interfaces, so that a receipt

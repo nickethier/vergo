@@ -25,7 +25,13 @@ import (
 // that gets the address of a local variable where the call is, see inline.go.
 // The code then uses the variable itself, so nothing gets its address. What is
 // left are pointers that nothing writes through.
-
+//
+// Mostly the call is a statement of its own. If an expression has it, as in
+//
+//	if err := s.setup(&c); err != nil {
+//
+// Vergo first tries to call the function as it is. If that fails too, the code
+// goes before the statement, as far as canHoist allows that.
 //
 // Another copy is for a slice in a local variable that code both replaces and
 // changes, as in
@@ -40,13 +46,17 @@ import (
 type moreCopies struct {
 	flat   bool // It has the code of functions that change a local struct.
 	writes bool // It moves slices with stores to their elements to a struct.
+	chains bool // It follows pointers through calls that return them, see made_pointers.go.
 	inputs bool // It copies the structs behind the pointers that a rule gets, see own_pointers.go.
+	calls  bool // With flat, that also holds for a call inside an expression, as in if fill(&c) != nil.
+	lists  bool // It has the code of functions that change a list of their caller, see changed_lists.go.
+	owned  bool // It copies the lists that a rule gets and changes.
 	shares bool // Literals for code from outside share the variables around them, see allHanded.
 }
 
 // help reports whether such a copy can differ from the original.
 func (m moreCopies) help(r copyReason) bool {
-	return m.flat && r.lends || m.writes && r.writes || m.inputs
+	return m.flat && r.lends || m.chains && r.chains || m.writes && r.writes || m.inputs || m.lists && r.changed
 }
 
 // lastRoot tries these copies. It returns nil if none helps. A scan looks at many
@@ -56,10 +66,11 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 	about := func(problems ...string) bool {
 		return g.rule || slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(err.Error(), p) })
 	}
-	lent := about("unsupported local storage", "local struct", "unsupported receiver", "through a pointer", "something else may reach")
+	lent := about("unsupported local storage", "local struct", "unsupported receiver", "through a pointer", "something else may reach") ||
+		strings.Contains(err.Error(), "unresolved argument: ") && strings.Contains(err.Error(), "(&")
 	written := about("store to ", "live value at loop header", "something else may reach")
 	obj, ok := f.Object().(*types.Func)
-	if !ok || g.errors.sources == nil || g.linked || g.unknown != nil || g.owned {
+	if !ok || g.errors.sources == nil || g.linked || g.owned || g.unknown != nil && !(g.rule && g.plainCalls) {
 		return nil
 	}
 	if args == nil {
@@ -71,32 +82,57 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 		src, decl := g.errors.sources.declaration(obj)
 		inputs = decl != nil && len(src.ownInputs(decl)) != 0
 	}
-	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}} {
-		if more.flat && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) {
+	stays := false
+	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}, {flat: true, calls: true}, {flat: true, writes: true, calls: true}, {flat: true, chains: true}, {flat: true, chains: true, writes: true}} {
+		if more.flat && !more.chains && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) || more.calls && !stays {
+			continue
+		}
+		if more.chains && !(r.chains && (lent || written) && !samePointers(obj.Signature().Results())) {
 			continue
 		}
 		more.inputs = more.flat && inputs
-		if p := g.lastCopy(f, more, args); p != nil {
+		p, inside := g.lastCopy(f, more, args)
+		if p != nil && (g.unknown == nil || p.onlyPlainCalls()) {
 			return p
 		}
+		stays = stays || inside
 	}
 	return nil
 }
 
-func (g *graph) lastCopy(f *ssa.Function, more moreCopies, args []types.Type) *Program {
+// samePointers reports whether two results can be one pointer. The copy with
+// chains would return two equal structs, and the caller could not see that a
+// change of one shows in the other.
+func samePointers(results *types.Tuple) bool {
+	for i := range results.Len() {
+		for j := range i {
+			if plainPointer(results.At(i).Type()) && types.Identical(results.At(i).Type(), results.At(j).Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lastCopy also reports whether an expression in the copy calls a function that
+// gets the address of a local struct.
+func (g *graph) lastCopy(f *ssa.Function, more moreCopies, args []types.Type) (*Program, bool) {
 	other, elements, err := g.specialized(f, true, more, args, false)
 	if other == nil || err != nil {
-		return nil
+		return nil, elements.stays
 	}
 	p, err := g.lowerCopy(f, other, elements, true, more, args)
+	if err != nil && g.unknown == nil {
+		g.plainCalls = g.plainCalls || slices.ContainsFunc(plainCalls, func(name string) bool { return strings.Contains(err.Error(), name) })
+	}
 	if err != nil || elements.check(p, f.Prog.Fset) != nil {
-		return nil
+		return nil, elements.stays
 	}
 	elements.record(p)
 	if len(args) != 0 {
 		p.TypeArgs = typeNames(args)
 	}
-	return p
+	return p, false
 }
 
 // writtenSlices finds the local variables whose elements body changes or takes
@@ -164,7 +200,21 @@ func (u *copyUnit) lendsLocal(v *functionValue, e *ast.CallExpr) bool {
 			return ok && a.Op == token.AND && ownerType(u.src.info.TypeOf(id)) != nil
 		case *ast.Ident:
 			return u.pointees[u.src.info.Uses[a]] != nil
+		case *ast.CallExpr:
+			return u.targets[a] != nil
 		}
 		return false
+	})
+}
+
+// plainCalls are the names of functions that get no pointer from the code and
+// return none. The copies above can call them although their answers come from
+// outside. With any other such call, the address of a local struct could get to
+// code that Vergo does not know.
+var plainCalls = []string{randomPackage, "time.Now", "time.Since", "time.Until", "time.Sleep", "os.Getenv", "os.LookupEnv"}
+
+func (p *Program) onlyPlainCalls() bool {
+	return !p.NonNilInputs && !slices.ContainsFunc(p.UnknownCalls(), func(name string) bool {
+		return !isRandom(name) && !slices.Contains(plainCalls, name)
 	})
 }

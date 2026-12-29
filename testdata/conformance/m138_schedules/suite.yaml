@@ -1,0 +1,81 @@
+name: m138_schedules
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.interface_call, func.closure, func.method, builtin.append_copy, type.pointer, type.slice, stmt.if]
+packages:
+  - path: example.org/vergo/conformance/m138
+    candidates: [Answered, Counted, FirstProblem, Joined, KeyRange, Minutes, NextOf, NextRun, Parsed, PlaceOf, Raised, RecordTypes, Reminders, SameMessage, Sorted, SortedFrom, Surcharge, Without]
+    blockers:
+      - selector: AlreadyFirst
+        code: unsupported_operation
+        feature: func.call
+      - selector: BesideCall
+        code: unsupported_callee
+        feature: func.method
+      - selector: ChangedLater
+        code: unsupported_operation
+        feature: func.closure
+      - selector: MaybeNil
+        code: unsupported_callee
+        feature: func.method
+      - selector: Nested
+        code: unsupported_operation
+        feature: func.interface_call
+      - selector: SecondAppend
+        code: unsupported_operation
+        feature: func.closure
+      - selector: SetBySelf
+        code: unsupported_callee
+        feature: func.call
+      - selector: SharedNotes
+        code: unsupported_operation
+        feature: func.method
+      - selector: SharedPlan
+        code: unsupported_operation
+        feature: type.struct
+      - selector: SharedRoom
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: SortSees
+        code: unsupported_operation
+        feature: type.slice
+challenges:
+  - name: forgets-last-run
+    package: example.org/vergo/conformance/m138
+    target: next-run
+    func: NextRun
+    file: probes.go
+    old: 'return last + e.step'
+    new: 'return e.step'
+    witness: 'return NextRun(5, 20) == 25'
+  - name: limit-too-large
+    package: example.org/vergo/conformance/m138
+    target: first-problem
+    func: FirstProblem
+    file: probes.go
+    old: 'size > 0 && size <= limit'
+    new: 'size > 0 && size < limit'
+    witness: 'return FirstProblem(9, 0, 9) == ""'
+  - name: wrong-order
+    package: example.org/vergo/conformance/m138
+    target: joined
+    func: Joined
+    file: probes.go
+    old: 'copy(out[copy(out, a):], b)'
+    new: 'copy(out[copy(out, b):], a)'
+    witness: 'return Joined([]int{1}, []int{2})[1] == 2'
+  - name: same-bit
+    package: example.org/vergo/conformance/m138
+    target: record-types
+    func: RecordTypes
+    file: probes.go
+    old: 'types = append(types, base+3)'
+    new: 'types = append(types, base+2)'
+    witness: 'types, _ := RecordTypes([]byte{0, 1, 0x10}); return types[0] == 3'
+  - name: all-questions
+    package: example.org/vergo/conformance/m138
+    target: answered
+    func: Answered
+    file: probes.go
+    old: 'm.questions = []string{to.questions[0]}'
+    new: 'm.questions = to.questions'
+    witness: '_, _, q := Answered(1, 2, []string{"a", "b"}); return len(q) == 1'

@@ -126,3 +126,12 @@ func ByCompare(xs []string) []string {
 	slices.SortFunc(ys, strings.Compare)
 	return ys
 }
+
+// Part sorts everything but the first element.
+func Part(xs []int) []int {
+	ys := slices.Clone(xs)
+	if len(ys) > 0 {
+		slices.Sort(ys[1:])
+	}
+	return ys
+}

@@ -300,6 +300,13 @@ func CheckBoundaryAssumptions(roots []RenderInterface, recorded map[string]strin
 	if recorded[UnknownCallsKey] != unknownCallsAssumption(calls, inputs) {
 		return fmt.Errorf("inconsistent %s assumption", UnknownCallsKey)
 	}
+	random := ""
+	if slices.ContainsFunc(calls, isRandom) {
+		random = RandomNumbersAssumption
+	}
+	if recorded[RandomNumbersKey] != random {
+		return fmt.Errorf("inconsistent %s assumption", RandomNumbersKey)
+	}
 	for key := range skipped {
 		if _, present := recorded[key]; !present {
 			return fmt.Errorf("missing %s assumption", key)
@@ -584,6 +591,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 	slices.Sort(calls)
 	if text := unknownCallsAssumption(slices.Compact(calls), inputs); text != "" {
 		out[UnknownCallsKey] = text
+	}
+	if slices.ContainsFunc(calls, isRandom) {
+		out[RandomNumbersKey] = RandomNumbersAssumption
 	}
 	if slices.ContainsFunc(roots, (*Program).hasNilPairs) {
 		// NilListsAssumption says where this holds.

@@ -62,6 +62,9 @@ func (u *copyUnit) ownPointers(s ast.Stmt) ([]ast.Stmt, bool) {
 	if !u.c.more.flat {
 		return nil, false
 	}
+	if out, ok := u.aliases(s); ok {
+		return out, true
+	}
 	for _, in := range u.inputs {
 		if in.at != s || u.pointees[in.pointer] != nil {
 			continue
@@ -220,27 +223,30 @@ func needsStruct(info *types.Info, s ast.Stmt, v *types.Var) bool {
 // the struct behind the pointer at i, apart from what the struct itself refers to.
 func (src *packageSource) alone(params *types.Tuple, i int) bool {
 	pointer := params.At(i).Type()
-	owner := derefType(pointer)
-	apart := func(t types.Type) bool {
-		return !reachesType(t, func(t types.Type) bool {
-			switch x := t.Underlying().(type) {
-			case *types.Pointer:
-				return holdsPart(owner, x.Elem()) || holdsPart(x.Elem(), owner)
-			case *types.Slice:
-				return holdsArray(owner, x.Elem()) || holdsPart(x.Elem(), owner)
-			case *types.Interface:
-				// Code can get the pointer out of an empty one only by its type.
-				return types.Implements(pointer, x) && (x.NumMethods() != 0 || src.asserts(pointer))
-			}
-			return false
-		}, map[types.Type]bool{})
-	}
 	for j := range params.Len() {
-		if j != i && !apart(params.At(j).Type()) {
+		if j != i && !src.apart(pointer, params.At(j).Type()) {
 			return false
 		}
 	}
-	return apart(owner)
+	return src.apart(pointer, derefType(pointer))
+}
+
+// apart reports whether a value of type t cannot lead to the struct behind a
+// pointer of the type pointer, or to a part of it.
+func (src *packageSource) apart(pointer, t types.Type) bool {
+	owner := derefType(pointer)
+	return !reachesType(t, func(t types.Type) bool {
+		switch x := t.Underlying().(type) {
+		case *types.Pointer:
+			return holdsPart(owner, x.Elem()) || holdsPart(x.Elem(), owner)
+		case *types.Slice:
+			return holdsArray(owner, x.Elem()) || holdsPart(x.Elem(), owner)
+		case *types.Interface:
+			// Code can get the pointer out of an empty one only by its type.
+			return types.Implements(pointer, x) && (x.NumMethods() != 0 || src.asserts(pointer))
+		}
+		return false
+	}, map[types.Type]bool{})
 }
 
 // asserts reports whether the package looks for the pointer type t in interfaces.

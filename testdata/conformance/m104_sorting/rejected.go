@@ -19,15 +19,6 @@ func Shared(xs []int) int {
 	return zs[0]
 }
 
-// Part sorts everything but the first element.
-func Part(xs []int) []int {
-	ys := slices.Clone(xs)
-	if len(ys) > 0 {
-		slices.Sort(ys[1:])
-	}
-	return ys
-}
-
 // Other compares the elements of another list, which do not move.
 func Other(xs, keys []int) []int {
 	ys := slices.Clone(xs)

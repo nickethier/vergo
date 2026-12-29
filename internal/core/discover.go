@@ -636,7 +636,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, detail b
 			s.Status = discoveryCandidate
 			s.BoundaryDomain = prog.BoundaryDomain()
 			s.SkippedFields = prog.skippedAssumptions()
-			s.UnknownCalls = unknownCallsAssumption(prog.UnknownCalls(), prog.NonNilInputs)
+			s.UnknownCalls = unknownCallsNote(prog.UnknownCalls(), prog.NonNilInputs)
 			s.RuleLimit = ruleLimit(prog)
 			if s.RuleLimit != "" && prog.hasMemory() && usesPointers(f) {
 				// A rule with a loop uses the model with pointers as values.

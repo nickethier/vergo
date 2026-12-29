@@ -32,7 +32,7 @@ func (v *view) quoteBlock(n *Node, wrapped map[string]bool) string {
 	if v.p.genericLoop() && v.p.Writable {
 		for _, e := range slices.Backward(n.Checks) {
 			if e.Op == "read" || e.Op == "store" {
-				xs, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
+				xs, i := v.stated(e.Args[0], v.quotedTerm(e.Args[0])), v.quotedTerm(e.Args[1])
 				code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s.length : Int)", i, xs), code, quoteYield(par(".panic "+xs)))
 			}
 		}
@@ -104,7 +104,7 @@ func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
 				code = quoteBindPartial(abi.encoding, call, "none", v.acyclicCalls[e.Site], code)
 			}
 		case "read":
-			xs, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
+			xs, i := v.stated(e.Args[0], v.quotedTerm(e.Args[0])), v.quotedTerm(e.Args[1])
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s.length : Int)", i, xs), code, failure)
 		case "<<", ">>":
 			if signedShiftCheck(e) {
@@ -283,7 +283,7 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 			}
 		case "read", "store", "put":
 			from := measured(e.Args[0])
-			x, i := v.quotedTerm(from), v.quotedTerm(e.Args[1])
+			x, i := v.stated(from, v.quotedTerm(from)), v.quotedTerm(e.Args[1])
 			if v.signed {
 				guard = fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, lengthOf(from, x))
 			} else {
