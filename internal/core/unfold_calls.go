@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 )
 
 // call runs a call and returns its results.
@@ -62,7 +63,13 @@ func (u *unfolder) callee(f *foldFrame, x *ast.CallExpr) (*foldValue, []*foldVal
 	case *ast.IndexListExpr:
 		fun = i.X
 	}
-	v := u.eval(f, fun)
+	var v *foldValue
+	if s, ok := fun.(*ast.SelectorExpr); ok {
+		u.calling = true
+		v = u.selector(f, s)
+	} else {
+		v = u.eval(f, fun)
+	}
 	sig, ok := f.typeOf(x.Fun).Underlying().(*types.Signature)
 	if !ok {
 		u.fail(x.Pos(), "a call that Vergo does not follow")
@@ -100,7 +107,7 @@ func (u *unfolder) apply(f *foldFrame, x *ast.CallExpr, fun *foldValue, args []*
 		u.panics()
 		return u.noResults(f, x)
 	case codeVal:
-		return u.plainCall(f, x, u.code(fun, pos), nil, args, true, false)
+		return u.plainCall(f, x, u.code(fun, pos), nil, args, nil, false)
 	}
 	if fun.kind != functionVal {
 		u.fail(pos, "a call that Vergo does not follow")
@@ -141,7 +148,7 @@ func (u *unfolder) apply(f *foldFrame, x *ast.CallExpr, fun *foldValue, args []*
 	}
 	if recv != nil {
 		code := joined(u.code(recv, pos), "."+fn.Name())
-		return u.plainCall(f, x, code, recv, args, outside, !outside && calmPackage(fn.Pkg()))
+		return u.plainCall(f, x, code, recv, args, nil, !outside && calm(fn))
 	}
 	code := codeOf(u.names.object(fn))
 	switch i := ast.Unparen(x.Fun).(type) {
@@ -153,7 +160,7 @@ func (u *unfolder) apply(f *foldFrame, x *ast.CallExpr, fun *foldValue, args []*
 		}
 		code = append(code, foldBit{s: text + "]"})
 	}
-	return u.plainCall(f, x, code, nil, args, takesFunctionCalls(fn.Pkg()), calmPackage(fn.Pkg()))
+	return u.plainCall(f, x, code, nil, args, fn, calm(fn))
 }
 
 func genericName(e ast.Expr) ast.Expr {
@@ -180,17 +187,44 @@ func calmPackage(p *types.Package) bool {
 	return false
 }
 
-// takesFunctionCalls reports whether the functions of p call a function that they
-// get only before they return.
-func takesFunctionCalls(p *types.Package) bool {
-	if p == nil {
+// calm reports whether fn changes no memory of its caller.
+func calm(fn *types.Func) bool {
+	if !calmPackage(fn.Pkg()) {
 		return false
 	}
-	switch p.Path() {
-	case "sort", "slices", "strings", "bytes", "maps":
-		return true
+	if r := fn.Signature().Recv(); r != nil && isPointerType(r.Type()) {
+		return false
 	}
-	return false
+	for _, prefix := range []string{"Append", "Encode", "Sscan", "Fscan", "Scan", "Fprint", "Unmarshal", "Read", "Write"} {
+		if strings.HasPrefix(fn.Name(), prefix) {
+			return false
+		}
+	}
+	return fn.Name() != "As" && (fn.Name() != "Decode" || fn.Pkg().Path() != "encoding/hex")
+}
+
+// callsNow reports whether fn calls the function that it gets as argument i only
+// before it returns. A function that it stores or returns can come later.
+func callsNow(fn *types.Func, i int) bool {
+	if fn == nil || fn.Pkg() == nil {
+		return false
+	}
+	switch fn.Pkg().Path() {
+	case "sort", "slices", "strings", "bytes", "maps":
+	default:
+		return false
+	}
+	sig := fn.Origin().Signature()
+	for v := range sig.Results().Variables() {
+		if _, ok := v.Type().Underlying().(*types.Signature); ok {
+			return false
+		}
+	}
+	if sig.Variadic() && i >= sig.Params().Len()-1 {
+		return false
+	}
+	_, ok := sig.Params().At(i).Type().Underlying().(*types.Signature)
+	return ok
 }
 
 // wants reports whether the code of fn has to go where the call is.
@@ -277,23 +311,22 @@ func (u *unfolder) inline(frame *foldFrame, x *ast.CallExpr, args []*foldValue, 
 			out = append(out, u.nothing(c.t, pos))
 			continue
 		}
-		v := u.load(c, pos)
-		v.from = nil // Nothing changes it after the call.
-		out = append(out, v)
+		out = append(out, u.load(c, pos)) // A pointer to it can stay.
 	}
 	return out
 }
 
-// plainCall leaves a call as it is.
-func (u *unfolder) plainCall(f *foldFrame, x *ast.CallExpr, fun foldCode, recv *foldValue, args []*foldValue, functions, calm bool) []*foldValue {
+// plainCall leaves a call as it is. known is the function, or nil if it is not
+// known.
+func (u *unfolder) plainCall(f *foldFrame, x *ast.CallExpr, fun foldCode, recv *foldValue, args []*foldValue, known *types.Func, calm bool) []*foldValue {
 	pos := x.Pos()
 	code := append(slices.Clone(fun), foldBit{s: "("})
 	handing := u.handing
-	u.handing = functions
 	for i, a := range args {
 		if i != 0 {
 			code = append(code, foldBit{s: ", "})
 		}
+		u.handing = a.kind == functionVal && callsNow(known, i)
 		code = append(code, u.code(a, pos)...)
 	}
 	u.handing = handing
@@ -302,6 +335,9 @@ func (u *unfolder) plainCall(f *foldFrame, x *ast.CallExpr, fun foldCode, recv *
 	}
 	code = append(code, foldBit{s: ")"})
 	for _, v := range append([]*foldValue{recv}, args...) {
+		if v != nil && v.kind == boxVal {
+			v = v.inner
+		}
 		if v != nil && v.kind == pointerVal {
 			if u.inside != nil {
 				u.fail(pos, "a function literal that changes something")
@@ -337,7 +373,7 @@ func (u *unfolder) recovers(fun *foldValue) bool {
 	var info *types.Info
 	var body ast.Node
 	switch {
-	case fun.kind != functionVal:
+	case fun.kind != functionVal || fun.recv != nil && types.IsInterface(fun.fn.Signature().Recv().Type()) && fun.recv.kind != contextVal:
 		return true
 	case fun.lit != nil:
 		info, body = fun.lit.frame.info, fun.lit.lit.Body
@@ -385,6 +421,9 @@ func (u *unfolder) known(f *foldFrame, x *ast.CallExpr, fn *types.Func, recv *fo
 			u.fail(pos, "a context that Vergo does not follow")
 		}
 		u.contexts = true
+		if parent.kind == codeVal { // It can be nil.
+			u.panicsIfNil(parent)
+		}
 		return []*foldValue{{kind: contextVal, t: f.typeOf(x), parent: u.settle(parent, pos), key: u.settle(key, pos), value: u.settle(value, pos)}}, true
 	}
 	return nil, false
@@ -430,30 +469,36 @@ func (u *unfolder) lock(f *foldFrame, x *ast.CallExpr, fn *types.Func, c *foldCe
 		u.lost(v, pos)
 	}
 	held := constant.BoolVal(v.truth)
-	set := func(b bool) {
+	set := func(b bool, how foldCode) {
 		u.tick++
 		u.wrote[c.name] = u.tick
-		u.st.vals[c] = &foldValue{t: c.t, truth: constant.MakeBool(b)}
+		u.st.vals[c] = &foldValue{t: c.t, truth: constant.MakeBool(b), code: how}
 	}
 	switch fn.Name() {
 	case "Lock", "RLock":
 		if held {
 			u.fail(pos, "a lock that the code already holds")
 		}
-		set(true)
+		set(true, codeOf(fn.Name()))
 	case "Unlock", "RUnlock":
-		if !held {
+		if !held || v.code[0].s != strings.Replace(fn.Name(), "Unlock", "Lock", 1) {
 			u.fail(pos, "a lock that the code does not hold")
 		}
-		set(false)
+		set(false, nil)
 	case "Do":
 		if held {
+			if v.code[0].s != "done" {
+				u.fail(pos, "a sync.Once that waits for itself")
+			}
 			return
 		}
-		set(true)
+		set(true, codeOf("runs"))
 		call := &ast.CallExpr{Fun: x.Args[0], Lparen: x.Lparen, Rparen: x.Rparen}
 		if len(callResults(f, call)) == 0 {
 			u.apply(f, call, args[0], nil)
+		}
+		if !u.st.dead {
+			set(true, codeOf("done"))
 		}
 	default:
 		u.fail(pos, "a method of a lock that Vergo does not follow")
@@ -480,6 +525,13 @@ func (u *unfolder) conversion(v *foldValue, t types.Type, pos token.Pos) *foldVa
 		}
 	case codeVal:
 		out := combined(t, joined(u.names.typeName(t)+"(", u.code(v, pos), ")"), v)
+		if floatType(t) {
+			if v.truth == nil {
+				u.noZero(pos, v)
+			} else if small, _ := constant.Float32Val(v.truth); small == 0 && constant.Sign(v.truth) != 0 {
+				u.noZero(pos, v)
+			}
+		}
 		from, _ := v.t.Underlying().(*types.Basic)
 		to, _ := t.Underlying().(*types.Basic)
 		switch {
@@ -496,8 +548,8 @@ func (u *unfolder) conversion(v *foldValue, t types.Type, pos token.Pos) *foldVa
 			}
 			return u.temporaryOf(out, true)
 		}
-		if _, array := t.Underlying().(*types.Array); array {
-			return u.temporaryOf(out, false)
+		if _, slice := v.t.Underlying().(*types.Slice); slice && !types.Identical(v.t.Underlying(), t.Underlying()) {
+			return u.temporaryOf(out, false) // an array, or a pointer to one
 		}
 		return out
 	}
@@ -514,7 +566,7 @@ func (u *unfolder) builtin(f *foldFrame, x *ast.CallExpr, name string) []*foldVa
 				v := u.eval(f, x.Args[0])
 				c := u.newCell(types.Default(v.t), "new")
 				u.assign(c, v, pos)
-				return []*foldValue{{kind: pointerVal, t: f.typeOf(x), cell: c}}
+				return []*foldValue{{kind: pointerVal, t: f.typeOf(x), cell: c, from: v.from, heap: v.heap}}
 			}
 			c := u.newCell(t, "new")
 			u.assign(c, u.zero(t, pos), pos)
@@ -528,7 +580,7 @@ func (u *unfolder) builtin(f *foldFrame, x *ast.CallExpr, name string) []*foldVa
 			code = append(append(code, foldBit{s: ", "}), u.code(v, pos)...)
 		}
 		u.check(pos, sizes...)
-		return []*foldValue{u.temporary(t, append(code, foldBit{s: ")"}), len(sizes) == 0)}
+		return []*foldValue{u.temporaryOf(combined(t, append(code, foldBit{s: ")"}), sizes...), len(sizes) == 0)}
 	}
 	var args []*foldValue
 	for _, e := range x.Args {
@@ -556,7 +608,11 @@ func (u *unfolder) builtin(f *foldFrame, x *ast.CallExpr, name string) []*foldVa
 		v := args[0]
 		switch v.kind {
 		case nilVal:
-			return []*foldValue{u.constantValue(integer, constant.MakeInt64(0), pos)}
+			n := int64(0)
+			if ptr, ok := v.t.Underlying().(*types.Pointer); ok {
+				n = ptr.Elem().Underlying().(*types.Array).Len()
+			}
+			return []*foldValue{u.constantValue(integer, constant.MakeInt64(n), pos)}
 		case listVal:
 			if name == "len" {
 				return []*foldValue{u.constantValue(integer, constant.MakeInt64(int64(len(v.elems))), pos)}
@@ -576,7 +632,7 @@ func (u *unfolder) builtin(f *foldFrame, x *ast.CallExpr, name string) []*foldVa
 		u.changes()
 		return []*foldValue{out}
 	case "delete":
-		if args[0].kind == nilVal {
+		if args[0].kind == nilVal && strictlyComparable(args[0].t.Underlying().(*types.Map).Key()) {
 			return nil
 		}
 		k := u.convert(args[1], args[0].t.Underlying().(*types.Map).Key(), pos)

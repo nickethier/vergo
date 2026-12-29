@@ -73,8 +73,7 @@ func TestUnfoldedCode(t *testing.T) {
 		return
 	}
 	dir := t.TempDir()
-	original, err := os.ReadFile("testdata/unfolded/code.go")
-	if err != nil {
+	if err := os.CopyFS(dir, os.DirFS("testdata/unfolded")); err != nil {
 		t.Fatal(err)
 	}
 	head := "package unfolded\n\nimport (\n"
@@ -83,7 +82,6 @@ func TestUnfoldedCode(t *testing.T) {
 	}
 	for name, text := range map[string]string{
 		"go.mod":       "module unfolded\n\ngo 1.26\n",
-		"code.go":      string(original),
 		"made.go":      head + ")\n\n" + allowUnused(code.String()),
 		"both_test.go": comparison + "\nfunc TestBoth(t *testing.T) {\n" + tests.String() + "}\n",
 	} {
@@ -91,16 +89,46 @@ func TestUnfoldedCode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "test", "-vet=off", ".")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	// Go 1.27.5 gets NoEscapedResult wrong if it inlines calls.
+	for _, flag := range []string{"-gcflags=", "-gcflags=-l"} {
+		cmd := exec.Command("go", "test", "-vet=off", "-timeout=2m", flag, ".")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", flag, err, out)
+		}
+	}
+}
+
+// Before Go 1.22, all passes of a loop share its variables.
+func TestUnfoldedOldLoops(t *testing.T) {
+	cfg := packageConfig("testdata/unfolded_old")
+	cfg.Mode = packages.LoadAllSyntax
+	ps, err := packages.Load(&cfg, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, _ := ssautil.AllPackages(ps, ssa.InstantiateGenerics)
+	f := ps[0].Types.Scope().Lookup("SharedVariable").(*types.Func)
+	for _, deep := range []bool{false, true} {
+		if source, _, _, err := sourcesOf(ps, cfg).sources.unfoldedSource(prog, f, deep); err == nil {
+			t.Errorf("accepted:\n%s", source)
+		}
 	}
 }
 
 // allowUnused adds a use of each variable, which Vergo's own type check does not
 // ask for.
 func allowUnused(code string) string {
+	code = regexp.MustCompile(`(?m)^for ((?:\w+, )*\w+) := range .*\{$`).ReplaceAllStringFunc(code, func(line string) string {
+		names, _, _ := strings.Cut(strings.TrimPrefix(line, "for "), " := ")
+		for _, name := range strings.Split(names, ", ") {
+			if name != "_" {
+				line += "\n_ = " + name
+			}
+		}
+		return line
+	})
+	code = regexp.MustCompile(`(?m)^var (\w+) .*$`).ReplaceAllString(code, "$0; _ = $1")
 	return regexp.MustCompile(`(?m)^((?:\w+, )*\w+) := (.*)$`).ReplaceAllStringFunc(code, func(line string) string {
 		names, _, _ := strings.Cut(line, " := ")
 		if strings.HasSuffix(line, "{") {

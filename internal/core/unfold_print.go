@@ -513,6 +513,14 @@ func (c *foldCleaner) declare(list []*foldNode, h *handed) []*foldNode {
 	return c.declareIn(list, total, kinds, done, h)
 }
 
+// setInLoop reports whether a loop in list sets name.
+func setInLoop(list []*foldNode, name string, loop bool) bool {
+	return slices.ContainsFunc(list, func(n *foldNode) bool {
+		inside := loop || n.op == foldLoop
+		return loop && n.op == foldSet && slices.Contains(n.to, name) || setInLoop(n.body, name, inside) || setInLoop(n.els, name, inside)
+	})
+}
+
 func countUses(list []*foldNode, uses map[string]int) { countNames(list, uses, uses) }
 
 func typesOf(list []*foldNode, kinds map[string]types.Type) {
@@ -557,6 +565,9 @@ func (c *foldCleaner) declareIn(list []*foldNode, total map[string]int, kinds ma
 		var first []string
 		for _, name := range slices.Sorted(maps.Keys(uses[i])) {
 			if !done[name] && kinds[name] != nil && here[name] == total[name] && !inner(n, name) {
+				if c.aliased[name] && !slices.Contains(n.to, name) && setInLoop([]*foldNode{n}, name, false) {
+					panic(foldError{token.NoPos, "a variable that each pass of a loop makes, and that code after the loop uses"})
+				}
 				first = append(first, name)
 				done[name] = true
 			}

@@ -334,6 +334,9 @@ func (u *unfolder) load(c *foldCell, pos token.Pos) *foldValue {
 			e := u.load(f, pos)
 			out.elems = append(out.elems, e)
 			out.from = append(out.from, e.from...)
+			if e.heap != 0 {
+				out.heap = e.heap
+			}
 		}
 		return out
 	}
@@ -346,7 +349,7 @@ func (u *unfolder) load(c *foldCell, pos token.Pos) *foldValue {
 	}
 	out := *v
 	out.from = []foldRead{{c.name, u.tick}}
-	if u.aliased[c.name] {
+	if _, array := c.t.Underlying().(*types.Array); array || u.aliased[c.name] {
 		out.heap = u.heap + 1
 	}
 	return &out
@@ -386,6 +389,9 @@ func (u *unfolder) assign(c *foldCell, v *foldValue, pos token.Pos) {
 		v = u.self(c)
 	}
 	u.st.vals[c] = v
+	if u.aliased[c.name] {
+		u.changes()
+	}
 }
 
 func (u *unfolder) assignFields(c *foldCell, v *foldValue, pos token.Pos) {

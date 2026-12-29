@@ -91,6 +91,7 @@ type unfolder struct {
 	fixed  map[string]bool
 	// aliased has arrays that a slice or a write to an element can change.
 	aliased map[string]bool
+	calling bool // The code calls the method that it selects.
 	handing bool // The code writes the arguments of a call.
 	active  map[*types.Func]int
 	// contexts is set if the result is right only because of what package context
@@ -269,7 +270,7 @@ func (t *sourceTable) unfoldedSource(prog *ssa.Program, root *types.Func, deep b
 	if decl == nil {
 		return "", nil, false, errors.New("a rule without source")
 	}
-	h = &handed{table: t, prog: prog, root: root, named: map[string]int{}, scope: map[string]types.Object{}, real: map[types.Object]types.Object{}, objects: map[types.Object]string{}}
+	h = &handed{table: t, prog: prog, root: root, named: map[string]int{}, scope: map[string]types.Object{}, real: map[types.Object]types.Object{}, objects: map[types.Object]string{}, locals: map[string]bool{}}
 	split := map[string]bool{}
 	nodes := 0
 	for range maxFoldRestarts {
@@ -339,9 +340,10 @@ func paramName(v *types.Var) string { return v.Name() + "_in" }
 // ways together.
 func (u *unfolder) explore(run func()) []*foldNode {
 	start, seq, suffix, out, outer, region := u.st, u.seq, u.suffix, u.out, u.path, u.region
+	last := seq + 1000
 	depth, inLoop := u.depth, u.inLoop
 	defer func() {
-		u.seq, u.suffix, u.out, u.path, u.region = seq+1000, suffix, out, outer, region
+		u.seq, u.suffix, u.out, u.path, u.region = last, suffix, out, outer, region
 		u.depth, u.inLoop = depth, inLoop
 	}()
 	var tree []*foldNode
@@ -355,6 +357,7 @@ func (u *unfolder) explore(run func()) []*foldNode {
 		at := len(choices) - 1
 		u.st, u.seq, u.suffix, u.out, u.region, u.path = start.clone(), seq, suffix, &list, region, &foldPath{choices: slices.Clone(choices)}
 		run()
+		last = max(last, u.seq)
 		if at < 0 {
 			tree, nodes = list, u.path.nodes
 		} else {
@@ -488,6 +491,11 @@ func (u *unfolder) branch(pos token.Pos, cond *foldValue, leaves bool, yes, no f
 	r := u.enter(pos)
 	defer func() { u.region = r.around }()
 	if leaves || u.isSplit(r) {
+		// The code after a choice stays in one of its ways, so no region around it
+		// can put code after them.
+		if ways := r.around.ways(); slices.ContainsFunc(ways, func(id string) bool { return !u.split[id] }) {
+			panic(foldSplit{ways})
+		}
 		if u.choose(code) {
 			yes()
 		} else {
@@ -574,6 +582,7 @@ func (u *unfolder) self(c *foldCell) *foldValue { return plainValue(c.t, foldCod
 // newCell makes variables for a value of type t. They have no value yet.
 func (u *unfolder) newCell(t types.Type, name string) *foldCell {
 	c := &foldCell{name: u.fresh(name), t: t}
+	delete(u.fixed, c.name) // from a run that did not count
 	if u.splits(t) {
 		c.split = true
 		for f := range structOf(t).Fields() {
@@ -601,8 +610,14 @@ func (u *unfolder) fresh(base string) string {
 	if base == "_" || base == "" {
 		base = "v"
 	}
-	u.seq++
-	return base + "_" + strconv.Itoa(u.seq) + u.suffix
+	for {
+		u.seq++
+		name := base + "_" + strconv.Itoa(u.seq) + u.suffix
+		if u.names.scope[name] == nil {
+			u.names.locals[name] = true
+			return name
+		}
+	}
 }
 
 // lockType returns the name of t if it is a lock or a sync.Once. The value of such

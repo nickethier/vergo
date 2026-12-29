@@ -7,6 +7,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"go/version"
 	"slices"
 )
 
@@ -79,6 +80,7 @@ func (u *unfolder) stmt(f *foldFrame, s ast.Stmt, label types.Object) {
 			u.fail(pos, "defer in a loop")
 		}
 		fun, args := u.callee(f, x.Call)
+		u.check(pos, append([]*foldValue{fun, fun.recv}, args...)...)
 		if u.recovers(fun) {
 			u.fail(pos, "a deferred call that can recover from a panic")
 		}
@@ -158,7 +160,7 @@ func (u *unfolder) assignment(f *foldFrame, x *ast.AssignStmt) {
 		p := u.place(f, x.Lhs[0])
 		a := u.read(p, pos)
 		b := u.eval(f, x.Rhs[0])
-		u.check(pos, a)
+		u.check(pos, a, &foldValue{from: p.from})
 		op := x.Tok - token.ADD_ASSIGN + token.ADD
 		if op != token.SHL && op != token.SHR {
 			b = u.convert(b, a.t, pos)
@@ -191,6 +193,9 @@ func (u *unfolder) assignment(f *foldFrame, x *ast.AssignStmt) {
 	for _, p := range places {
 		if p != nil && p.code != nil {
 			u.check(pos, p.code)
+		}
+		if p != nil {
+			u.check(pos, &foldValue{from: p.from})
 		}
 	}
 	if len(vs) != len(x.Lhs) {
@@ -607,10 +612,38 @@ func sameState(a, b *foldState) bool {
 	return true
 }
 
+// oneVariable reports whether the code at pos is of a Go version in which all
+// passes of a loop share its variables.
+func (f *foldFrame) oneVariable(pos token.Pos) bool {
+	v := f.pkg.GoVersion()
+	for file, own := range f.info.FileVersions {
+		if file.FileStart <= pos && pos < file.FileEnd {
+			v = own
+		}
+	}
+	return version.IsValid(v) && version.Compare(v, "go1.22") < 0
+}
+
 func (u *unfolder) rangeLoop(f *foldFrame, x *ast.RangeStmt, label types.Object) {
 	pos := x.For
+	for _, e := range []ast.Expr{x.Key, x.Value} {
+		if id, ok := e.(*ast.Ident); ok && x.Tok == token.DEFINE && f.oneVariable(pos) {
+			if o := f.info.Defs[id]; o != nil && (f.uses.shared[o] || f.uses.captured[o]) {
+				u.fail(pos, "a loop variable that a function or a pointer uses")
+			}
+		}
+	}
 	over := u.settle(u.eval(f, x.X), pos)
-	if u.st.dead || over.kind == nilVal {
+	if u.st.dead {
+		return
+	}
+	if over.kind == nilVal {
+		switch over.t.Underlying().(type) {
+		case *types.Pointer:
+			u.fail(pos, "a loop over a nil pointer")
+		case *types.Signature:
+			u.panics()
+		}
 		return
 	}
 	if over.kind == listVal {

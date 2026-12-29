@@ -20,6 +20,18 @@ type foldPlace struct {
 	cell  *foldCell  // or
 	code  *foldValue // a place in memory that several names can lead to
 	entry bool       // of a map, so a read cannot panic
+	copy  bool       // The cell is a copy of an element of a list.
+	from  []foldRead // the pointers that lead to the cell
+}
+
+// with adds reads to a value, see check.
+func (v *foldValue) with(from []foldRead) *foldValue {
+	if len(from) == 0 {
+		return v
+	}
+	c := *v
+	c.from = append(slices.Clip(c.from), from...)
+	return &c
 }
 
 func (f *foldFrame) typeOf(e ast.Expr) types.Type { return f.info.TypeOf(e) }
@@ -129,7 +141,9 @@ func (u *unfolder) name(f *foldFrame, x *ast.Ident) *foldValue {
 }
 
 func (u *unfolder) packageVariable(o *types.Var) *foldValue {
-	v := plainValue(o.Type(), codeOf(u.names.object(o)))
+	name := u.names.object(o)
+	u.aliased[name] = true
+	v := plainValue(o.Type(), foldCode{{v: name}})
 	v.heap = u.heap + 1
 	return v
 }
@@ -166,7 +180,7 @@ func (u *unfolder) place(f *foldFrame, e ast.Expr) foldPlace {
 	if v.kind != codeVal {
 		c := u.newCell(v.t, "part")
 		u.assign(c, v, pos)
-		return foldPlace{cell: c}
+		return foldPlace{cell: c, from: v.from}
 	}
 	return foldPlace{code: v}
 }
@@ -175,7 +189,7 @@ func (u *unfolder) place(f *foldFrame, e ast.Expr) foldPlace {
 func (u *unfolder) pointee(v *foldValue, pos token.Pos) foldPlace {
 	switch v.kind {
 	case pointerVal:
-		return foldPlace{cell: v.cell}
+		return foldPlace{cell: v.cell, from: v.from}
 	case nilVal:
 		u.panics()
 		c := u.newCell(v.t.Underlying().(*types.Pointer).Elem(), "none")
@@ -225,9 +239,9 @@ func (u *unfolder) fieldAt(p foldPlace, n int, pos token.Pos) foldPlace {
 		if p.cell.fields[n] == nil {
 			u.fail(pos, "a blank field")
 		}
-		return foldPlace{cell: p.cell.fields[n]}
+		return foldPlace{cell: p.cell.fields[n], from: p.from, copy: p.copy}
 	}
-	return foldPlace{code: u.fieldOf(u.load(p.cell, pos), n, pos)}
+	return foldPlace{code: u.fieldOf(u.load(p.cell, pos).with(p.from), n, pos)}
 }
 
 // read returns what is at a place now.
@@ -239,13 +253,13 @@ func (u *unfolder) read(p foldPlace, pos token.Pos) *foldValue {
 		if u.st.dead {
 			return u.nothing(p.cell.t, pos)
 		}
-		return u.load(p.cell, pos)
+		return u.load(p.cell, pos).with(p.from)
 	}
 	if p.code.heap == 0 {
 		return p.code // a field of a struct in a variable
 	}
 	v := u.temporary(p.code.t, p.code.code, p.entry)
-	v.heap = p.code.heap
+	v.heap, v.from = p.code.heap, p.code.from
 	u.check(pos, p.code)
 	return v
 }
@@ -259,9 +273,17 @@ func (u *unfolder) panics() {
 	u.st.dead = true
 }
 
+// panicsIfNil ends the code if v is nil.
+func (u *unfolder) panicsIfNil(v *foldValue) {
+	u.emit(&foldNode{op: foldIf, code: joined("(", v.code, " == nil)"), body: []*foldNode{{op: foldRun, code: codeOf(`panic("vergo")`), ends: true}}})
+}
+
 func (u *unfolder) store(p foldPlace, v *foldValue, pos token.Pos) {
 	if u.st.dead {
 		return
+	}
+	if p.copy {
+		u.fail(pos, "a write to a list of pointers or functions")
 	}
 	if p.cell != nil {
 		u.assign(p.cell, v, pos)
@@ -280,6 +302,8 @@ func (u *unfolder) store(p foldPlace, v *foldValue, pos token.Pos) {
 }
 
 func (u *unfolder) selector(f *foldFrame, x *ast.SelectorExpr) *foldValue {
+	calling := u.calling
+	u.calling = false
 	s := f.info.Selections[x]
 	if s == nil {
 		switch o := f.info.Uses[x.Sel].(type) {
@@ -295,7 +319,10 @@ func (u *unfolder) selector(f *foldFrame, x *ast.SelectorExpr) *foldValue {
 		return u.read(u.fieldPlace(f, x, s.Index()), x.Pos())
 	case types.MethodVal:
 		fn, recv := u.method(f, x, s)
-		return &foldValue{kind: functionVal, t: f.typeOf(x), fn: fn, recv: u.settle(recv, x.Pos())}
+		if recv.kind == codeVal && types.IsInterface(recv.t) && !calling {
+			u.panicsIfNil(recv)
+		}
+		return &foldValue{kind: functionVal, t: f.typeOf(x), fn: fn, recv: u.settle(recv, x.Pos()), from: recv.from, heap: recv.heap}
 	}
 	u.fail(x.Pos(), "a method expression")
 	return nil
@@ -361,16 +388,16 @@ func (u *unfolder) dynamic(v *foldValue, fn *types.Func, pos token.Pos) (*types.
 		path = path[:len(path)-1]
 		if isPointerType(t) {
 			if len(path) == 0 && isPointerType(m.Signature().Recv().Type()) {
-				return m, v.inner
+				return m, v.inner.with(v.from)
 			}
-			return u.receiver(m, u.pointee(v.inner, pos), path, pos)
+			return u.receiver(m, u.pointee(v.inner.with(v.from), pos), path, pos)
 		}
 		if len(path) == 0 {
-			return m, v.inner
+			return m, v.inner.with(v.from)
 		}
 		c := u.newCell(t, "part")
 		u.assign(c, v.inner, pos)
-		return u.receiver(m, foldPlace{cell: c}, path, pos)
+		return u.receiver(m, foldPlace{cell: c, from: v.from}, path, pos)
 	case nilVal:
 		u.panics()
 		return fn, v
@@ -382,8 +409,11 @@ func (u *unfolder) dynamic(v *foldValue, fn *types.Func, pos token.Pos) (*types.
 
 // address returns a pointer to a place.
 func (u *unfolder) address(p foldPlace, t types.Type, pos token.Pos) *foldValue {
+	if p.copy {
+		u.fail(pos, "a pointer to an element of a list of pointers or functions")
+	}
 	if p.cell != nil {
-		return &foldValue{kind: pointerVal, t: t, cell: p.cell}
+		return &foldValue{kind: pointerVal, t: t, cell: p.cell, from: p.from}
 	}
 	if p.code.heap == 0 {
 		u.fail(pos, "the address of a value")
@@ -394,7 +424,7 @@ func (u *unfolder) address(p foldPlace, t types.Type, pos token.Pos) *foldValue 
 
 func (u *unfolder) temporaryOf(v *foldValue, pure bool) *foldValue {
 	out := u.temporary(v.t, v.code, pure)
-	out.heap = v.heap
+	out.heap, out.from = v.heap, v.from
 	return out
 }
 
@@ -406,7 +436,7 @@ func (u *unfolder) unary(f *foldFrame, x *ast.UnaryExpr) *foldValue {
 			v := u.literal(f, lit)
 			c := u.newCell(v.t, "new")
 			u.assign(c, v, x.Pos())
-			return &foldValue{kind: pointerVal, t: t, cell: c}
+			return &foldValue{kind: pointerVal, t: t, cell: c, from: v.from, heap: v.heap}
 		}
 		p := u.place(f, x.X)
 		if p.cell == nil {
@@ -418,13 +448,16 @@ func (u *unfolder) unary(f *foldFrame, x *ast.UnaryExpr) *foldValue {
 		}
 		return u.address(p, t, x.Pos())
 	case token.NOT:
-		v := u.eval(f, x.X)
+		v := u.convert(u.eval(f, x.X), types.Default(t), x.Pos())
 		if v.truth != nil {
-			return u.truth(!constant.BoolVal(v.truth))
+			return u.convert(u.truth(!constant.BoolVal(v.truth)), types.Default(t), x.Pos())
 		}
 		return combined(t, negated(u.code(v, x.Pos())), v)
 	case token.SUB, token.ADD, token.XOR:
 		v := u.eval(f, x.X)
+		if floatType(t) && (v.truth == nil || constant.Sign(v.truth) == 0) {
+			u.noZero(x.Pos(), v)
+		}
 		return combined(t, joined("("+x.Op.String(), u.code(v, x.Pos()), ")"), v)
 	}
 	u.fail(x.Pos(), "an operation that Vergo does not follow: "+x.Op.String())
@@ -447,7 +480,13 @@ func (u *unfolder) binary(f *foldFrame, x *ast.BinaryExpr) *foldValue {
 		if v.truth != nil {
 			return u.truth(!constant.BoolVal(v.truth))
 		}
-		if a.kind == nilVal || b.kind == nilVal || a.kind == codeVal && b.kind == codeVal {
+		if a.kind == nilVal || b.kind == nilVal {
+			if a.kind == nilVal {
+				a = b
+			}
+			return combined(types.Typ[types.Bool], joined("(", u.code(a, pos), " != nil)"), a)
+		}
+		if a.kind == codeVal && b.kind == codeVal && strictlyComparable(a.t) && strictlyComparable(b.t) {
 			a, b = u.together(a, b, pos)
 			return combined(types.Typ[types.Bool], joined("(", u.code(a, pos), " != ", u.code(b, pos), ")"), a, b)
 		}
@@ -467,6 +506,9 @@ func (u *unfolder) arithmetic(op token.Token, a, b *foldValue, t types.Type, pos
 	}
 	t = types.Default(t)
 	v := combined(t, joined("(", u.code(a, pos), " "+op.String()+" ", u.code(b, pos), ")"), a, b)
+	if floatType(t) && (op == token.MUL || op == token.QUO) {
+		u.noZero(pos, a, b)
+	}
 	switch op {
 	case token.QUO, token.REM:
 		if floatType(t) || b.truth != nil && constant.Sign(b.truth) != 0 {
@@ -479,6 +521,17 @@ func (u *unfolder) arithmetic(op token.Token, a, b *foldValue, t types.Type, pos
 		}
 	}
 	return v
+}
+
+// noZero stops at a float operation without a variable. Go computes it as a
+// constant, which is never -0. The result of the running code can be.
+func (u *unfolder) noZero(pos token.Pos, vs ...*foldValue) {
+	for _, v := range vs {
+		if slices.ContainsFunc(v.code, func(b foldBit) bool { return b.v != "" }) {
+			return
+		}
+	}
+	u.fail(pos, "a float operation on constants")
 }
 
 func floatType(t types.Type) bool {
@@ -534,7 +587,7 @@ func (u *unfolder) equal(a, b *foldValue, pos token.Pos) *foldValue {
 		return u.equal(a.inner, b.inner, pos)
 	}
 	if a.kind == pointerVal && b.kind == pointerVal {
-		if s := structOf(a.cell.t); s != nil && s.NumFields() == 0 {
+		if a.cell != b.cell && zeroSize(a.cell.t) {
 			u.fail(pos, "a comparison of pointers to empty structs")
 		}
 		return u.truth(a.cell == b.cell)
@@ -542,7 +595,27 @@ func (u *unfolder) equal(a, b *foldValue, pos token.Pos) *foldValue {
 	if a.truth != nil && b.truth != nil && lockType(a.t) == "" {
 		return u.truth(constant.Compare(a.truth, token.EQL, b.truth))
 	}
-	return combined(types.Typ[types.Bool], joined("(", u.code(a, pos), " == ", u.code(b, pos), ")"), a, b)
+	v := combined(types.Typ[types.Bool], joined("(", u.code(a, pos), " == ", u.code(b, pos), ")"), a, b)
+	if !strictlyComparable(a.t) || !strictlyComparable(b.t) {
+		return u.temporaryOf(v, false) // It can panic.
+	}
+	return v
+}
+
+// zeroSize reports whether variables of type t can have the same address.
+func zeroSize(t types.Type) bool {
+	switch x := t.Underlying().(type) {
+	case *types.Struct:
+		for f := range x.Fields() {
+			if !zeroSize(f.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return x.Len() == 0 || zeroSize(x.Elem())
+	}
+	return false
 }
 
 // strictlyComparable reports whether == never panics for values of type t.
@@ -565,12 +638,13 @@ func strictlyComparable(t types.Type) bool {
 // shortCircuit runs the right side of && and || only if Go does.
 func (u *unfolder) shortCircuit(f *foldFrame, x *ast.BinaryExpr) *foldValue {
 	and := x.Op == token.LAND
-	a := u.eval(f, x.X)
+	t := types.Default(f.typeOf(x))
+	a := u.evalTo(f, x.X, t)
 	if a.truth != nil {
 		if constant.BoolVal(a.truth) != and {
 			return a
 		}
-		return u.eval(f, x.Y)
+		return u.evalTo(f, x.Y, t)
 	}
 	if u.st.dead {
 		return a
@@ -580,19 +654,19 @@ func (u *unfolder) shortCircuit(f *foldFrame, x *ast.BinaryExpr) *foldValue {
 	path := *u.path
 	var list []*foldNode
 	u.out = &list
-	b := u.eval(f, x.Y)
+	b := u.evalTo(f, x.Y, t)
 	if len(list) == 0 && u.path.pos == path.pos && !u.st.dead && b.kind == codeVal {
 		u.out = out
 		op := " || "
 		if and {
 			op = " && "
 		}
-		return combined(types.Typ[types.Bool], joined("(", u.code(a, x.OpPos), op, u.code(b, x.OpPos), ")"), a, b)
+		return combined(t, joined("(", u.code(a, x.OpPos), op, u.code(b, x.OpPos), ")"), a, b)
 	}
 	u.path.pos, u.path.choices, u.path.nodes = path.pos, path.choices, path.nodes
 	u.out, u.st, u.seq, u.heap = out, st, seq, heap
 	u.region.count = maps1(u.region.count, x.OpPos, count)
-	c := u.newCell(types.Typ[types.Bool], "both")
+	c := u.newCell(t, "both")
 	right := func() { u.assign(c, u.eval(f, x.Y), x.OpPos) }
 	fixed := func() { u.assign(c, u.truth(!and), x.OpPos) }
 	if and {
@@ -624,8 +698,8 @@ func (u *unfolder) indexPlace(f *foldFrame, x *ast.IndexExpr) foldPlace {
 		if v.heap == 0 {
 			v.heap = u.heap + 1
 		}
-		// A key that is an interface can hold something that a map cannot.
-		return foldPlace{code: v, entry: !types.IsInterface(c.Key())}
+		// A key with an interface can hold something that a map cannot.
+		return foldPlace{code: v, entry: strictlyComparable(c.Key())}
 	case *types.Slice, *types.Pointer, *types.Basic:
 		xs := u.eval(f, x.X)
 		i := u.eval(f, x.Index)
@@ -635,7 +709,7 @@ func (u *unfolder) indexPlace(f *foldFrame, x *ast.IndexExpr) foldPlace {
 				if n, ok := constant.Int64Val(constant.ToInt(i.truth)); ok && n >= 0 && n < int64(len(xs.elems)) {
 					cell := u.newCell(xs.elems[n].t, "element")
 					u.assign(cell, xs.elems[n], pos)
-					return foldPlace{cell: cell}
+					return foldPlace{cell: cell, copy: true, from: append(slices.Clip(xs.from), i.from...)}
 				}
 			}
 			u.fail(pos, "an element of a list of pointers or functions")
@@ -658,6 +732,7 @@ func (u *unfolder) indexPlace(f *foldFrame, x *ast.IndexExpr) foldPlace {
 			// The array is one variable, and each write to an element changes it.
 			v := combined(c.Elem(), joined(foldCode{{v: p.cell.name}}, "[", u.code(i, pos), "]"), i)
 			v.heap = u.heap + 1
+			v.from = append(slices.Clip(v.from), p.from...)
 			u.dirty(p.cell)
 			u.aliased[p.cell.name] = true
 			return foldPlace{code: v}
@@ -691,7 +766,7 @@ func (u *unfolder) slice(f *foldFrame, x *ast.SliceExpr) *foldValue {
 			u.dirty(p.cell)
 			u.aliased[p.cell.name] = true
 			base = plainValue(p.cell.t, foldCode{{v: p.cell.name}})
-			base.heap = u.heap + 1
+			base.heap, base.from = u.heap+1, p.from
 		} else {
 			base = p.code
 		}
@@ -726,7 +801,7 @@ func (u *unfolder) literal(f *foldFrame, x *ast.CompositeLit) *foldValue {
 			}
 			c := u.newCell(v.t, "new")
 			u.assign(c, v, pos)
-			return &foldValue{kind: pointerVal, t: t, cell: c}
+			return &foldValue{kind: pointerVal, t: t, cell: c, from: v.from, heap: v.heap}
 		}
 		return u.evalTo(f, e, t)
 	}
@@ -735,7 +810,7 @@ func (u *unfolder) literal(f *foldFrame, x *ast.CompositeLit) *foldValue {
 		v := u.literalOf(f, x, c.Elem(), element)
 		cell := u.newCell(c.Elem(), "new")
 		u.assign(cell, v, pos)
-		return &foldValue{kind: pointerVal, t: t, cell: cell}
+		return &foldValue{kind: pointerVal, t: t, cell: cell, from: v.from, heap: v.heap}
 	}
 	return u.literalOf(f, x, t, element)
 }
@@ -811,7 +886,7 @@ func (u *unfolder) literalOf(f *foldFrame, x *ast.CompositeLit, t types.Type, el
 			if _, array := c.(*types.Array); keyed || array {
 				u.fail(pos, "an array of pointers or functions")
 			}
-			return u.listOf(t, all, pos)
+			return u.listOf(t, all, pos).with(combined(t, nil, all...).from)
 		}
 		v := combined(t, append(code, foldBit{s: "}"}), all...)
 		if _, array := c.(*types.Array); array {
@@ -828,7 +903,7 @@ func (u *unfolder) literalOf(f *foldFrame, x *ast.CompositeLit, t types.Type, el
 			code = append(append(code, u.code(v, pos)...), foldBit{s: ", "})
 		}
 		u.check(pos, all...)
-		return u.temporaryOf(combined(t, append(code, foldBit{s: "}"}), all...), !types.IsInterface(c.Key()))
+		return u.temporaryOf(combined(t, append(code, foldBit{s: "}"}), all...), strictlyComparable(c.Key()))
 	}
 	u.fail(pos, "a literal that Vergo does not follow")
 	return nil
