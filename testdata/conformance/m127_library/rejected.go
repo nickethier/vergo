@@ -27,9 +27,6 @@ func Cleared(xs []int) []int {
 // Turn changes the list of its caller and nothing says so.
 func Turn(xs []string) { slices.Reverse(xs) }
 
-// Closest repeats points, whose equality the model of Compact does not have.
-func Closest(xs []float64) []float64 { return slices.Compact(slices.Clone(xs)) }
-
 // Pay puts an element without a model into a map.
 func Pay(f Fees, x *big.Int) int {
 	f.By["me"] = x
