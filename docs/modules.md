@@ -679,6 +679,19 @@ A `context.Context` is an interface whose `Err` can return any error or nil, and
 
 Reports state the assumption that contexts behave as their documentation says: once the channel from `Done` is closed, `Err` returns an error, and always the same one. A proof cannot use how long something takes. Vergo rejects a `select` with any other channel.
 
+A rule can also put a pointer to a struct of its own into a context, as code with sessions does, and hand the context to the code that it checks:
+
+```go
+func RuleVisitorReadsBack(language, name, value string) bool {
+	vs := NewVisitors(&oneVisitor{language, true})
+	ctx, _ := vs.Load(context.Background(), "t")
+	vs.Put(ctx, name, value)
+	return vs.Text(ctx, name) == value && vs.Changed(ctx)
+}
+```
+
+This works because the rule makes the context, the struct and the store `oneVisitor`, so Vergo can follow each pointer to its struct. The proof covers this store with every input of the rule. It says nothing about other stores. [Milestone 137](milestones/milestone-137.md) has the details and limits.
+
 #### Checksums
 
 `sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. The method `EncodeToString` of `base64.StdEncoding`, `URLEncoding`, `RawStdEncoding` and `RawURLEncoding` works too, but not that of an encoding that your code makes. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Other hashes are rejected.
