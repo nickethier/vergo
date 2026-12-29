@@ -77,7 +77,16 @@ func isNode(t types.Type) bool {
 	return false
 }
 
-func (s *skipSet) linkedStruct(t types.Type) bool { return s != nil && s.linked && isNode(t) }
+func (s *skipSet) linkedStruct(t types.Type) bool { return s != nil && isNode(t) && s.links() }
+
+// links reports whether lists and trees have a model. Only code that they matter
+// to may ask, because graph.direct leaves out an attempt if nobody does.
+func (s *skipSet) links() bool {
+	if !s.linked && s.values {
+		noteMet(s.meetsNode)
+	}
+	return s.linked
+}
 
 // nodeField reports whether a node can hold a t besides its pointers: numbers,
 // Booleans, strings and structs of those.
