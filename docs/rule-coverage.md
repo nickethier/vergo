@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 495 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo. The [examples](../testdata/rules/shop/examples) are small versions of code from real projects on which Vergo was tried.
 
-**Vergo settles 453 of 495 rules: 400 proved and 53 broken.** It models 24 more without finding a proof, and cannot model 18.
+**Vergo settles 456 of 495 rules: 403 proved and 53 broken.** It models 21 more without finding a proof, and cannot model 18.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -16,7 +16,7 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | Topic | Proved | Broken | Unproved | Blocked | Rules |
 |---|---:|---:|---:|---:|---:|
 | arithmetic | 3 | 1 | 1 | 0 | 5 |
-| binary messages | 5 | 1 | 5 | 0 | 11 |
+| binary messages | 7 | 1 | 3 | 0 | 11 |
 | byte readers | 11 | 1 | 1 | 0 | 13 |
 | changing elements | 10 | 1 | 0 | 0 | 11 |
 | choices and tables | 3 | 0 | 0 | 0 | 3 |
@@ -24,7 +24,7 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | constructors | 3 | 0 | 0 | 0 | 3 |
 | errors | 3 | 0 | 0 | 0 | 3 |
 | errors as values | 13 | 2 | 0 | 0 | 15 |
-| examples of real code | 45 | 2 | 6 | 18 | 71 |
+| examples of real code | 46 | 2 | 5 | 18 | 71 |
 | floating-point numbers | 4 | 2 | 0 | 0 | 6 |
 | functions as values | 19 | 4 | 0 | 0 | 23 |
 | generic types | 13 | 1 | 0 | 0 | 14 |
@@ -58,7 +58,7 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | times | 9 | 2 | 0 | 0 | 11 |
 | unknown dependencies | 16 | 7 | 0 | 0 | 23 |
 | variadic parameters | 3 | 0 | 0 | 0 | 3 |
-| **All** | 400 | 53 | 24 | 18 | 495 |
+| **All** | 403 | 53 | 21 | 18 | 495 |
 
 ## Every rule
 
@@ -72,14 +72,14 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleResultPageFits` | arithmetic | proved |  |
 | `RuleResultPageStart` | arithmetic | proved |  |
 | `RuleFirstWeightReadsFour` | binary messages | proved |  |
-| `RuleHeaderFields` | binary messages | unproved | Lean was still looking for a proof when it had used all the steps that Vergo allows. The rule may still be true. More time would not help. |
+| `RuleHeaderFields` | binary messages | proved |  |
 | `RuleHeaderShort` | binary messages | proved |  |
-| `RuleManifestLeavesLittle` | binary messages | unproved | Lean was still looking for a proof when it had used all the steps that Vergo allows. The rule may still be true. More time would not help. |
-| `RuleManifestNoteSize` | binary messages | unproved | Lean was still looking for a proof when it had used all the steps that Vergo allows. The rule may still be true. More time would not help. |
+| `RuleManifestLeavesLittle` | binary messages | unproved | Lean was still looking for a proof when the limit of 5m was over. The rule may still be true. A longer -timeout allows more time. |
+| `RuleManifestNoteSize` | binary messages | unproved | Lean was still looking for a proof when the limit of 5m was over. The rule may still be true. A longer -timeout allows more time. |
 | `RuleNoteFillsLimit` | binary messages | broken | a file can end before the limit |
 | `RuleNoteWithinLimit` | binary messages | proved |  |
 | `RulePackedNames` | binary messages | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
-| `RulePackedWeightReadsBack` | binary messages | unproved | Lean was still looking for a proof when it had used all the steps that Vergo allows. The rule may still be true. More time would not help. |
+| `RulePackedWeightReadsBack` | binary messages | proved |  |
 | `RuleStampsInOrder` | binary messages | proved |  |
 | `RuleStampsMissing` | binary messages | proved |  |
 | `RuleCheckLabelAgrees` | byte readers | proved |  |
@@ -136,7 +136,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleAllowNeverNegative` | examples of real code | proved |  |
 | `RuleAtoiItoa` | examples of real code | proved |  |
 | `RuleBoundedReadAll` | examples of real code | proved |  |
-| `RuleBucketAdd` | examples of real code | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
+| `RuleBucketAdd` | examples of real code | proved |  |
 | `RuleBuildBounded` | examples of real code | proved |  |
 | `RuleCeilPow2` | examples of real code | proved |  |
 | `RuleClosureMut` | examples of real code | proved |  |
