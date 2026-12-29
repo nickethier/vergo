@@ -191,6 +191,18 @@ targets:
     func: Short
     contract: slices/compact/Compact.lean
     proof: slices/compact/ShortProof.lean
+  # Go's slices.Insert in a form that Vergo can read, and the shorter code that Vergo
+  # uses instead. See slices/insert/memory.go.
+  - name: slices-insert
+    package: ./slices/insert
+    func: insert
+    contract: slices/insert/Insert.lean
+    proof: slices/insert/InsertProof.lean
+  - name: slices-insert-short
+    package: ./slices/insert
+    func: Short
+    contract: slices/insert/Short.lean
+    proof: slices/insert/ShortProof.lean
   - name: slices-reverse
     package: slices
     func: Reverse

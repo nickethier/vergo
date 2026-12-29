@@ -52,6 +52,8 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `slices-binary-search` | `BinarySearch` finds the first place for a number in a sorted `[]uint64` |
 | | `slices-compact-func` | `CompactFunc` always returns, without a panic. It keeps the first element, and each other one unless it is equal to the one before it in the list that the function got. This holds for any comparison, also for one that contradicts itself. It covers `Compact` too, and is about [Go's source with a few changes](#removing-repeated-elements) |
 | | `slices-compact-func-short` | The same for the shorter code that Vergo puts in place of `CompactFunc` |
+| | `slices-insert` | `Insert` returns the elements before the place `i`, the new ones, and the rest, also if the new elements are in the same memory as the slice. It panics exactly if there is no place `i`. This is about [Go's source with a few changes](#inserting-into-a-slice) |
+| | `slices-insert-short` | The shorter code that Vergo uses for `Insert` in rules gives the same |
 | | `slices-reverse` | `Reverse` reverses a `[]uint64` |
 | | `slices-compare`, `slices-contains`, `slices-equal`, `slices-index`, `slices-max`, `slices-min` | Each matches its definition on lists of `uint64` |
 | `strconv` | `strconv-itoa` | `Itoa` always returns the decimal text: the digits without a zero in front, after a minus sign if the number is negative |
@@ -169,6 +171,29 @@ What is not covered:
 - a comparison that panics, that changes the list or anything else, or that gives different answers for the same two elements
 - what is left in the list behind the result. Go sets those elements to zero. Vergo refuses code that reads them later
 - whether an empty result is nil
+
+## Inserting into a slice
+
+`slices.Insert(s, i, v...)` works in place if the array behind `s` has room. The new elements can be in the same array, as in `slices.Insert(s, 1, s[2:4]...)`, even in a place that `Insert` overwrites on the way. Go's code compares addresses to find this case, and then uses three reversals. Vergo knows the elements of a slice, but not where they are or how much room is behind them.
+
+So the target `slices-insert` is about [a copy](slices/insert/insert.go) in which the memory is a list. A slice is a part of this list, with a place, a length and a capacity. Every `s[i:]`, `copy` and `append` of Go's source becomes a call of a small function that does the same with these parts. [memory.go](slices/insert/memory.go) has these functions and says why the result stays the same. The branches, the comparison of the places, and the order of the steps are Go's own.
+
+The proof covers slices that share memory in any way, and slices that share none. It says two things:
+
+- The result has the elements of `s` before `i`, those of `v`, and the rest of `s`, as they were before the call. `Insert` panics exactly if `i` is negative or larger than the length of `s`.
+- Nothing else in the memory changes: neither what is before `i` nor what is behind the last element of the result.
+
+[A test](slices/insert/insert_test.go) makes the copy again from the installed Go release and fails if a character differs. It also compares the result and the memory with Go's `slices.Insert`, for every way to put two short slices into one array. That each change keeps the result is our argument. Lean does not check it.
+
+When a rule of yours calls `slices.Insert`, Vergo puts [shorter code](../internal/core/slice_sources.go) in its place. The target `slices-insert-short` is about that code. Its proof gives the same elements and the same panics, so the two proofs together say that the shorter code is right.
+
+The proofs do not cover
+
+- the capacity of the result, or whether an empty result is nil
+- running out of memory
+- slices whose lengths together do not fit an `int`
+
+The proofs are about elements of type `uint64`. The code only moves elements and never looks at them, so it does the same for every type. This too is our argument.
 
 ## Functions written in assembly
 
