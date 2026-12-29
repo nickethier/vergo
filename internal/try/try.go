@@ -455,7 +455,10 @@ func (r *Result) test() (source, id string) {
 	case f.Waits:
 		// The clock of a bubble moves on when all of its goroutines wait. One that
 		// waits forever fails the test.
-		body = fmt.Sprintf("// The clock in here skips the times when the code waits.\n%s.Test(t, func(t *testing.T) {\n%sif !%s {\n%s\n}\n})\n", use("testing/synctest", "synctest"), declare, call, falseText)
+		// A go.mod before Go 1.23 selects old timers, which a bubble refuses.
+		environment := use("os", "os")
+		body = fmt.Sprintf("t.Setenv(\"GODEBUG\", %s.Getenv(\"GODEBUG\")+\",asynctimerchan=0\") // synctest needs the timers of Go 1.23\n", environment)
+		body += fmt.Sprintf("// The clock in here skips the times when the code waits.\n%s.Test(t, func(t *testing.T) {\n%sif !%s {\n%s\n}\n})\n", use("testing/synctest", "synctest"), declare, call, falseText)
 	case f.Hung:
 		clock := use("time", "time")
 		body = fmt.Sprintf("%sdone := make(chan bool, 1)\ngo func() { done <- %s }()\nselect {\ncase ok := <-done:\nif !ok {\n%s\n}\ncase <-%s.After(%d * %s.Second):\nt.Fatal(%q)\n}\n",
