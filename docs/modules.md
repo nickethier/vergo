@@ -57,6 +57,14 @@ theorem proved : Contract := by
 
 Use normal helper lemmas. `vergo verify take` shows the first error at its position in your file, with the goal Lean still needs. Add `--json` for the same facts in a form that tools can read. A failed tactic alone provides no counterexample. To share a contract, pass an existing module-relative file to `--contract` on the next add, leaving each target its own proof. Use `--proof` for an existing proof. Add refuses duplicate IDs and preserves edits.
 
+To compare the compiled Go method with the generated Lean model on concrete inputs, run `vergo conform -target take`. The [native conformance guide](native-conformance.md) also covers independent specifications, bounded domains, stateful traces, replay and [exporting reviewed failures as Go tests](native-conformance.md#export-a-reviewed-counterexample).
+
+A failed proof does not show that the code is wrong. A warning that the rule is always true means the pass says nothing about your code. For more complex proofs, [inspect the steps that need justification](obligations.md) alongside their Go source locations.
+
+## Review changes against the same contract
+
+For a refactor, rerun the existing proof first. If the proof depends on the old implementation, update it against the same contract. If the intended behavior changes, review the contract change explicitly. In the [quota experiment](milestones/milestone-5-results.md), changing `<` to `<=` broke both the method and machine proofs. Reversing the operands and the comparison together preserved both proofs.
+
 ## Read-only pointer methods
 
 Select a declared method as `Type.Method`, including when Go declares it on `*Type`. For example, with the [bbolt benchmark](../research/m7/README.md) checked out, run these commands from its module root.
