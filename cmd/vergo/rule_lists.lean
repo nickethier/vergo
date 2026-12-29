@@ -471,7 +471,6 @@ partial def treeOf (next : Name) (e : Expr) : TacticM Tree := do
   if (e.find? (·.isConstOf next)).isSome then throwError "a pass that calls a loop"
   return .stop e
 
-
 /-- A pass as the theorems above describe it. -/
 structure Pass where
   stops : Expr
@@ -529,7 +528,6 @@ partial def focus (e : Expr) : MetaM Focus := do
   if let some m ← matchMatcherApp? e then return ← focus m.discrs[0]!
   return .done
 
-syntax "at_pass" : tactic
 /-- Prove the goal in each case of the conditions in it. -/
 partial def eachCase (last : TacticM Unit) : TacticM Unit := do
   tidyGoal
@@ -561,8 +559,6 @@ def prove (type : Expr) (t : TacticM Unit) : TacticM Expr := do
   unless left.isEmpty do throwError "unsolved:{indentD (goalsToMessageData left)}"
   setGoals saved
   instantiateMVars g
-
-def constNat? (e : Expr) : Option Int := e.int?
 
 /-- `n` if `e` is `(n : Int)`. -/
 def castOf? (e : Expr) : MetaM (Option Expr) := do
@@ -614,8 +610,6 @@ def pastLoop (run e v f : Expr) : TacticM Expr := do
   let C ← withLocalDeclD `s S fun s => do mkLambdaFVars #[s, f] (e.replace fun x => if x == run then some s else none)
   let cast (i : Expr) : MetaM Expr := mkAppOptM ``Nat.cast #[int, none, i]
   let exhausted := mkConst (ctors ++ `exhausted)
-  let v1 := Level.zero
-  let finish (h : Expr) (_ : Nat) : TacticM Expr := return h
   if places.size == 2 then
     unless lists.isEmpty && init[places[0]!]!.int? == some 0 do throwError "other places"
     let some n ← castOf? init[places[1]!]! | throwError "no size"
@@ -632,7 +626,7 @@ def pastLoop (run e v f : Expr) : TacticM Expr := do
     let last ← withLocalDeclsDND #[(`b, nat), (`i, nat)] fun xs => do
       withLocalDeclD `h (← mkAppM ``LE.le #[xs[1]!, n]) fun _ => do
         mkLambdaFVars xs (← tidy (← stepAt xs[0]! (states none #[← cast xs[1]!, ← cast xs[1]!]))).expr
-    return ← finish (mkAppN (mkConst ``halves) #[S, α, v, C, go, n, less, last]) 2
+    return mkAppN (mkConst ``halves) #[S, α, v, C, go, n, less, last]
   let first := init[places[0]!]!
   let list? := lists[0]?
   let kind? : Option Expr ← list?.mapM fun l => do
@@ -641,9 +635,7 @@ def pastLoop (run e v f : Expr) : TacticM Expr := do
   let (c, goes) ← withLocalDeclD `s int fun s => do
     let .test c _ yes no ← treeOf nextName (← stepAt f (states none #[s])) | throwError "no end"
     let some (l, up) := limit? s c | throwError "another end {c}"
-    let ends := if yes.leaves.isEmpty then yes else no
     if (yes.leaves.isEmpty == no.leaves.isEmpty) then throwError "another end {c}"
-    let _ := ends
     return (l, up)
   if goes then
     let some n ← castOf? c | throwError "no size {c}"
@@ -663,7 +655,7 @@ def pastLoop (run e v f : Expr) : TacticM Expr := do
           let p ← (← treeOf nextName (← stepAt xs[0]! (states none #[← place xs[1]!]))).pass none
           return (← mkLambdaFVars #[xs[1]!] p.stops, ← mkLambdaFVars xs (p.value?.getD exhausted))
       let last ← withLocalDeclD `b nat fun b => do mkLambdaFVars #[b] (← tidy (← stepAt b (states none #[← place n]))).expr
-      finish (mkAppN (mkConst ``up) #[S, α, v, C, go, n, placeF, q, stop, last]) 2
+      return mkAppN (mkConst ``up) #[S, α, v, C, go, n, placeF, q, stop, last]
     | some β =>
       let l := types[list?.get!]!
       let go ← withLocalDeclsDND #[(`b, nat), (`f, nat), (`l, l), (`i, int)] fun xs => mkLambdaFVars xs (runAt xs[0]! xs[1]! (states xs[2]! #[xs[3]!]))
@@ -674,7 +666,7 @@ def pastLoop (run e v f : Expr) : TacticM Expr := do
           let some x := p.adds? | throwError "nothing added"
           return (← mkLambdaFVars #[i] p.stops, ← mkLambdaFVars #[i] p.keeps, ← mkLambdaFVars #[i] x, ← mkLambdaFVars xs (p.value?.getD exhausted))
       let last ← withLocalDeclsDND #[(`b, nat), (`l, l)] fun xs => do mkLambdaFVars xs (← tidy (← stepAt xs[0]! (states xs[1]! #[← place n]))).expr
-      finish (mkAppN (mkConst ``collect) #[S, α, β, v, C, go, n, placeF, q, keep, val, stop, last]) 2
+      return mkAppN (mkConst ``collect) #[S, α, β, v, C, go, n, placeF, q, keep, val, stop, last]
   else
     unless list?.isNone do throwError "a list on the way down"
     let some lo := c.int? | throwError "another end"
@@ -691,8 +683,7 @@ def pastLoop (run e v f : Expr) : TacticM Expr := do
       withLocalDeclD `h (← mkAppM ``LE.le #[mkIntLit (-1), xs[1]!]) fun _ => do
       withLocalDeclD `h (← mkAppM ``LT.lt #[xs[1]!, ← cast lo]) fun _ => do
         mkLambdaFVars #[xs[0]!] (← tidy (← stepAt xs[0]! (states none #[xs[1]!]))).expr
-    let _ := v1
-    finish (mkAppN (mkConst ``down) #[S, α, v, C, go, n, lo, q, stop, last]) 2
+    return mkAppN (mkConst ``down) #[S, α, v, C, go, n, lo, q, stop, last]
 
 /-- Use the theorem from `pastLoop`. Leaves a goal for each way in which the loop ends. -/
 def useLoop (g : MVarId) (run h : Expr) : TacticM (List MVarId) := g.withContext do
@@ -772,7 +763,6 @@ elab "follow_code" : tactic => do
   let ends ← IO.mkRef #[]
   Tactic.withoutRecover (follow g ends)
   setGoals ((← ends.get).toList ++ others)
-
 
 theorem same_decide (p q : Prop) [Decidable p] [Decidable q] : (decide p = decide q) = (p ↔ q) := by
   apply propext; exact decide_eq_decide
@@ -899,7 +889,6 @@ def forget (which : Name → Expr → MetaM Bool) : TacticM Unit := withMainCont
     if d.isImplementationDetail then continue
     if ← which d.userName.eraseMacroScopes d.type then g ← g.tryClear d.fvarId
   replaceMainGoal [g]
-elab "forget_order" : tactic => forget fun n _ => return n == `order
 /-- Clear what is only known about an element and the one before it. -/
 elab "forget_neighbors" : tactic => forget fun _ t => do
   let .forallE _ _ (.forallE _ _ (.forallE _ _ b _) _) _ := t | return false
@@ -1005,7 +994,7 @@ theorem order_less {α : Type} {L : List α} {cmp : α → α → Int} {rank : �
   refine ⟨⟨propext x.1, propext (q.symm.trans y.1)⟩, propext x.2, propext ?_, propext ?_⟩ <;> omega
 
 /-- `p` with each comparison of inputs as a comparison of their numbers, and a proof that it is the same. -/
-partial def inNumbers (L cmp numbered : Expr) (p : Expr) (more : List Expr := []) : MetaM Simp.Result := do
+def inNumbers (L cmp numbered : Expr) (p : Expr) (more : List Expr := []) : MetaM Simp.Result := do
   let facts := more ++ (← plainFacts)
   let mut pairs : Array (Expr × Expr) := #[]
   let rec visit (e : Expr) (out : Array (Expr × Expr)) : Array (Expr × Expr) :=
