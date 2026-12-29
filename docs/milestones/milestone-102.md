@@ -94,7 +94,7 @@ Go code cannot write down a monotonic reading. Such a time is always `time.Now()
 | In, IsUTC | `time.UTC` as a value, and reading the location |
 | Rounded | `Round`, which divides 128-bit numbers in a loop |
 | Job.Follow | Reading a field without a model |
-| Job.link, Linked | A pointer that is stored in such a field, but also read |
+| Job.link, Linked | A pointer that is stored in such a field, but also read. Since [milestone 124](milestone-124.md), Linked works |
 
 A pointer method can store a whole time in its receiver, but a function that changes a struct behind another pointer parameter cannot yet.
 

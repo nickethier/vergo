@@ -46,7 +46,7 @@ The report states what the model leaves out under `built_slices`.
 | Two, Unused | Two appends to one slice |
 | Behind | An append to a slice that another loop variable may share |
 | Shared | Appends to two results that share memory |
-| Reuse | An append to `xs[:0]` in a loop that still reads xs |
+| Reuse | An append to `xs[:0]` in a loop that still reads xs. Since [milestone 124](milestone-124.md), it works |
 | Missing | Comparison with nil |
 
 Also rejected are slices of slices, and slices made in a function that writes a slice argument.

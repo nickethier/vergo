@@ -57,3 +57,15 @@ func Balanced(s string) bool {
 	}
 	return len(open) == 0
 }
+
+// Filter writes the slice that it reads. It never writes an element that it has
+// not read.
+func Filter(xs []int) []int {
+	out := xs[:0]
+	for _, x := range xs {
+		if x > 0 {
+			out = append(out, x)
+		}
+	}
+	return out
+}

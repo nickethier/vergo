@@ -101,3 +101,6 @@ func Chained(runs int) int {
 	a.after(nil)
 	return a.Runs + b.Runs
 }
+
+// Linked calls link with a job of its own.
+func Linked(runs int) int { a, b := Job{}, Job{Runs: runs}; a.link(&b); return a.Runs }

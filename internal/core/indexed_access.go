@@ -126,7 +126,7 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 		held := l.heldIn(v.X).stored
 		if held {
 			// Other names for the same memory see the stores so far.
-			if now := l.localLoad(env, heldBy(v.X)); sameMemory(now, base) {
+			if now := l.localLoad(env, heldBy(v.X)); sameMemory(now, base) || now != nil && l.stillHeld(v.X) {
 				base = now
 			}
 		}
@@ -191,7 +191,7 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 	_, field := owner.(*ssa.FieldAddr)
 	if held {
 		current = l.localLoad(env, owner)
-		if current == nil || !sameMemory(current, checked.Args[0]) && !l.heldIn(address.X).kept {
+		if current == nil || !sameMemory(current, checked.Args[0]) && !l.heldIn(address.X).kept && !l.stillHeld(address.X) {
 			return nil, true, l.fail(inst, "use of an element after its slice was replaced")
 		}
 	} else if field {

@@ -2,15 +2,11 @@ package formatting
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
 // Aligned needs the text that fmt.Sprintf makes.
 func Aligned(s string) string { return fmt.Sprintf("%-8s|", s) }
-
-// Quoted escapes characters.
-func Quoted(s string) string { return strconv.Quote(s) }
 
 // Accent has a set with a character of two bytes.
 func Accent(s string) string { return strings.TrimLeft(s, "é") }
