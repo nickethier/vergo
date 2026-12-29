@@ -177,16 +177,15 @@ features:
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
       - {probe: ArgumentElement, stage: extraction, code: unsupported_operation, feature: type.slice}
   - id: func.interface_call
-    note: Methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. For any other interface, the method can return any value, and it cannot get or return a slice, map or function. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct. A struct can also hold such a pointer in a field, if nothing else has it.
-    accepted: [ClosedInterface, InterfaceMutate, LentInterface, OpenInterface, SealedInterface]
+    note: Methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. For any other interface, the method can return any value. It can get a slice, map, pointer or function, if the code reads nothing that the value leads to after the call. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct. A struct can also hold such a pointer in a field, if nothing else has it.
+    accepted: [ClosedInterface, InterfaceFill, InterfaceMutate, LentInterface, OpenInterface, SealedInterface]
     rejected:
-      - {probe: InterfaceFill, stage: extraction, code: unsupported_operation}
+      - {probe: InterfaceFillRead, stage: extraction, code: unsupported_operation, feature: type.pointer}
   - id: func.closure
     note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that comes from outside, in a parameter or a field, can return any value. A branch can choose the function or add it to a list, and a package variable that nothing changes can hold a table of them.
-    accepted: [ClosureBranch, ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions, ClosureTable, ClosureUnknown]
+    accepted: [ClosureBranch, ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions, ClosureResult, ClosureTable, ClosureUnknown]
     rejected:
       - {probe: ClosureLoop, stage: extraction, code: unsupported_operation}
-      - {probe: ClosureResult, stage: extraction, code: unsupported_operation}
   - id: func.recursion
     note: A function that computes a value can call itself, if it has no loop of its own. Functions can call each other as the last thing that they do. Code that writes can call itself only in slice transformers with a loop.
     accepted: [Even, Odd, Fib]

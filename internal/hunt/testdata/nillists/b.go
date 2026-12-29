@@ -461,3 +461,35 @@ func Groups(xs []int) (bool, bool) {
 	}
 	return groups[0] == nil, groups == nil
 }
+
+type can struct {
+	Lid   string
+	Items []int
+}
+
+type press interface {
+	Take(xs []int) int
+	Pack(t can) error
+	Fetch(at *can) bool
+}
+
+// Lent hands lists to code from outside and asks again.
+func Lent(p press, xs []int) (bool, int, int) {
+	own := append([]int(nil), xs...)
+	n := p.Take(own)
+	return own == nil, len(own), n
+}
+
+func LentField(p press, t can) (bool, string) {
+	err := p.Pack(t)
+	if err != nil {
+		return t.Items == nil, err.Error()
+	}
+	return t.Items == nil, ""
+}
+
+func LentPointer(p press, xs []int) (bool, int) {
+	t := can{Items: xs}
+	p.Fetch(&t)
+	return t.Items == nil, len(t.Items)
+}

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -124,7 +125,8 @@ func logProblem(f *ssa.Function, t types.Type) string {
 	if !writesLog(f) || f.Pkg.Pkg.Path() != "log/slog" {
 		return ""
 	}
-	if why := handedOver(t); why != "" {
+	// checkHandovers does not look at logs.
+	if why := cmp.Or(handedOver(t), sharedPart(t)); why != "" {
 		return "log/slog gets " + why + ", and could change what it leads to"
 	}
 	methods := types.NewMethodSet(t)

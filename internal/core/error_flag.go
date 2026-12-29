@@ -36,6 +36,7 @@ const (
 	erasedSets        // not translated, see setTrust
 	erasedCompare     // not translated, see compareTrust
 	erasedLog         // not translated, see logTrust
+	erasedDigest      // see DigestText
 	erasedErrorText   // see ErrorText
 )
 

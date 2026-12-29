@@ -82,7 +82,7 @@ func ruleSource(pkg string, fs []function) string {
 		}
 	}
 	imports := ""
-	for _, name := range []string{"math", "slices"} {
+	for _, name := range []string{"math", "slices", "context"} {
 		if strings.Contains(b.String(), name+".") {
 			imports += "import \"" + name + "\"\n"
 		}
@@ -91,7 +91,12 @@ func ruleSource(pkg string, fs []function) string {
 }
 
 func typeName(t types.Type) string {
-	return types.TypeString(t, func(p *types.Package) string { return "" })
+	return types.TypeString(t, func(p *types.Package) string {
+		if p.Path() == "context" || p.Path() == "iter" {
+			return p.Name() // The driver imports them.
+		}
+		return ""
+	})
 }
 
 func sameResult(r, w string, t types.Type) string {
@@ -455,11 +460,18 @@ func withoutNaNs(v core.Value, t types.Type) core.Value {
 
 func plain(s string) string { return strings.ReplaceAll(s, "<nil>", "[]") }
 
+func makesDigest(p *core.Program) bool {
+	return p.UsesDigest() || slices.ContainsFunc(p.Callees, makesDigest)
+}
+
 // leanProbe fills in the Lean terms, unless the comparison cannot write them.
 func leanProbe(p probe) (probe, bool) {
 	m := p.model
 	if len(m.program.UnknownCalls()) != 0 {
 		return p, false // Lean does not know the answers.
+	}
+	if makesDigest(m.program) {
+		return p, false // Lean does not know the checksums.
 	}
 	if m.leanError != "" || m.observe("") == "" || m.abi.MemoryWidth() != 0 {
 		return p, false

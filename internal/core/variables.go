@@ -911,6 +911,9 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 	if e == nil && isCollection(l.typ(v.Type())) {
 		return true, check, nil
 	}
+	if e == nil && l.pointers && structPointer(v.Type()) != nil {
+		return true, check, nil // Without pointer values, such a pointer has no type here.
+	}
 	if e == nil {
 		if d := c.other; c.key == nil && d.origin != nil && l.answers() {
 			if problem := l.alike(d.origin); problem != "" {

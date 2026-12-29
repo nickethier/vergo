@@ -39,8 +39,15 @@ const (
 // inputs of a rule if it has some that can be nil.
 func unknownCallsAssumption(calls []string, inputs bool) string {
 	var parts []string
-	if len(calls) != 0 {
-		parts = append(parts, fmt.Sprintf(unknownCallsText, strings.Join(calls, ", ")))
+	plain, callbacks, contexts := calledNames(calls)
+	if len(plain) != 0 {
+		parts = append(parts, fmt.Sprintf(unknownCallsText, strings.Join(plain, ", ")))
+	}
+	if len(callbacks) != 0 {
+		parts = append(parts, fmt.Sprintf(callbacksText, strings.Join(callbacks, ", ")))
+	}
+	if contexts {
+		parts = append(parts, contextsText)
 	}
 	if inputs {
 		parts = append(parts, unknownInputsText)
@@ -55,13 +62,28 @@ func parseUnknownCalls(text string) (calls []string, inputs, ok bool) {
 	if text == "" {
 		return nil, inputs, inputs
 	}
-	before, after, _ := strings.Cut(unknownCallsText, "%s")
-	text, ok = strings.CutPrefix(text, before)
-	list, rest, found := strings.Cut(text, after)
-	if !ok || !found || rest != "" {
+	// names takes the list from the start of the text.
+	names := func(format string) []string {
+		before, after, _ := strings.Cut(format, "%s")
+		rest, ok := strings.CutPrefix(text, before)
+		list, rest, found := strings.Cut(rest, after)
+		if !ok || !found {
+			return nil
+		}
+		text = strings.TrimSpace(rest)
+		return strings.Split(list, ", ")
+	}
+	calls = names(unknownCallsText)
+	for _, name := range names(callbacksText) {
+		calls = append(calls, name+askedTimes)
+	}
+	if rest, found := strings.CutPrefix(text, contextsText); found {
+		calls, text = append(calls, contextsUsed), strings.TrimSpace(rest)
+	}
+	if text != "" || len(calls) == 0 {
 		return nil, false, false
 	}
-	return strings.Split(list, ", "), inputs, true
+	return calls, inputs, true
 }
 
 const (
@@ -105,7 +127,7 @@ func dependencyList(t types.Type) bool {
 func timeCall(f *ssa.Function) string {
 	if f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "time" && f.Signature.Recv() == nil {
 		switch f.Name() {
-		case "Now", "Since", "Until":
+		case "Now", "Since", "Until", "Sleep":
 			return f.Name()
 		}
 	}
@@ -194,7 +216,8 @@ func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 					}
 					continue
 				}
-				if timeCall(callee) != "" || addressQuestion(callee) != "" || environmentCall(callee) != "" || logMethod(callee) || isHole(callee) {
+				kind, _ := standFor(callee)
+				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || environmentCall(callee) != "" || logMethod(callee) || isHole(callee) {
 					if (asks || isHole(callee)) && !yield(c) {
 						return
 					}
@@ -244,38 +267,63 @@ func (l *lowering) unknownName(c *ssa.Call) string {
 }
 
 // handedOver says why unknown code must not get a value of type t. It returns ""
-// if the value is a copy through which the code can reach nothing else.
+// if the code reads nothing that the value leads to later. checkHandovers checks
+// that for pointers, slices and maps.
 func handedOver(t types.Type) string {
-	if named, ok := types.Unalias(t).(*types.Named); ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "time" && named.Obj().Name() == "Time" {
+	return handedPart(t, nil)
+}
+
+func handedPart(t types.Type, outer []types.Type) string {
+	t = types.Unalias(t)
+	if isTime(t) || isError(t) || isDependency(t) && types.IsInterface(t) || slices.Contains(outer, t) {
 		return ""
 	}
-	if isError(t) || isDependency(t) && types.IsInterface(t) {
-		return ""
+	if len(outer) > maxIRDepth {
+		return "a value of type " + t.String()
 	}
+	outer = append(slices.Clip(outer), t)
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		if u.Kind() != types.UnsafePointer {
 			return ""
 		}
 	case *types.Array:
-		return handedOver(u.Elem())
+		return handedPart(u.Elem(), outer)
+	case *types.Slice:
+		return handedPart(u.Elem(), outer)
+	case *types.Map:
+		return cmp.Or(handedPart(u.Key(), outer), handedPart(u.Elem(), outer))
 	case *types.Struct:
 		for f := range u.Fields() {
-			if why := handedOver(f.Type()); why != "" {
+			if why := handedPart(f.Type(), outer); why != "" {
 				return why
 			}
 		}
 		return ""
 	case *types.Pointer:
-		return "a pointer"
-	case *types.Slice:
-		return "a slice"
-	case *types.Map:
-		return "a map"
+		if structPointer(t) == nil {
+			return "a pointer"
+		}
+		return "" // See handsOver.
 	case *types.Signature:
 		return "a function"
 	}
 	return "a value of type " + t.String()
+}
+
+// sharedPart names a part of a value of type t that leads to a variable, or "".
+func sharedPart(t types.Type) string {
+	refs, _ := references(t)
+	if len(refs) == 0 {
+		return ""
+	}
+	switch refs[0].kind {
+	case 's':
+		return "a slice"
+	case 'm':
+		return "a map"
+	}
+	return "a pointer"
 }
 
 // unknownCall lowers a call to code that Vergo does not know. A nil dependency
@@ -301,6 +349,10 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 		if name := cmp.Or(addressQuestion(f), environmentCall(f)); name != "" {
 			env[c], err = l.unknownAnswer(c, name, c.Type())
 			return nil, true, err
+		}
+		if kind, _ := standFor(f); kind != "" {
+			n, err := l.standStep(b, j, c, env, *checks, stores)
+			return n, true, err
 		}
 		if l.loggers && defaultLogger(f) {
 			env[c] = &Expr{Op: "const", Type: dependencyFlag, Value: "true"}
@@ -370,12 +422,27 @@ func (l *lowering) exchange(env bindings, c *ssa.Call) error {
 	if err := l.handsOver(c); err != nil {
 		return err
 	}
-	for _, a := range c.Call.Args {
-		x := l.value(env, a)
-		if x == nil {
+	stand, _ := standFor(c.Call.StaticCallee())
+	for i, a := range c.Call.Args {
+		if i == 0 && stand != "" {
+			continue // It is what the call goes to.
+		}
+		if onlyValues(a) {
+			continue
+		}
+		t := ""
+		if x := l.value(env, a); x != nil {
+			t = x.Type
+		} else if _, made := a.(*ssa.MakeMap); made {
+			t = l.argument(a.Type()) // The model has what the code writes to it until now.
+		}
+		if isFunctionType(l.resolve(a.Type())) && (t != dependencyFlag || l.functions[a] != nil) {
+			return l.fail(c, "call that hands a function to code from outside, which Vergo does not follow")
+		}
+		if t == "" {
 			return l.fail(c, "unresolved argument")
 		}
-		if structPointer(a.Type()) == nil && l.p.sharesMemory(x.Type) {
+		if l.p.hidesMemory(t) {
 			return l.fail(c, handsMemory)
 		}
 	}
@@ -411,11 +478,40 @@ func (p *Program) sharesMemory(t string) bool {
 	return r.Pointer || list || isSlice(t) || isMap(t) || slices.ContainsFunc(r.Fields, func(f Field) bool { return p.sharesMemory(f.Type) })
 }
 
+// hidesMemory reports whether a value of type t has an interface in it that can
+// hold a pointer or a slice, which references cannot see.
+func (p *Program) hidesMemory(t string) bool {
+	seen := map[string]bool{}
+	var visit func(t string) bool
+	visit = func(t string) bool {
+		if elem, ok := listElem(t); ok {
+			return visit(elem)
+		}
+		if _, elem, ok := mapType(t); ok {
+			return visit(elem)
+		}
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		r := p.Records[t]
+		if r.Variant {
+			return p.sharesMemory(t)
+		}
+		return slices.ContainsFunc(p.fields(t), func(f Field) bool { return visit(f.Type) })
+	}
+	return visit(t)
+}
+
 // timeAnswer lowers a call that asks for the time. Go documents time.Since(t) as
 // time.Now().Sub(t), and time.Until(t) as t.Sub(time.Now()).
 func (l *lowering) timeAnswer(env bindings, c *ssa.Call, checks *[]*Expr) error {
 	name := timeCall(c.Call.StaticCallee())
 	if name == "" {
+		return nil
+	}
+	if name == "Sleep" {
+		l.asks("time.Sleep")
 		return nil
 	}
 	if name == "Now" {
@@ -890,6 +986,7 @@ func (v *view) answerList(e *Expr, w string) string {
 // moreTelling returns the error that says more about why f has no model: other
 // is from the attempt that gives calls to unknown code a model.
 func moreTelling(f *ssa.Function, err, other error) error {
+	copied := false
 	for c := range unknownCallSites(f) {
 		if _, parameter := c.Call.Value.(*ssa.Parameter); parameter && !c.Call.IsInvoke() && c.Parent() != f {
 			continue // The function can be a known one.
@@ -901,11 +998,15 @@ func moreTelling(f *ssa.Function, err, other error) error {
 			if strings.Contains(other.Error(), why) {
 				return other // It also names the calls that lead there.
 			}
+			if strings.Contains(why, "a function") || strings.Contains(why, "a channel") {
+				copied = true // The copy that other is about has something else there.
+				continue
+			}
 			return (&lowering{f: c.Parent()}).fail(c, why)
 		}
 	}
 	var a, b *instructionError
-	if strings.Contains(err.Error(), unknownTypes) || strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
+	if copied || strings.Contains(err.Error(), unknownTypes) || strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
 		return other
 	}
 	return err
@@ -930,10 +1031,10 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 	}
 	for _, a := range c.Call.Args {
 		t := resolve(a.Type())
-		if _, parameter := t.(*types.TypeParam); parameter {
+		if _, parameter := t.(*types.TypeParam); parameter || isFunctionType(t) && !madeFunction(a) || onlyValues(a) {
 			continue
 		}
-		if why := handedOver(t); why != "" && structPointer(t) == nil { // See handsOver.
+		if why := handedOver(t); why != "" {
 			return "call that hands " + why + " to code from outside, which could change what it leads to"
 		}
 	}
@@ -946,8 +1047,6 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 		switch t := actual.Underlying().(type) {
 		case *types.Map:
 			what = "a map"
-		case *types.Signature:
-			what = "a function"
 		case *types.Interface:
 			if t.NumMethods() == 0 {
 				what = "an interface without methods"
@@ -966,6 +1065,21 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 	return ""
 }
 
+// madeFunction reports whether the checked code itself has the code of v, or v
+// is nil. Any other function comes from somewhere else, and lowering finds out
+// where.
+func madeFunction(v ssa.Value) bool {
+	switch v := v.(type) {
+	case *ssa.MakeClosure, *ssa.Const:
+		return true
+	case *ssa.Function:
+		return timeCall(v) != "Now"
+	case *ssa.ChangeType:
+		return madeFunction(v.X)
+	}
+	return false
+}
+
 // OnlyForRules returns an error if a root calls unknown code or compares a list
 // with nil. The comparisons with compiled Go cannot make such lists yet.
 //
@@ -976,7 +1090,8 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 func OnlyForRules(roots []*Program) error {
 	for _, p := range roots {
 		if calls := p.UnknownCalls(); len(calls) != 0 {
-			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(calls, ", "))
+			names, _, _ := calledNames(calls)
+			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(names, ", "))
 		}
 		if p.hasNilPairs() {
 			return fmt.Errorf("%s compares a slice or a map with nil. Write a RuleXxx function about it in Go instead, because a Lean contract does not support that yet", p.Function)

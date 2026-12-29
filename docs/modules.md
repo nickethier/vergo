@@ -555,7 +555,7 @@ In Lean the interface is a structure with a field `Kind` and a field for each ty
 Vergo rejects these uses:
 
 - In a Lean contract, a method call on an interface that can hold types which the code does not list. Call the method inside a case that names one type, or give the interface an unexported method, as below. In a rule, the method of any other type is [code that Vergo does not know](#calls-to-code-that-vergo-does-not-know).
-- A type assertion to another interface, or a conversion to one when the type is not known.
+- A type assertion to another interface, unless [a value from outside](#calls-to-code-that-vergo-does-not-know) may have its methods, or a conversion to one when the type is not known.
 - A comparison of two interfaces. A comparison with nil is fine.
 - A change to a struct or slice after an interface holds it.
 
@@ -590,7 +590,7 @@ Vergo cannot know what `Get` does, so the model lets it return any `int` with an
 
 `time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract. `os.Getenv` and `os.LookupEnv` return any text, and any Boolean with it. Two reads of one variable can differ, because other code can change it in between. The model does not know that `os.LookupEnv` returns an empty text for a missing variable.
 
-The arguments have to be copies, such as numbers, strings, errors, interfaces, and structs and arrays of these, or [a pointer to a struct that the code is done with](#change-a-struct-from-a-store). A result can be a number, a string, a Boolean, an error, another interface with methods, a slice, a struct of these or a pointer to one. Vergo rejects a call that hands over any other pointer, a slice, a map or a function, because the code behind it could change what they lead to. It also rejects a result that is an array, map, function, channel or `any`, a slice of slices or of errors, and such calls in a function that writes to a slice.
+An argument can be a number, a string, an error, an interface, or a struct or array of these. It can also be [a slice, map or pointer that the code is done with](#hand-over-a-list-map-or-pointer), [a function](#hand-over-a-function) or [a context](#contexts). For an argument of type `any`, as in `log.Info("sent", "id", id)`, Vergo has to see a plain value, such as a number or a string. A result can be a number, a string, a Boolean, an error, another interface with methods, an iterator, a slice, a struct of these or a pointer to one. Vergo rejects a result that is an array, map, channel, `any` or any other function, and a slice of slices or of errors.
 
 A list or an interface from outside works like this:
 
@@ -614,9 +614,75 @@ func RuleBest(s Supplier, sku string) bool { return Best(s, sku) >= 0 }
 - The list can have any length and any elements. Another call can return another list, so read it once if two places need the same one: `offers := s.Offers(sku)`.
 - An interface or pointer that a call returns can be nil, also inside a list. Only the inputs of a rule are not. Check it, as in `if p := s.Partner(); p != nil`, or `vergo try` finds the panic.
 - The code cannot write to such a list or append to it, because the code outside may keep it. Copy the elements that you need into a list of your own.
+- Code can ask for more methods, as in `if c, ok := s.(io.Closer); ok`. The answer can be yes or no. This works for a value that can have none of your own types.
 - A list can mix your own types with ones that Vergo does not know, as in `[]Supplier{stored{}, s}`. Vergo follows the methods of the types that it knows.
 
 [Milestone 117](milestones/milestone-117.md) has examples and proofs.
+
+#### Hand over a list, map or pointer
+
+The code outside can change a list that it gets, now or later. So after the call, the code can read nothing that the list, map or pointer leads to:
+
+```go
+func Send(s Store, ids []string, size int) (sent int, err error) {
+	var batch []string
+	for _, id := range ids {
+		batch = append(batch, id)
+		if len(batch) < size {
+			continue
+		}
+		if err := s.Save(batch); err != nil {
+			return sent, err
+		}
+		sent += len(batch)
+		batch = nil // batch = batch[:0] would write to a list that the store has.
+	}
+	return sent, nil
+}
+```
+
+The length of the list is still known, as in `sent += len(batch)`. Read what else you need before the call, or hand over a copy, as in `slices.Clone(ids)`. A rejection says "read of something that code from outside may have changed" and names the read.
+
+#### Hand over a function
+
+Stores often call a function for each row, or inside a transaction:
+
+```go
+func Count(s Store, limit int) (n int, err error) {
+	err = s.Each(func(id string) bool {
+		if n >= limit {
+			return false
+		}
+		n++
+		return true
+	})
+	return n, err
+}
+
+func RuleCount(s Store, limit int) bool { n, _ := Count(s, limit); return limit < 0 || n <= limit }
+```
+
+The model runs the function in a loop. Nothing is known about how often, or with which arguments, and the code outside can ignore what the function returns. So a proof covers a store that never calls it, and one that goes on after `false` or an error. `RuleCount` needs the test in the function for this reason.
+
+A `for` loop over an iterator from outside, as in `for id := range s.IDs()`, works the same way.
+
+Reports state one assumption: the code outside calls the function only before its own call ends, one call at a time. Vergo rejects a function that itself gets a function, one in a field or a variable that a branch sets, and one that calls another function literal of the same function if both change variables.
+
+#### Contexts
+
+A `context.Context` is an interface whose `Err` can return any error or nil, and it can end between any two calls. These work:
+
+- `ctx.Err()`, and a `select` that waits for `ctx.Done()`, `time.After`, a timer or `default`
+- `context.Background`, `TODO`, `WithCancel`, `WithTimeout`, `WithDeadline` and `WithValue`
+- `ctx.Value(key)` with a type assertion
+
+Reports state the assumption that contexts behave as their documentation says: once the channel from `Done` is closed, `Err` returns an error, and always the same one. A proof cannot use how long something takes. Vergo rejects a `select` with any other channel.
+
+#### Checksums
+
+`sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Other hashes are rejected.
+
+[Milestone 125](milestones/milestone-125.md) has examples and proofs for all four.
 
 This works in rules only. `vergo add` and `vergo conform` refuse a function with such calls, because a Lean contract has no way to say what a call returned. `vergo try` [writes the missing code itself](rules.md#code-from-outside). [Milestone 105](milestones/milestone-105.md) has the details.
 
@@ -641,7 +707,7 @@ func (s *Service) Promote(id int) error {
 The store can keep the pointer, change what it leads to, and return the same pointer again. So Vergo accepts this only under two rules, which it checks in every function that the code calls:
 
 - After a write to a struct from outside, the code reads it only through the same variable. It cannot read another struct of that type that it had before.
-- After the code hands a pointer over, it reads nothing that the pointer leads to. Read what you need first, or load the struct again.
+- After the code hands a pointer over, it reads nothing that the pointer leads to. Read what you need first, or load the struct again. A pointer that the code had before it made the new struct is another one, so it can still be read.
 
 A rule can check what the code returns. It cannot check what the store got, because the model does not record it. [Milestone 106](milestones/milestone-106.md) lists what is rejected.
 

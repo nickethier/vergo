@@ -398,6 +398,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedErrorText != 0 {
 		out["erased."+path+".fmt.Errorf.text"] = path + " uses the text of an error that fmt writes. Vergo assumes that " + ErrorText
 	}
+	if p.Erased&erasedDigest != 0 {
+		out["erased."+path+".sha256"] = path + " makes a checksum. Vergo assumes that " + DigestText
+	}
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only once, when the program starts, and no package that the checked code needs changes it. Vergo assumes that no other package does and that initialization has finished."
 	}

@@ -19,8 +19,55 @@ import (
 // type of the driver must not implement a sealed one, because Vergo assumes that
 // it knows them all.
 func faked(t types.Type) bool {
+	if isContext(t) {
+		return true
+	}
 	named, ok := t.(*types.Named)
 	return ok && !sealed(t) && named.Obj().Pkg() != nil && types.IsInterface(t) && t.Underlying().(*types.Interface).NumMethods() != 0 && fakeable(t, named.Obj().Pkg(), map[types.Type]bool{})
+}
+
+func isContext(t types.Type) bool {
+	named, ok := t.(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "context" && named.Obj().Name() == "Context"
+}
+
+// iterated returns the function that an iterator calls.
+func iterated(t types.Type) *types.Signature {
+	sig, ok := t.Underlying().(*types.Signature)
+	if !ok || sig.Params().Len() != 1 || sig.Results().Len() != 0 {
+		return nil
+	}
+	yield, ok := sig.Params().At(0).Type().Underlying().(*types.Signature)
+	if !ok || yield.Results().Len() != 1 || !types.Identical(yield.Results().At(0).Type(), types.Typ[types.Bool]) {
+		return nil
+	}
+	return yield
+}
+
+func isFunction(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Signature)
+	return ok
+}
+
+// runnable reports whether the driver can call the functions that a method with
+// the parameters vs gets.
+func runnable(vs *types.Tuple, variadic bool, pkg *types.Package, seen map[types.Type]bool) bool {
+	n := 0
+	for v := range vs.Variables() {
+		if isFunction(v.Type()) {
+			n++
+			sig := v.Type().Underlying().(*types.Signature)
+			for p := range sig.Params().Variables() {
+				if isFunction(p.Type()) || !fakeable(p.Type(), pkg, seen) {
+					return false
+				}
+			}
+			if sig.Variadic() {
+				return false
+			}
+		}
+	}
+	return n < 2 && (n == 0 || !variadic)
 }
 
 func sealed(t types.Type) bool {
@@ -31,6 +78,12 @@ func sealed(t types.Type) bool {
 // fakeable reports whether the driver can make values of a type that a method
 // takes or returns. It does not import packages.
 func fakeable(t types.Type, pkg *types.Package, seen map[types.Type]bool) bool {
+	if isContext(t) {
+		return true
+	}
+	if yield := iterated(t); yield != nil {
+		return runnable(types.NewTuple(types.NewParam(0, nil, "", yield)), false, pkg, seen)
+	}
 	if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != pkg {
 		return named.Obj().Pkg() == nil
 	}
@@ -58,8 +111,14 @@ func fakeable(t types.Type, pkg *types.Package, seen map[types.Type]bool) bool {
 			return false
 		}
 		for m := range u.Methods() {
+			if !runnable(m.Signature().Params(), m.Signature().Variadic(), pkg, seen) {
+				return false
+			}
 			for _, vs := range []*types.Tuple{m.Signature().Params(), m.Signature().Results()} {
 				for v := range vs.Variables() {
+					if table, ok := v.Type().Underlying().(*types.Map); ok && vs == m.Signature().Params() && fakeable(table.Key(), pkg, seen) && fakeable(table.Elem(), pkg, seen) {
+						continue // The method gets it.
+					}
 					if !fakeable(v.Type(), pkg, seen) {
 						return false
 					}
@@ -90,9 +149,22 @@ func interfaces(t types.Type, out []*types.Named) []*types.Named {
 			return out
 		}
 		out = append(out, named)
+		if isContext(t) {
+			return out
+		}
 		for m := range u.Methods() {
 			for v := range m.Signature().Results().Variables() {
 				out = interfaces(v.Type(), out)
+				if yield := iterated(v.Type()); yield != nil {
+					out = interfaces(yield.Params().At(0).Type(), out)
+				}
+			}
+			for v := range m.Signature().Params().Variables() {
+				if sig, ok := v.Type().Underlying().(*types.Signature); ok {
+					for p := range sig.Params().Variables() {
+						out = interfaces(p.Type(), out)
+					}
+				}
 			}
 		}
 	}
@@ -109,30 +181,66 @@ func writeFakes(b *strings.Builder, fs []function) {
 	}
 	for _, t := range all {
 		name := t.Obj().Name()
+		if isContext(t) {
+			b.WriteString("\nfunc init() { huntFakes[reflect.TypeFor[context.Context]()] = huntFake{huntContext{}, func() { huntContext{}.Err() }} }\n")
+			continue
+		}
 		fmt.Fprintf(b, "\ntype huntFake_%s struct{}\n\n", name)
 		var calls strings.Builder
 		for m := range t.Underlying().(*types.Interface).Methods() {
 			var params, zeros, results []string
-			sig := m.Signature()
+			sig, key := m.Signature(), name+"."+m.Name()
+			var runs, spoils strings.Builder
 			for i := range sig.Params().Len() {
 				p := sig.Params().At(i).Type()
 				if sig.Variadic() && i == sig.Params().Len()-1 {
 					params = append(params, "_ ..."+typeName(p.(*types.Slice).Elem()))
 					continue
 				}
-				params = append(params, "_ "+typeName(p))
+				params = append(params, fmt.Sprintf("p%d %s", i, typeName(p)))
 				zeros = append(zeros, "*new("+typeName(p)+")")
+				if f, ok := p.Underlying().(*types.Signature); ok {
+					writeRuns(&runs, key, fmt.Sprintf("p%d", i), f, false)
+				} else {
+					fmt.Fprintf(&spoils, "huntSpoil(reflect.ValueOf(p%d)); ", i)
+				}
 			}
 			fill := ""
 			for i := range sig.Results().Len() {
-				results = append(results, fmt.Sprintf("r%d %s", i, typeName(sig.Results().At(i).Type())))
-				fill += fmt.Sprintf("huntAnswer(\"%s.%s\", %d, &r%d); ", name, m.Name(), i, i)
+				r := sig.Results().At(i).Type()
+				results = append(results, fmt.Sprintf("r%d %s", i, typeName(r)))
+				if yield := iterated(r); yield != nil {
+					var body strings.Builder
+					writeRuns(&body, key, "yield", yield, true)
+					fill += fmt.Sprintf("huntAnswer(%q, %d, &r%d); r%d = func(yield %s) { %s}; r%d(nil); ", key, i, i, i, typeName(yield), &body, i)
+					continue
+				}
+				fill += fmt.Sprintf("huntAnswer(%q, %d, &r%d); ", key, i, i)
 			}
-			fmt.Fprintf(b, "func (huntFake_%s) %s(%s) (%s) { %sreturn }\n", name, m.Name(), strings.Join(params, ", "), strings.Join(results, ", "), fill)
+			fmt.Fprintf(b, "func (huntFake_%s) %s(%s) (%s) { %s%s%s%sreturn }\n", name, m.Name(), strings.Join(params, ", "), strings.Join(results, ", "), fill, &spoils, &runs, &spoils)
 			fmt.Fprintf(&calls, " f.%s(%s);", m.Name(), strings.Join(zeros, ", "))
 		}
 		fmt.Fprintf(b, "\nfunc init() { huntFakes[reflect.TypeFor[%s]()] = huntFake{huntFake_%s{}, func() { var f huntFake_%s;%s }} }\n", name, name, name, calls.String())
 	}
+}
+
+// writeRuns writes calls of the function f, which the method key got or which
+// loops over what it returned. If f is nil, they only make up the arguments.
+func writeRuns(b *strings.Builder, key, f string, sig *types.Signature, stops bool) {
+	var args []string
+	fmt.Fprintf(b, "times := huntTimes(%q); ", key+"·times")
+	for i := range sig.Params().Len() {
+		args = append(args, fmt.Sprintf("g%d", i))
+		fmt.Fprintf(b, "var g%d %s; huntAnswer(%q, %d, &g%d); ", i, typeName(sig.Params().At(i).Type()), key+"·gives", i, i)
+	}
+	call := f + "(" + strings.Join(args, ", ") + ")"
+	if stops {
+		call = "if !" + call + " { return }"
+	}
+	for _, a := range args {
+		fmt.Fprintf(b, "_ = %s; ", a)
+	}
+	fmt.Fprintf(b, "if %s != nil { for range times { %s } }; ", f, call)
 }
 
 // answerPart is one part of what a method returns.
@@ -145,6 +253,9 @@ type answerPart struct {
 // otherKind is what a model has for an interface that holds a type which it does
 // not know. See internal/core/variants.go.
 const otherKind = 255
+
+// outsideMessage is the message of the errors that the methods return.
+const outsideMessage = "failed"
 
 // answers gives the evaluator what the methods returned in Go. A model that looks
 // into errors asks for more parts of each of them, and one that skips fields of a
@@ -160,6 +271,9 @@ func (c call) answers(p *core.Program) func(core.Answer) core.Value {
 		}
 	}
 	return func(a core.Answer) core.Value {
+		if strings.HasSuffix(a.Call, "·type") {
+			return core.Value{} // No type of the driver has the methods of another interface.
+		}
 		var parts []core.Value
 		for _, x := range c.Answers[a.Call] {
 			if slices.ContainsFunc(x.In, func(f string) bool { return skipped[f] }) {
@@ -257,6 +371,11 @@ func outside(records map[string]core.Record, r core.Record, set bool) core.Value
 	v := empty(records, r)
 	if set {
 		v.Fields[0].Word = otherKind
+		for i := range outsideMessage {
+			if r.Message != 0 {
+				v.Fields[r.Message].Slice = append(v.Fields[r.Message].Slice, uint64(outsideMessage[i]))
+			}
+		}
 	}
 	return v
 }

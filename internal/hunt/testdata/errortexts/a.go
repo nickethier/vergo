@@ -249,3 +249,14 @@ func named(names []string) error { return fmt.Errorf("no %s", names[0]) }
 func Called(names []string) bool {
 	return len(names) > 0 && named(names).Error() == "no "+names[0]
 }
+
+type press interface{ Pack(n int) error }
+
+// Say has the message of an error from outside.
+func Say(p press, n int) string {
+	err := p.Pack(n)
+	if err != nil {
+		return fmt.Sprintf("%d: ", n) + err.Error()
+	}
+	return ""
+}

@@ -118,7 +118,7 @@ func writable(t types.Type, pkg *types.Package) bool {
 
 // givable reports whether the driver can make arguments of a type.
 func givable(t types.Type, pkg *types.Package) bool {
-	return writableIn(t, pkg, true, nil) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg || pointer(t) && writableIn(t.(*types.Pointer).Elem(), pkg, true, nil)
+	return writableIn(t, pkg, true, nil) || isContext(t) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg || pointer(t) && writableIn(t.(*types.Pointer).Elem(), pkg, true, nil)
 }
 
 // pointer reports whether t is a pointer to a declared struct.
@@ -177,7 +177,7 @@ func (f function) literal(t types.Type, r *rand.Rand) string {
 	if len(f.Texts) != 0 && r.IntN(3) == 0 {
 		texts = f.Texts
 	}
-	name := types.TypeString(t, func(*types.Package) string { return "" })
+	name := typeName(t)
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		switch {

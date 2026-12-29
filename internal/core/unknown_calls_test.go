@@ -210,9 +210,8 @@ func TestUnknownRefusals(t *testing.T) {
 		"Any":    "gets an interface without methods from code from outside",
 		"Change": "store to read-only slice",
 		"Extend": "append to a slice that something else may reach",
-		"Send":   "hands a slice to code from outside",
-		"Map":    "hands a map to code from outside",
-		"Each":   "hands a function to code from outside",
+		"Resend": "read of something that code from outside may have changed",
+		"Remap":  "read of something that code from outside may have changed",
 		"UseBox": "hands an interface with a pointer or slice in it to code from outside", "ReportFailure": "hands an interface with a pointer or slice in it to code from outside",
 		"Write": "", "Go": "", "Defer": "",
 	} {
