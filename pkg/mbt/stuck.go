@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 // stuckAfter is how long one step may take under vergo verify. Time in the

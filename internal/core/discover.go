@@ -406,20 +406,28 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			return
 		}
 	}
-	checkSignature(fset, dir, sig, decl, symbol, args, false, false, false)
+	checkSignature(fset, dir, sig, decl, symbol, args, signatureRules{})
 	if symbol.Blocker == nil {
 		return
 	}
 	// Only SSA can tell whether pointers can be values.
-	if checkSignature(fset, dir, sig, decl, &other, args, true, false, false); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
+	if checkSignature(fset, dir, sig, decl, &other, args, signatureRules{pointers: true}); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
 		*symbol = other
 	}
 	if symbol.Blocker == nil {
 		return
 	}
+	// A map in a struct can have a model and yet lead to a type that has none. The
+	// function may never read that map.
+	next := first
+	if checkSignature(fset, dir, sig, decl, &next, args, signatureRules{pointers: true, skipMaps: true}); next.Blocker == nil {
+		next.refused = symbol.Blocker
+		*symbol = next
+		return
+	}
 	if slices.ContainsFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool { return opaqueMap(v.Type()) != nil }) {
 		next := first
-		if checkSignature(fset, dir, sig, decl, &next, args, true, false, true); next.Blocker == nil {
+		if checkSignature(fset, dir, sig, decl, &next, args, signatureRules{pointers: true, opaque: true}); next.Blocker == nil {
 			next.refused = symbol.Blocker
 			*symbol = next
 			return
@@ -430,7 +438,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 	}
 	for _, pointers := range []bool{false, true} {
 		next := first
-		if checkSignature(fset, dir, sig, decl, &next, args, pointers, true, false); next.Blocker == nil {
+		if checkSignature(fset, dir, sig, decl, &next, args, signatureRules{pointers: pointers, unknown: true}); next.Blocker == nil {
 			next.refused = symbol.Blocker
 			*symbol = next
 			return
@@ -459,7 +467,15 @@ func callsParameter(decl *ast.FuncDecl) bool {
 	return found
 }
 
-func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, pointers, unknown, opaque bool) {
+// signatureRules say which types have a model in a signature.
+type signatureRules struct {
+	pointers bool // pointers as values
+	unknown  bool // calls of unknown code
+	opaque   bool // maps whose elements have no model
+	skipMaps bool // no maps in structs
+}
+
+func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, rules signatureRules) {
 	switch {
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
@@ -479,11 +495,11 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 	}
 	if root == (entryBoundary{}) {
 		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, fieldRules{maps: true}, resultStructs(sig)...)}
-		if pointers {
-			l.graph = &graph{fieldMaps: true, opaqueMaps: opaque, skips: pointerSkips(fieldRules{maps: true, bareMaps: opaque}), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
+		if rules.pointers {
+			l.graph = &graph{fieldMaps: !rules.skipMaps, opaqueMaps: rules.opaque, skips: pointerSkips(fieldRules{maps: !rules.skipMaps, bareMaps: rules.opaque}), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
 			l.graph.skips.variants = l.graph.variants
 		}
-		if unknown {
+		if rules.unknown {
 			l.graph.unknown = &ssa.Function{} // Only SSA can tell which calls it has.
 		}
 		if recv := sig.Recv(); recv != nil {
@@ -521,7 +537,7 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if returnsReceiverType(sig) {
 				break // Only SSA can tell whether it returns the receiver.
 			}
-			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) && !pointers {
+			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) && !rules.pointers {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
 			if l.argument(t) == "" {

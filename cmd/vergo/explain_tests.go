@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 // A row describes one recorded invocation, or a declared test for which

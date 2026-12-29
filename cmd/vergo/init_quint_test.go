@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -42,32 +41,6 @@ func TestInitQuint(t *testing.T) {
 		t.Fatal("modified module dependencies")
 	}
 	moduleJSON(t, "", "plan")
-}
-
-func TestLinkLibrary(t *testing.T) {
-	const pseudo = "v0.2.1-0.20261226040527-bc59d9ff7aa0"
-	for _, test := range []struct{ version, sum, get string }{
-		{"v0.2.0", "", "v0.2.0"},
-		{"v0.2.0", "h1:x", "v0.2.0"},
-		{"v0.3.0-rc.1", "", "v0.3.0-rc.1"},
-		{pseudo, "h1:x", pseudo}, // go install at a branch
-		{pseudo, "", ""},
-		{"v0.2.0+dirty", "", ""},
-		{"(devel)", "", ""},
-		{"", "", ""},
-	} {
-		note, command := linkLibrary(&debug.BuildInfo{Main: debug.Module{Version: test.version, Sum: test.sum}}, true)
-		want := "go get github.com/nickethier/vergo@" + test.get
-		if test.get == "" {
-			want = `go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"`
-		}
-		if command != want || (note == "") != (test.get != "") {
-			t.Errorf("%+v: %q %q", test, note, command)
-		}
-	}
-	if _, command := linkLibrary(nil, false); !strings.Contains(command, "-replace") {
-		t.Error(command)
-	}
 }
 
 func TestInitQuintRefusesCollisions(t *testing.T) {

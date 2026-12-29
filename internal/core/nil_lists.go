@@ -426,7 +426,7 @@ func (l *lowering) appended(v *ssa.Call) ssa.Value {
 		return nil // See reserved_capacity.go.
 	}
 	if nilConstant(base) && l.errors.sources.keepsNil[v.Pos()] {
-		return tail // See generic_copies.go and text_runes.go.
+		return tail // See generic_copies.go, text_runes.go and handed_back.go.
 	}
 	return base
 }

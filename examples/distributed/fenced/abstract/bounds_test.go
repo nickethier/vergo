@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func issuerRunner(t *testing.T) *quint.Runner {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickethier/vergo/internal/home"
+	"github.com/nickethier/vergo/pkg/shared/home"
 )
 
 const (

@@ -11,11 +11,8 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"golang.org/x/mod/module"
-	"golang.org/x/mod/semver"
-
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 //go:embed init_quint/*
@@ -46,7 +43,8 @@ func initQuintModule(root string, args []string) (any, string, error) {
 	if err := dir.Mkdir(filepath.Join(pkg, "regressions"), 0755); err != nil {
 		return nil, "", err
 	}
-	note, link := linkLibrary(debug.ReadBuildInfo())
+	info, ok := debug.ReadBuildInfo()
+	note, link := linkLibrary(goMod(root), info, ok)
 	var files []string
 	for _, name := range []string{"deadline.qnt", "request.go.txt", "request_test.go.txt", "README.md", "regressions/README.md", manifest.Filename} {
 		data, err := quintStarter.ReadFile("init_quint/" + name)
@@ -83,23 +81,5 @@ func initQuintModule(root string, args []string) (any, string, error) {
 	return map[string]any{"files": files, "commands": commands, "next": next}, human, nil
 }
 
-const library = "github.com/nickethier/vergo"
-
 // starterGet is the line of the starter's README that linkLibrary replaces.
 const starterGet = "go get " + library + "@latest"
-
-// linkLibrary returns the command that makes a module use the library version
-// that matches this binary. Only a published version can be downloaded, so the
-// command for another build comes with a note.
-func linkLibrary(info *debug.BuildInfo, ok bool) (note, command string) {
-	if ok {
-		// A local build of an untagged commit has a pseudo-version, but only go
-		// install records a checksum.
-		v := info.Main.Version
-		if semver.IsValid(v) && semver.Build(v) == "" && (info.Main.Sum != "" || !module.IsPseudoVersion(v)) {
-			return "", "go get " + library + "@" + v
-		}
-	}
-	return "# This is a development build of Vergo. Set VERGO_SRC to the absolute path of its checkout.",
-		"go mod edit -replace=" + library + `="$VERGO_SRC"`
-}

@@ -72,6 +72,7 @@ type copyUnit struct {
 }
 
 func (u *copyUnit) start() {
+	u.c.slices = u.c.slices || trustedSlices(u.decl)
 	u.uses = u.src.variableUses(u.decl)
 	u.vars, u.origin = map[types.Object]*types.Var{}, map[*types.Var]types.Object{}
 	u.refs, u.known = map[types.Object]*types.Var{}, map[types.Object]*functionVar{}

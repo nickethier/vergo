@@ -108,6 +108,8 @@ theorem int_bounds {w : Nat} (x : BitVec w) : -(2 ^ (w - 1) : Nat) ≤ x.toInt �
   · simp [BitVec.toInt, BitVec.of_length_zero]
   · have p : (2 ^ (n + 1) : Nat) = 2 * 2 ^ n := by rw [Nat.pow_succ]; omega
     rw [BitVec.toInt]; simp only [Nat.add_sub_cancel]; rw [p] at *; split <;> omega
+/-- Two ways to calculate one index. -/
+theorem same_place {l : List α} {i j : Nat} {d : α} (h : i = j) : l[i]?.getD d = l[j]?.getD d := by rw [h]
 theorem min_l {a b : Int} (h : a ≤ b) : min a b = a := Int.min_eq_left h
 theorem min_r {a b : Int} (h : b ≤ a) : min a b = b := Int.min_eq_right h
 theorem max_l {a b : Int} (h : b ≤ a) : max a b = a := Int.max_eq_left h
@@ -140,14 +142,16 @@ def wordsIn (e : Expr) (found : Array Expr) : Array Expr :=
     return out
 
 /-- Prove a fact about whole numbers from the hypotheses. For omega, each word is
-just a number of its size. -/
-def number? (p : Expr) : MetaM (Option Expr) := do
-  let saved ← saveState
+just a number of its size. The simplifier adds hypotheses of its own inside of a
+branch and can use a result again outside of it, so those are left out. -/
+def number? (p : Expr) : SimpM (Option Expr) := do
+  let last := (← Simp.getContext).lctxInitIndices
+  let saved ← Meta.saveState
   try
     let mut hyps : Array Expr := #[]
     for d in (← getLCtx) do
-      unless d.isImplementationDetail do
-        if ← comparesNumbers d.type then hyps := hyps.push d.toExpr
+      unless d.isImplementationDetail || d.index >= last do
+        if ← comparesNumbers (← instantiateMVars d.type) then hyps := hyps.push d.toExpr
     let mut goal ← instantiateMVars p
     for h in hyps.reverse do goal ← mkArrow (← instantiateMVars (← inferType h)) goal
     let words := wordsIn goal #[]
@@ -156,25 +160,29 @@ def number? (p : Expr) : MetaM (Option Expr) := do
       let x := w.getAppArgs[1]!
       let n := w.getAppArgs[0]!
       let t ← inferType w
-      let body := goal.replace fun e => if e == w then some (.fvar ⟨`word⟩) else none
       let isNat := w.isAppOf ``BitVec.toNat
       let low ← if isNat then mkAppM ``BitVec.isLt #[x] else mkAppM ``int_bounds #[x]
-      let size := (← getNatValue? n).getD 0
-      let v := Expr.fvar ⟨`word⟩
-      let bound ← if isNat then mkLt v (mkNatLit (2 ^ size)) else
-        pure (mkAnd (← mkLe (mkIntLit (-(2 ^ (size - 1) : Nat))) v) (← mkLt v (mkIntLit (2 ^ (size - 1) : Nat))))
-      goal := .forallE `word t (Expr.forallE `size (bound.abstract #[v]) ((body.liftLooseBVars 0 0).abstract #[v] |>.liftLooseBVars 0 1) .default) .default
+      let some size ← getNatValue? n | continue
+      if size == 0 then continue
+      let inside := goal
+      goal ← withLocalDeclD `word t fun v => do
+        let bound ← if isNat then mkLt v (mkNatLit (2 ^ size)) else
+          pure (mkAnd (← mkLe (mkIntLit (-(2 ^ (size - 1) : Nat))) v) (← mkLt v (mkIntLit (2 ^ (size - 1) : Nat))))
+        mkForallFVars #[v] (← mkArrow bound (inside.replace fun e => if e == w then some v else none))
       args := args ++ #[low, w]
     let g ← mkFreshExprSyntheticOpaqueMVar goal
+    let start := (← getLCtx).numIndices
     let (_, g') ← g.mvarId!.intros
     let some g' ← g'.falseOrByContra | return some (mkAppN (← instantiateMVars g) (args.reverse ++ hyps))
-    g'.withContext do Omega.omega (← getLocalHyps).toList g' {}
+    g'.withContext do
+      let facts ← (← getLocalHyps).filterM fun h => return (← h.fvarId!.getDecl).index >= start
+      Omega.omega facts.toList g' {}
     return some (mkAppN (← instantiateMVars g) (args.reverse ++ hyps))
   catch _ =>
     saved.restore
     return none
 
-def rewriteIf (name : Name) (args : Array Expr) (conditions : Nat) : MetaM (Option Simp.Result) := do
+def rewriteIf (name : Name) (args : Array Expr) (conditions : Nat) : SimpM (Option Simp.Result) := do
   let mut h := mkAppN (mkConst name) args
   for _ in [:conditions] do
     let .forallE _ p _ _ ← whnfR (← inferType h) | return none
@@ -240,6 +248,179 @@ simproc_decl knownIf (ite _ _ _) := fun e => do
     if let some h ← number? (if yes then c else mkNot c) then return .visit (← choose e h yes)
   return .continue
 
+theorem most_and_l {w : Nat} (x y : BitVec w) {n : Nat} (h : x.toNat ≤ n) : (x &&& y).toNat ≤ n := by
+  rw [BitVec.toNat_and]; exact Nat.le_trans Nat.and_le_left h
+theorem most_and_r {w : Nat} (x y : BitVec w) {n : Nat} (h : y.toNat ≤ n) : (x &&& y).toNat ≤ n := by
+  rw [BitVec.toNat_and]; exact Nat.le_trans Nat.and_le_right h
+theorem most_or {w : Nat} (x y : BitVec w) {a b k : Nat} (h : x.toNat ≤ a) (h' : y.toNat ≤ b)
+    (fits : a < 2 ^ k ∧ b < 2 ^ k) : (x ||| y).toNat ≤ 2 ^ k - 1 := by
+  rw [BitVec.toNat_or]
+  have := Nat.or_lt_two_pow (Nat.lt_of_le_of_lt h fits.1) (Nat.lt_of_le_of_lt h' fits.2)
+  omega
+theorem most_right {w : Nat} (x : BitVec w) (k : Nat) {a : Nat} (h : x.toNat ≤ a) : (x >>> k).toNat ≤ a / 2 ^ k := by
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; exact Nat.div_le_div_right h
+theorem most_left {w : Nat} (x : BitVec w) (k : Nat) {a : Nat} (h : x.toNat ≤ a) : (x <<< k).toNat ≤ a * 2 ^ k := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  exact Nat.le_trans (Nat.mod_le _ _) (Nat.mul_le_mul_right _ h)
+theorem most_word {w : Nat} (x : BitVec w) {n : Nat} (h : 2 ^ w - 1 = n) : x.toNat ≤ n := by
+  have := x.isLt; omega
+theorem most_of (w : Nat) {n a : Nat} (h : n ≤ a) : (BitVec.ofNat w n).toNat ≤ a := by
+  rw [BitVec.toNat_ofNat]; exact Nat.le_trans (Nat.mod_le _ _) h
+theorem word_most (w : Nat) {n a : Nat} (h : n ≤ a) (fits : 0 < w ∧ a < 2 ^ (w - 1)) : (BitVec.ofNat w n).toInt = n :=
+  word_nat w n fits.1 (Nat.lt_of_le_of_lt h fits.2)
+theorem cast_below {n a b : Nat} (h : n ≤ a) (fits : a < b) : ((n : Int) < (b : Int)) = True := by
+  simp only [eq_iff_iff, iff_true]; omega
+theorem cast_positive (n : Nat) : (0 ≤ (n : Int)) = True := by simp only [eq_iff_iff, iff_true]; omega
+
+/-- The largest number that masks and shifts leave possible for a word, and the
+proof of `x.toNat ≤ most`. -/
+partial def most (x : Expr) : MetaM (Option (Nat × Expr)) := do
+  let .app (.const ``BitVec _) w ← whnfR (← inferType x) | return none
+  let some w ← getNatValue? w | return none
+  let any : MetaM (Option (Nat × Expr)) := do
+    let n := 2 ^ w - 1
+    return some (n, mkApp4 (mkConst ``most_word) (mkNatLit w) x (mkNatLit n) (← mkEqRefl (mkNatLit n)))
+  -- Such numbers matter only for indexes, and those are small.
+  if w > 64 then return none
+  if let some ⟨_, v⟩ ← getBitVecValue? x then
+    let n := mkNatLit v.toNat
+    return some (v.toNat, ← mkExpectedTypeHint (← mkAppM ``Nat.le_refl #[n]) (← mkLe (← mkAppM ``BitVec.toNat #[x]) n))
+  match x.getAppFnArgs with
+  | (``HAnd.hAnd, #[_, _, _, _, a, b]) =>
+    let some (m, h) ← most a | return none
+    let some (n, h') ← most b | return none
+    if m ≤ n then return some (m, ← mkAppM ``most_and_l #[a, b, h]) else return some (n, ← mkAppM ``most_and_r #[a, b, h'])
+  | (``HOr.hOr, #[_, _, _, _, a, b]) =>
+    let some (m, h) ← most a | return none
+    let some (n, h') ← most b | return none
+    let k := if max m n == 0 then 0 else (max m n).log2 + 1
+    let pow := mkNatPow (mkNatLit 2) (mkNatLit k)
+    let fits ← mkDecideProof (mkAnd (← mkLt (mkNatLit m) pow) (← mkLt (mkNatLit n) pow))
+    let l := 2 ^ k - 1
+    let h ← mkAppM ``most_or #[a, b, h, h', fits]
+    return some (l, ← mkExpectedTypeHint h (← mkLe (← mkAppM ``BitVec.toNat #[x]) (mkNatLit l)))
+  | (``HShiftRight.hShiftRight, #[_, _, _, _, a, k]) =>
+    let some n ← getNatValue? k | return ← any
+    if n > 64 then return ← any
+    let some (m, h) ← most a | return none
+    let l := m / 2 ^ n
+    return some (l, ← mkExpectedTypeHint (← mkAppM ``most_right #[a, k, h]) (← mkLe (← mkAppM ``BitVec.toNat #[x]) (mkNatLit l)))
+  | (``HShiftLeft.hShiftLeft, #[_, _, _, _, a, k]) =>
+    let some n ← getNatValue? k | return ← any
+    if n > 64 then return ← any
+    let some (m, h) ← most a | return none
+    let l := m * 2 ^ n
+    if l ≥ 2 ^ w then return ← any
+    return some (l, ← mkExpectedTypeHint (← mkAppM ``most_left #[a, k, h]) (← mkLe (← mkAppM ``BitVec.toNat #[x]) (mkNatLit l)))
+  | (``BitVec.ofNat, #[_, n]) =>
+    if n.isAppOfArity ``BitVec.toNat 2 then
+      let some (m, h) ← most n.appArg! | return ← any
+      if m < 2 ^ w then return some (m, ← mkAppM ``most_of #[mkNatLit w, h])
+    any
+  | _ => any
+
+/-- An index that a mask or a shift keeps small, as in `digits[b&31]`. -/
+simproc_decl maskedWord (BitVec.toInt (BitVec.ofNat _ (BitVec.toNat _))) := fun e => do
+  let #[w, x] := e.appArg!.getAppArgs | return .continue
+  let some n ← Nat.fromExpr? w | return .continue
+  let some (m, h) ← most x.appArg! | return .continue
+  if n == 0 || m ≥ 2 ^ (n - 1) then return .continue
+  let fits ← mkDecideProof (mkAnd (← mkLt (mkNatLit 0) (mkNatLit n)) (← mkLt (mkNatLit m) (mkNatPow (mkNatLit 2) (mkNatSub (mkNatLit n) (mkNatLit 1)))))
+  let h ← mkAppM ``word_most #[mkNatLit n, h, fits]
+  let some (_, _, new) := (← inferType h).eq? | return .continue
+  return .visit { expr := new, proof? := some h }
+
+simproc_decl maskedBelow ((Nat.cast (BitVec.toNat _) : Int) < _) := fun e => do
+  let #[_, _, a, b] := e.getAppArgs | return .continue
+  let some b' ← Int.fromExpr? b | return .continue
+  let some (m, h) ← most a.appArg!.appArg! | return .continue
+  if b' ≤ m then return .continue
+  let fits ← mkDecideProof (← mkLt (mkNatLit m) (mkNatLit b'.toNat))
+  let h ← mkAppM ``cast_below #[h, fits]
+  return .done { expr := mkConst ``True, proof? := some (← mkExpectedTypeHint h (← mkEq e (mkConst ``True))) }
+
+theorem look_other {α : Type} [DecidableEq α] (xs : List α) (i : Nat) (d c : α)
+    (h : (decide (d ≠ c) && xs.all fun x => decide (x ≠ c)) = true) : xs[i]?.getD d ≠ c := by
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  cases e : xs[i]? with
+  | none => exact h.1
+  | some x => exact h.2 x (List.mem_of_getElem? e)
+theorem absent_cons {α : Type} {c a : α} {xs : List α} (h : a ≠ c) (h' : c ∉ xs) : c ∉ a :: xs := by
+  simp only [List.mem_cons, not_or]; exact ⟨Ne.symm h, h'⟩
+theorem absent_append {α : Type} {c : α} {xs ys : List α} (h : c ∉ xs) (h' : c ∉ ys) : c ∉ xs ++ ys := by
+  simp only [List.mem_append, not_or]; exact ⟨h, h'⟩
+theorem absent_set {α : Type} {c a : α} {xs : List α} (i : Nat) (h : c ∉ xs) (h' : a ≠ c) : c ∉ xs.set i a := by
+  intro m
+  rcases List.mem_or_eq_of_mem_set m with m | m
+  · exact h m
+  · exact h' m.symm
+
+/-- Prove that `x` is not the constant `c`: another constant, or an entry of a
+constant table that has no `c`. -/
+def other? (x c : Expr) : MetaM (Option Expr) := do
+  let p := mkApp3 (mkConst ``Ne [1]) (← inferType c) x c
+  let decided (p : Expr) : MetaM (Option Expr) := do
+    let d ← mkDecide p
+    if (← withAtLeastTransparency .default (whnf d)).isConstOf ``true then return some (← mkDecideProof p)
+    return none
+  if x.isAppOfArity ``Option.getD 3 && (x.getArg! 1).isAppOfArity ``GetElem?.getElem? 7 then
+    let look := (x.getArg! 1).getAppArgs
+    if look[5]!.hasFVar || look[5]!.hasMVar || x.appArg!.hasFVar || !look[0]!.isAppOf ``List then return none
+    let h ← mkAppM ``look_other #[look[5]!, look[6]!, x.appArg!, c]
+    let .forallE _ q _ _ ← inferType h | return none
+    let some (_, l, _) := q.eq? | return none
+    unless (← withAtLeastTransparency .default (whnf l)).isConstOf ``true do return none
+    return some (mkApp h (← mkExpectedTypeHint (← mkEqRefl (mkConst ``true)) q))
+  if x.hasFVar || x.hasMVar then return none
+  decided p
+
+/-- Prove that the constant `c` is not in `xs`. -/
+partial def absent? (c xs : Expr) : MetaM (Option Expr) := do
+  match xs.getAppFnArgs with
+  | (``List.nil, #[t]) => return some (← mkAppOptM ``List.not_mem_nil #[t, c])
+  | (``List.cons, #[_, a, xs]) =>
+    let some h ← other? a c | return none
+    let some h' ← absent? c xs | return none
+    return some (← mkAppM ``absent_cons #[h, h'])
+  | (``HAppend.hAppend, #[_, _, _, _, xs, ys]) =>
+    let some h ← absent? c xs | return none
+    let some h' ← absent? c ys | return none
+    return some (← mkAppM ``absent_append #[h, h'])
+  | (``List.set, #[_, xs, i, a]) =>
+    let some h' ← other? a c | return none
+    let some h ← absent? c xs | return none
+    return some (← mkAppM ``absent_set #[i, h, h'])
+  | _ => return none
+
+/-- A byte that a text cannot have, because no table that the code reads has it. -/
+simproc_decl absentByte (_ ∈ (_ : List (BitVec _))) := fun e => do
+  let #[_, _, _, xs, c] := e.getAppArgs | return .continue
+  if c.hasFVar || c.hasMVar then return .continue
+  let some h ← absent? c xs | return .continue
+  return .done { expr := mkConst ``False, proof? := some (← mkEqFalse h) }
+
+theorem take_whole {α : Type} (xs ys : List α) {n m : Nat} (h : xs.length = m) (h' : n = m) : (xs ++ ys).take n = xs := by
+  subst h' h; exact List.take_left
+
+/-- The start of a joined text, as in `strings.HasPrefix(kind+"/"+id, kind+"/")`. -/
+simproc_decl takeWhole (List.take _ (_ ++ _)) := fun e => do
+  let #[_, n, both] := e.getAppArgs | return .continue
+  let (xs, ys) := (both.appFn!.appArg!, both.appArg!)
+  let size ← Simp.simp (← mkAppM ``List.length #[xs])
+  let some h ← number? (← mkEq n size.expr) | return .continue
+  return .visit { expr := xs, proof? := some (← mkAppM ``take_whole #[xs, ys, ← size.getProof, h]) }
+/-- Close the goal with two hypotheses `p` and `¬ p`. Unlike `contradiction`, this
+does not compute anything, which can reach a limit for a large constant. -/
+elab "opposites" : tactic => withMainContext do
+  let facts ← (← getLCtx).decls.toArray.reduceOption.filterMapM fun d => do
+    if d.isImplementationDetail then return none
+    return some (d.toExpr, ← instantiateMVars d.type)
+  for (h, t) in facts do
+    if let some p := t.not? then
+      if let some (h', _) := facts.find? (·.2 == p) then
+        return ← (← getMainGoal).assign (← mkFalseElim (← getMainTarget) (mkApp h h'))
+  throwError "no opposites"
+
 /-- Settles what the last step of the code returns. -/
 syntax "last_step" : tactic
 
@@ -262,7 +443,7 @@ def Rules.eval (r : Rules) (e : Expr) : MetaM Simp.Result := do
   let mut theorems := r.ctx.simpTheorems
   for d in ← factsOf do
     theorems ← theorems.addTheorem (.fvar d.fvarId) d.toExpr
-  return (← simp e (r.ctx.setSimpTheorems theorems) r.procs).1
+  return (← simp e (← (r.ctx.setSimpTheorems theorems).setLctxInitIndices) r.procs).1
 
 def isTruth (e : Expr) : Option Bool :=
   if e.isConstOf ``True then some true else if e.isConstOf ``False then some false else none
@@ -465,13 +646,13 @@ def lemmasOf (call : TSyntax `tactic) : Array (TSyntax ``Lean.Parser.Tactic.simp
   | `(tactic| simp only [$lemmas,*]) => lemmas.getElems.map (⟨·.raw⟩)
   | _ => #[]
 
-/-- Run the rule with these definitions, and prove it. -/
-elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
+/-- The code that the steps go through, the lemmas for values, and those for bytes. -/
+def prepare (lemmas : Array Syntax) : TacticM (NameSet × Array (TSyntax ``Lean.Parser.Tactic.simpLemma) × Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := do
   let env ← getEnv
   let mut code : NameSet := {}
   let mut values : Array (TSyntax ``Lean.Parser.Tactic.simpLemma) := #[]
-  for l in lemmas.getElems do
-    let steps ← match l with
+  for l in lemmas do
+    let steps ← match (⟨l⟩ : TSyntax ``Lean.Parser.Tactic.simpLemma) with
       | `(Lean.Parser.Tactic.simpLemma| $x:ident) => do
         let some n ← observing? (realizeGlobalConstNoOverload x) | pure none
         let some (.defnInfo info) := env.find? n | pure none
@@ -480,13 +661,7 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
       | _ => pure none
     match steps with
     | some n => code := code.insert n
-    | none => values := values.push l
-  if (← getMainTarget).isAppOf ``Exists then
-    -- More passes than a loop with a constant limit usually has.
-    evalTactic (← `(tactic| refine ⟨12, ?_⟩))
-  -- The rule itself is a step even if it only returns a bool.
-  if let some (_, lhs, _) := (← instantiateMVars (← getMainTarget)).eq? then
-    if let some n := lhs.getAppFn.constName? then code := code.insert n
+    | none => values := values.push ⟨l⟩
   values := values ++ lemmasOf (← `(tactic| simp only [
     has_cons', has_filter', has_nil', get_cons, get_union, get_filter, get_nil, eq_self, ↓reduceIte, ne_eq,
     not_true_eq_false, not_false_eq_true, decide_true, decide_false, decide_eq_true_eq, Bool.not_true,
@@ -502,32 +677,55 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
   -- apart. Omega decides many small questions there, which takes long if the steps
   -- lead nowhere, so that attempt has far fewer steps.
   let aboutBytes := lemmasOf (← `(tactic| simp only [
-    knownIf, wordInt, smaller, larger, natInt, List.cons_append, BitVec.reduceToNat, BitVec.reduceShiftLeft,
+    List.cons.injEq, absentByte, takeWhole, maskedWord, maskedBelow, cast_positive, knownIf, wordInt, smaller, larger, natInt, List.cons_append, BitVec.reduceToNat, BitVec.reduceShiftLeft,
     BitVec.zero_shiftLeft, BitVec.or_zero, BitVec.zero_or, Nat.min_self, cast_min', cast_sub',
     List.length_replicate, List.length_nil, List.length_cons, List.length_append, List.length_take,
     List.length_drop, List.length_set, bytes2, bytes4, bytes8, List.take_succ_cons, List.drop_succ_cons,
     List.take_zero, List.set_cons_zero, List.set_cons_succ, List.drop_zero, List.take_nil, List.drop_nil,
     List.nil_append, List.append_nil, List.getElem?_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
     List.length_eq_zero_iff, List.isEmpty_iff, Int.toNat_zero, Int.toNat_natCast, Int.natCast_add,
-    Int.natCast_zero, Int.sub_zero, Nat.sub_zero, List.getElem?_take, List.getElem?_drop, List.reduceReplicate]))
-  let attempt (lemmas : Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) (limit : Nat) (largest : Option Nat := none) : TacticM Unit := do
-    let { ctx, simprocs, .. } ← mkSimpContext (← `(tactic| simp only [$lemmas,*])) (eraseLocal := false)
-    let g ← getMainGoal
-    let saved ← saveState
-    let used ← IO.getNumHeartbeats
-    -- Lean checks the lemmas that tactics add in the background. If it refused one
-    -- there after this attempt has failed, the whole proof would fail.
-    try
-      withOptions (Elab.async.set · false) <| withCurrHeartbeats <| tryCatchRuntimeEx
-        (withTheReader Core.Context ({ · with maxHeartbeats := limit * 1000 }) do
-          setGoals (← Rules.run { ctx, procs := simprocs, code, largest } g 4000))
-        (fun _ => throwError "no proof")
-      Tactic.done
-    catch e =>
-      saved.restore
-      -- The next attempts have as many steps as without this one.
-      IO.setNumHeartbeats used
-      throw e
-  try attempt values 100000 catch _ => attempt (values ++ aboutBytes) 20000 (some 2000000)
+    Int.natCast_zero, Int.sub_zero, Nat.sub_zero, List.getElem?_take, List.getElem?_drop, List.getElem?_set, List.getElem?_append, List.reduceReplicate]))
+  return (code, values, aboutBytes)
+
+/-- Try `search` with these lemmas. If it fails, nothing changes. -/
+def attempt (code : NameSet) (lemmas : Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) (limit : Nat) (largest : Option Nat := none)
+    (search : Rules → MVarId → TacticM (List MVarId) := fun r g => r.run g 4000) : TacticM Unit := do
+  let { ctx, simprocs, .. } ← mkSimpContext (← `(tactic| simp only [$lemmas,*])) (eraseLocal := false)
+  let g ← getMainGoal
+  let saved ← saveState
+  let used ← IO.getNumHeartbeats
+  -- Lean checks the lemmas that tactics add in the background. If it refused one
+  -- there after this attempt has failed, the whole proof would fail.
+  try
+    withOptions (Elab.async.set · false) <| withCurrHeartbeats <| tryCatchRuntimeEx
+      (withTheReader Core.Context ({ · with maxHeartbeats := limit * 1000 }) do
+        setGoals (← search { ctx, procs := simprocs, code, largest } g))
+      (fun _ => throwError "no proof")
+    Tactic.done
+  catch e =>
+    saved.restore
+    -- The next attempts have as many steps as without this one.
+    IO.setNumHeartbeats used
+    throw e
+
+/-- Run the rule with these definitions, and prove it. With `long`, the attempt
+that knows about bytes gets more steps. -/
+elab "run_steps " long:(&"long ")? "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
+  let (code, values, aboutBytes) ← prepare lemmas.getElems
+  if (← getMainTarget).isAppOf ``Exists then
+    -- More passes than a loop with a constant limit usually has.
+    evalTactic (← `(tactic| refine ⟨12, ?_⟩))
+  -- The rule itself is a step even if it only returns a bool.
+  let mut code := code
+  if let some (_, lhs, _) := (← instantiateMVars (← getMainTarget)).eq? then
+    if let some n := lhs.getAppFn.constName? then code := code.insert n
+  let bytes := values ++ aboutBytes
+  let env ← getEnv
+  if code.any fun n => ((env.find? n).bind (·.value?)).any (·.sizeWithoutSharing > 200000) then
+    -- A long function without loops, as one that writes the 26 characters of an
+    -- id. Its checks all need these facts, so nothing else can work.
+    attempt code bytes 150000 (some 4000000)
+  else
+    try attempt code values 100000 catch _ => attempt code bytes (if long.isSome then 100000 else 20000) (some 2000000)
 
 end RuleSteps

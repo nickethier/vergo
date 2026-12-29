@@ -22,6 +22,9 @@ const (
 
 // structPointer returns the struct type that a pointer of type t points to.
 func structPointer(t types.Type) *types.Named {
+	if isLocation(t) {
+		return nil // Its fields say nothing that a model could use.
+	}
 	ptr, ok := types.Unalias(t).(*types.Pointer)
 	if !ok {
 		return nil

@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 type temporalReport struct {

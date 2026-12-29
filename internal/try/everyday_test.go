@@ -15,6 +15,7 @@ const everydayCode = `package pay
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 func Path(bucket, dir, file string) string { return bucket + "/" + dir + "/" + file }
@@ -87,6 +88,11 @@ func Remove(members []Member, id string) []Member {
 	return slices.Delete(members, i, i+1)
 }
 
+func HoldTime(s string) time.Duration {
+	d, _ := time.ParseDuration(s)
+	return d
+}
+
 func Weigh(xs []uint8) (n int) {
 	for _, x := range xs {
 		n += int(x)
@@ -136,6 +142,7 @@ func RuleTest(vars map[string]string) bool { return pay.Test(vars) }
 func RuleRemoved(members []pay.Member, id string) bool {
 	return !slices.Contains(pay.Remove(members, id), pay.Member{ID: id})
 }
+func RuleHoldTime(s string) bool { return pay.HoldTime(s) >= 0 }
 func RuleWeigh(xs, ys []uint8) bool {
 	return len(xs) != len(ys) || slices.Equal(xs, ys) || pay.Weigh(xs) != pay.Weigh(ys)
 }
@@ -150,7 +157,7 @@ func TestEverydayRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found.Rules) != 15 {
+	if len(found.Rules) != 16 {
 		t.Fatalf("found %d rules", len(found.Rules))
 	}
 	search := func(seed uint64) map[string]string {
@@ -172,6 +179,7 @@ func TestEverydayRules(t *testing.T) {
 	for name, want := range map[string]string{
 		"RuleStripTwice": `RuleStripTwice(s="https://https://")`,
 		"RuleOrderRef":   `RuleOrderRef(s="order-eu")`,
+		"RuleHoldTime":   `RuleHoldTime(s="-3m")`,
 		"RuleHost":       `RuleHost(address="@@")`,
 		"RuleShipping":   "RuleShipping(weight=2500, cents=7500)",
 		"RuleBulk":       "RuleBulk(price=249.95)",

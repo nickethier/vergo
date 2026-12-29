@@ -221,3 +221,37 @@ func class(err error) bool {
 		}
 	}
 }
+
+// A rule can write to a list that it gets, unless another input can share its
+// memory.
+func TestRuleWritesInput(t *testing.T) {
+	const put = `package pay
+
+func Put(b []byte, i int) {
+	if i >= 0 && i < len(b) {
+		b[i] = 1
+	}
+}
+`
+	rule := func(name, inputs string) string {
+		return "func Rule" + name + "(" + inputs + ") bool {\n\tPut(b, i)\n\treturn i < 0 || i >= len(b) || b[i] == 1\n}\n"
+	}
+	dir := rulesModule(t, map[string]string{"put.go": put, "put_test.go": "package pay\n\ntype Box struct{ Body []byte }\ntype Octet byte\n\n" +
+		rule("Alone", "b []byte, i int") + rule("Text", "b []byte, i int, s string") + rule("Numbers", "b []byte, i int, xs []uint16") +
+		rule("Two", "b, c []byte, i int") + rule("Any", "b []byte, i int, x any") + rule("Error", "b []byte, i int, err error") +
+		rule("Pointer", "b []byte, i int, p *byte") + rule("Arrays", "b []byte, i int, xs [][2]byte") +
+		rule("Nested", "b []byte, i int, xs map[string][]byte") + rule("Struct", "b []byte, i int, x Box") + rule("Named", "b []byte, i int, xs []Octet")})
+	report, err := Rules(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := map[string]bool{"RuleAlone": true, "RuleText": true, "RuleNumbers": true}
+	if len(report.Rules) != 11 {
+		t.Fatalf("found %d rules", len(report.Rules))
+	}
+	for _, r := range report.Rules {
+		if got := r.Status == RuleReady; got != ready[r.Name] {
+			t.Errorf("%s: %s %+v", r.Name, r.Status, r.Issue)
+		}
+	}
+}

@@ -541,13 +541,13 @@ Use the [response helper](../specs/README.md) to count eligible decisions
 after a trigger. Require independent witnesses for startup, pending recovery
 and completion. A bounded deadline cannot force the scheduler to act.
 
-The [experimental TLC runner](../internal/quint/temporal.md) checks one
+The [experimental TLC runner](../pkg/shared/quint/temporal.md) checks one
 named temporal property of a finite model. Run these controls in the
 Vergo checkout. The second command should exit 1 with a two-state loop.
 
 ```sh
-vergo temporal -spec internal/quint/testdata/scheduler.qnt -property healthy
-vergo temporal -spec internal/quint/testdata/scheduler.qnt -property faulty -step mutant --json
+vergo temporal -spec pkg/shared/quint/testdata/scheduler.qnt -property healthy
+vergo temporal -spec pkg/shared/quint/testdata/scheduler.qnt -property faulty -step mutant --json
 ```
 
 Inspect the exact fairness formula and step action together. The scheduler

@@ -67,6 +67,7 @@ theorem proved : Contract := by
 
 ```sh
 cd testdata/conformance/m43_range
+export GOWORK=off
 ../../../vergo obligations -profile auto -coverage -func Sum -contract Goal.lean
 ../../../vergo check -profile auto -coverage -func Sum -contract Goal.lean -proof GoalProof.lean
 ```

@@ -174,6 +174,8 @@ func run(write bool, since string, native bool, only string) error {
 func build(dir, output string) error {
 	cmd := exec.Command("go", "build", "-o", output, "./cmd/vergo")
 	cmd.Dir = dir
+	// The go.work of the checkout has the library, unlike buildContext.
+	cmd.Env = append(os.Environ(), "GOWORK=")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build vergo: %w\n%s", err, out)
 	}

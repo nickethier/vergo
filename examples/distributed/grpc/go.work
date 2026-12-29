@@ -1,0 +1,4 @@
+// Keeps the go.work of the repository from applying here.
+go 1.26.0
+
+use .

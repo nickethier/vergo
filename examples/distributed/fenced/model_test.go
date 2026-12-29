@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // Constrain the real actions to one schedule. Keep the enabling sets so

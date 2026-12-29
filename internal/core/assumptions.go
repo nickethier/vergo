@@ -28,6 +28,7 @@ const (
 	searchTrust       = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
 	cloneTrust        = " calls maps.Clone, whose code is part of Go's runtime. Vergo did not translate it. It assumes that it returns a new map with the same entries, or nil for nil."
 	readAllTrust      = " calls io.ReadAll on a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns all bytes that the reader has left, and no error."
+	sliceTrust        = " uses slices.Insert, slices.Compact or slices.CompactFunc. Vergo did not translate their code, which depends on the capacity of a slice. It checked that the code is the known one, and used shorter code instead. It assumes that both give the same result."
 	setTrust          = " calls IndexAny, LastIndexAny or ContainsAny of package strings or bytes. Vergo did not translate their code, which uses assembly and tables of bits. It assumes that they return what a plain loop over the characters returns: the first or last position of a character that is in the set."
 	compareTrust      = " compares two strings with strings.Compare. Vergo did not translate its code, which is assembly on most platforms. It assumes that the result is -1, 0 or 1 in the order of the operators < and ==."
 	printingTrust     = " prints a value whose type Vergo does not know. It assumes that the String, Error, GoString or Format method of such a value returns and changes nothing."
@@ -161,6 +162,8 @@ func trustedCode(assumption string) string {
 		return "io.ReadAll on an io.LimitedReader that reads from a bytes.Reader or a strings.Reader returns as many bytes as the limit allows, or all that the reader has left, and no error. Vergo did not translate its code."
 	case strings.HasSuffix(assumption, readStructTrust):
 		return "binary.Read for a struct reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing. Vergo did not translate its code."
+	case strings.HasSuffix(assumption, sliceTrust):
+		return "slices.Insert, slices.Compact and slices.CompactFunc do what Go documents. Vergo did not translate their code, which depends on the capacity of a slice. It used shorter code with the same result."
 	case strings.HasSuffix(assumption, printingTrust):
 		return "Printing a value from code that Vergo did not see is harmless: the String, Error, GoString or Format method of the value returns and changes nothing."
 	case strings.HasSuffix(assumption, FormattedText):
@@ -434,6 +437,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedReadStruct != 0 {
 		out["erased."+path+".binary.Read"] = path + readStructTrust
 	}
+	if p.Erased&erasedSlices != 0 {
+		out["erased."+path+".slices"] = path + sliceTrust
+	}
 	if p.Erased&erasedPrinting != 0 {
 		out["erased."+path+".printing"] = path + printingTrust
 	}
@@ -536,6 +542,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 					out[zoneType] = "unique.Handle equality is token equality. The immutable net/netip sentinels z0, z4, z6noz are 0, 1, 2. Other zones have distinct tokens above 2."
 				}
 			}
+		}
+		if p.asksZones() {
+			out[zoneKey] = zoneAssumption
 		}
 		if root && p.trustsErrors() {
 			out[TrustedErrorsKey] = TrustedErrors

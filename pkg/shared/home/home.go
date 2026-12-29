@@ -1,4 +1,8 @@
 // Package home names the directory where Vergo keeps the tools it installs.
+//
+// This package is not for use by other modules. It is here because both the
+// vergo command and the library for model tests need it, and any release can
+// change it without notice.
 package home
 
 import (

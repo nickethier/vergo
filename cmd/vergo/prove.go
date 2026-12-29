@@ -355,6 +355,11 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 // detailedProof returns the proof that follows the quick one, and the libraries
 // that it imports.
 func detailedProof(p *core.Program, model, contract string, root core.RenderInterface) (string, libraries) {
+	proof, library := detailedAttempts(p, model, contract, root)
+	return withTimes(model, proof, library)
+}
+
+func detailedAttempts(p *core.Program, model, contract string, root core.RenderInterface) (string, libraries) {
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
@@ -376,11 +381,23 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 		// time for the second attempt, which assumes that.
 		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 400000\n", 1)
 	}
+	if packsBytes(model) && calculatesLengths(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+		// An offset such as off+2 wraps around in a slice that is too long. Leave
+		// time for the attempt without those.
+		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 200000\n", 1)
+	}
 	proof, library = withLinkedTypes(model, proof, library)
 	proof, library = withWords(p, model, contract, proof, library)
 	proof, library = withProducts(p, model, contract, proof, library)
+	if p.HasLongBlock() {
+		// Attempts that unfold all of it only cost time. If the rule needs short
+		// texts, a second proof follows.
+		proof = maxHeartbeats.ReplaceAllString(proof, "set_option maxHeartbeats 200000\n")
+	}
 	return withSteps(model, contract, proof, library, false)
 }
+
+var maxHeartbeats = regexp.MustCompile(`set_option maxHeartbeats \d+\n`)
 
 // proveModel looks for a proof of a rule with the given model. The proof assumes
 // that no string or slice of the input is longer than any computer can hold, if
@@ -402,8 +419,8 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		return
 	}
 	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof}
-	if root.Adapter == "fuel-step" {
-		// The quick proof knows nothing about loops.
+	if root.Adapter == "fuel-step" || p.HasLongBlock() {
+		// The quick proof knows nothing about loops, and a long block takes all its steps.
 		fallback.After = ""
 	}
 	proof, library := detailedProof(p, model, contract, root)
@@ -463,7 +480,11 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 			if again() {
 				return
 			}
-			r.fail("no_automatic_proof", "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help.", nil)
+			message := "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help."
+			if usesDates(model) {
+				message += dateHint
+			}
+			r.fail("no_automatic_proof", message, nil)
 			r.Reason.Step = at
 			return
 		}
@@ -718,6 +739,23 @@ func joinedTexts(model string) string {
 `
 }
 
+// movedElements is an attempt for rules about where an element is in a list that
+// code puts together, such as the result of slices.Insert. It finds the part
+// that each position belongs to, and compares positions instead of elements.
+func movedElements(model, contract string) string {
+	if !strings.Contains(model, "]?") {
+		return ""
+	}
+	return `  | attempt (
+      (try simp only [Int.toNat_zero, List.drop_zero] at *)
+      (repeat' split_if) <;> (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+        List.getElem?_append, List.getElem?_drop, List.getElem?_take, List.getElem?_singleton, Option.getD_some, Option.getD_none,
+        true_and, Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *) <;>
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `] at *) <;>
+      first | settle | (apply decide_eq_true; congr 2; settle))
+`
+}
+
 // writesNumbers reports whether the code formats a number with fmt.Sprintf.
 func writesNumbers(model string) bool { return strings.Contains(model, "def decimal ") }
 
@@ -810,10 +848,10 @@ func arithmeticProof(model, contract string) (string, libraries) {
 	}
 	cases, last := splitCases(model, contract, settle), ""
 	if usesTimes(model) {
-		first = timeCalls(cases) + first
+		first = timeCalls(model, cases) + first
 	}
 	if readsJoinedTexts(model) {
-		last = quickAttempts(model)
+		last = quickAttempts(model) + movedElements(model, contract)
 	}
 	return ruleProofWith(model, contract, imports, first+searches+cutTexts(model, cases)+"  | attempt (\n"+cases+`)
   | attempt (simp_all <;> grind; done)
@@ -1087,7 +1125,7 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 		lemmas += answerListFacts
 	}
 	if imports != "" && usesTimes(model) {
-		lemmas += timeFacts(model)
+		names, lemmas = append(names, timeNames(model)...), lemmas+timeFacts(model)
 	}
 	if ordersFloats(model) {
 		names = append(names, floatOrders...)

@@ -80,6 +80,7 @@ core TestHeldSlices 497
 core TestHexadecimalTexts 244
 core TestImageRectangleRecords 18
 core TestIndexTypes 41
+core TestInsertAndCompact 110
 core TestInsertionSortOrderedLean 10
 core TestInstalledCuts 12
 core TestIntArithmeticInvariant 16
@@ -394,6 +395,7 @@ vergo TestConformanceTestOnlyDependencyStalesReceipt 11
 vergo TestConstantLoopRules 41
 vergo TestConversionRules 188
 vergo TestConvertedListRules 105
+vergo TestDateRules 250
 vergo TestDeclarationIsolation 4
 vergo TestDemo 18
 vergo TestDirectLibraryRules 90
@@ -428,10 +430,12 @@ vergo TestLargestElementRules 85
 vergo TestLinkedCode 289
 vergo TestLinkedRules 51
 vergo TestListRules 151
+vergo TestLongBlockRules 100
 vergo TestLoopRules 205
 vergo TestLowerBound 14
 vergo TestLowerRules 565
 vergo TestMachineCLI 30
+vergo TestMessageStepRules 60
 vergo TestModelClaimScope 10
 vergo TestModuleQuota 11
 vergo TestMoveCLI 16
@@ -488,6 +492,7 @@ vergo TestRoundSource 8
 vergo TestRulesCommand 7
 vergo TestScanComposition 23
 vergo TestScanContracts 29
+vergo TestScheduleRules 300
 vergo TestSealedRules 107
 vergo TestSearchRules 63
 vergo TestSetupBuildsLibrary 5
@@ -549,3 +554,4 @@ vergo TestWholeNumberRules 130
 vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207
+vergo TestZoneRules 200

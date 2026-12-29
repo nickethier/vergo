@@ -119,7 +119,7 @@ In a rule, pass `nil` for a pointer such as `*slog.Logger`, as in `NewCache(nil,
 - A call of a function that a local struct holds in a field, if the code changes the struct after it makes it. Vergo [follows other structs with functions](#pass-a-function), such as `Option{apply: f}`.
 - An option that keeps a function, as in `WithHook(f)`.
 
-`time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. It rejects `==` on two times, because that compares their locations, and methods such as `Year` and `Format`, which read it. [Milestone 102](milestones/milestone-102.md) has examples.
+`time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. Outside a rule, it rejects `==` on two times, because that compares their locations, and methods such as `Year`, which read it. [Rules about times](rules.md#rules-about-times) can use both. `Format` and `time.Parse` have no model. [Milestone 102](milestones/milestone-102.md) has examples.
 
 The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](milestones/milestone-102.md) extends it to results, and [Milestone 115](milestones/milestone-115.md) to what code can store.
 
@@ -146,7 +146,7 @@ A proof covers the type arguments of that model and no others.
 These have no model:
 
 - A type declared inside a generic function.
-- Functions that change the elements of a slice of strings or structs, unless they only [sort, reverse or compact it](#sort-a-slice). `slices.Concat` and `slices.Insert` have no model for these types either.
+- Functions that change the elements of a slice of strings or structs, unless they only [sort, reverse or compact it](#sort-a-slice). `slices.Concat` has no model for these types either.
 - A generic type that refers to itself, if the function reads that field.
 
 [Milestone 101](milestones/milestone-101.md) has examples and proofs.
@@ -308,7 +308,7 @@ func readSize(r io.Reader) (uint32, error) {
 | `io.LimitReader(r, n)`, also with `io.ReadAll` | Yes, for such a reader |
 | `binary.Read(r, order, &x)` | Yes, if `x` is a number, a Boolean, or a struct of them. Not for a slice |
 | `r.(io.ByteReader)` | Yes, if Vergo knows the type of the reader |
-| A helper that writes to its slice argument, `copy`, `binary.BigEndian.PutUint16(b[2:], n)` | Yes, if the function that calls it made the slice |
+| A helper that writes to its slice argument, `copy`, `binary.BigEndian.PutUint16(b[2:], n)` | Yes, if the function that calls it made the slice, or if a rule got the slice as an input |
 | A method that appends to a slice in its struct | Yes |
 | `binary.Write`, `bufio.Reader` | No |
 
@@ -316,6 +316,7 @@ A reader of bytes in memory is a `*bytes.Reader`, a `*strings.Reader`, an `*io.L
 
 - The rule has to call a function that takes the bytes, such as `Parse(data []byte)`. Vergo does not know the reader of `readSize` on its own.
 - Each struct and each buffer that a call changes needs one name at a time. Vergo rejects `both(&c, &c)`, and a call that fills a buffer while another slice still uses its memory.
+- A rule can pass its own input as the buffer, as in `PutShelf(shelf, buf, off)`. That needs a type for the buffer that no other input can share memory with: Vergo rejects a rule that writes to one of two `[]byte` inputs, or to a `[]byte` beside an input of type `any`.
 - `io.ReadAll` with a limit and `binary.Read` for a struct are assumptions that reports name.
 - Vergo accepts functions with many reads one after the other, but often cannot prove a rule about them in time. Write rules about the parts first.
 
@@ -976,7 +977,23 @@ The function must sort its own slice, such as a copy that it made, or a slice in
 
 Floating-point numbers sort in the order of `cmp.Less`, so every NaN comes first. The numbers 0 and -0 compare as equal, and so do any two NaNs, so the model says nothing about their order.
 
-`slices.Reverse` and `slices.Compact` also change a slice of the function's own, and `sort.SearchInts`, `sort.SearchStrings` and `sort.SearchFloat64s` search in any slice. After `ys := slices.Compact(xs)`, use only `ys`. Vergo rejects code that reads the old slice `xs` again, because its elements have moved. The elements for `slices.Compact` are strings, Booleans or integers.
+`slices.Reverse` and `slices.Compact` also change a slice of the function's own, and `sort.SearchInts`, `sort.SearchStrings` and `sort.SearchFloat64s` search in any slice. After `ys := slices.Compact(xs)`, use only `ys`. Vergo rejects code that reads the old slice `xs` again, because its elements have moved. The [next section](#insert-into-a-list-and-remove-doubles) says more about `slices.Compact`.
+
+### Insert into a list and remove doubles
+
+```go
+func Moved(ids []int, at, id int) []int { return slices.Insert(slices.Clone(ids), at, id) }
+
+func RuleMovedShiftsRest(ids []int, at, id, k int) bool {
+	return at < 0 || k < at || k >= len(ids) || Moved(ids, at, id)[k+1] == ids[k]
+}
+```
+
+Vergo models `slices.Insert`, `slices.Compact` and `slices.CompactFunc` for elements of any type that it supports. It does not translate their code, which depends on the capacity of a slice. It checks that your Go has the code that it knows, uses shorter code instead, and assumes that both give the same result. Reports say so.
+
+These functions can change the list that they get. Vergo rejects code that reads the old list after the call, such as `b := slices.Insert(a, i, x)` followed by `a[i]`. Pass `slices.Clone(a)` if you still need `a`.
+
+[Milestone 132](milestones/milestone-132.md) has examples and proofs.
 
 ### Read a table
 

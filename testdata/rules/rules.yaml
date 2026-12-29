@@ -22,6 +22,7 @@ rules:
   - {name: RuleAmountOffExact, topic: interfaces}
   - {name: RuleAnnounceEach, topic: contexts and callbacks}
   - {name: RuleAnnounceNeedsSize, topic: contexts and callbacks}
+  - {name: RuleAnyBarcodeReadsBack, topic: binary messages, false: a barcode has only 24 bits}
   - {name: RuleAtoiItoa, topic: examples of real code}
   - {name: RuleAuditKeeps, topic: writing to a log}
   - {name: RuleAuditNeedsLogger, topic: writing to a log, false: a method of a nil logger panics}
@@ -30,6 +31,8 @@ rules:
   - {name: RuleBackoffCapped, topic: slices and loops}
   - {name: RuleBadHoldTimeIsZero, topic: standard library parsing}
   - {name: RuleBankKeepsTotal, topic: structs in fields}
+  - {name: RuleBarcodeKeepsRest, topic: binary messages}
+  - {name: RuleBarcodeReadsBack, topic: binary messages}
   - {name: RuleBestOfTwoNotNegative, topic: unknown dependencies}
   - {name: RuleBestOfferNotNegative, topic: unknown dependencies}
   - {name: RuleBestOfferSame, topic: unknown dependencies, false: the offers can change between two calls}
@@ -82,6 +85,7 @@ rules:
   - {name: RuleClerkCloses, topic: tables and map helpers, false: a clerk may also sell}
   - {name: RuleCloseAddsNote, topic: lists changed in place}
   - {name: RuleCloseAlwaysWorks, topic: lists changed in place, false: the ledger can miss the customer}
+  - {name: RuleClosedAllDay, topic: dates in time zones}
   - {name: RuleClosedDepot, topic: errors as values}
   - {name: RuleClosedEntryRefuses, topic: lists changed in place}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
@@ -107,6 +111,8 @@ rules:
   - {name: RuleCrateNotTooLarge, topic: shifts and bit masks}
   - {name: RuleCupRackOneMore, topic: slices and loops}
   - {name: RuleCupRackSlotsEnough, topic: slices and loops}
+  - {name: RuleDayStartsWithin, topic: dates}
+  - {name: RuleDaysInMonth, topic: dates}
   - {name: RuleDebugIsOptIn, topic: map arguments}
   - {name: RuleDedupeShortens, topic: slices and loops}
   - {name: RuleDefaultPort, topic: map arguments}
@@ -219,6 +225,8 @@ rules:
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
   - {name: RuleInterfaceAssert, topic: examples of real code}
   - {name: RuleInvoiceDistinct, topic: strings}
+  - {name: RuleInvoiceDueKeepsDate, topic: dates}
+  - {name: RuleInvoiceSameDay, topic: dates, false: the month after 31 January has no 31st}
   - {name: RuleJoinLonger, topic: lists and recursion}
   - {name: RuleJoinWaits, topic: lists and recursion}
   - {name: RuleKeywordsKeepOld, topic: slices and loops}
@@ -247,6 +255,7 @@ rules:
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
+  - {name: RuleLineupKeepsAll, topic: insert and compact}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
   - {name: RuleLoader, topic: examples of real code}
@@ -274,6 +283,12 @@ rules:
   - {name: RuleMissingNotInStock, topic: maps that a function builds}
   - {name: RuleMissingNotRetried, topic: errors as values}
   - {name: RuleMixInt, topic: examples of real code}
+  - {name: RuleMovedAddsOne, topic: insert and compact}
+  - {name: RuleMovedIsThere, topic: insert and compact}
+  - {name: RuleMovedKeepsFront, topic: insert and compact}
+  - {name: RuleMovedKeepsNumber, topic: insert and compact}
+  - {name: RuleMovedPushesBack, topic: insert and compact}
+  - {name: RuleMovedShiftsRest, topic: insert and compact}
   - {name: RuleMultiOption, topic: examples of real code}
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleMutateSplit, topic: examples of real code}
@@ -300,9 +315,14 @@ rules:
   - {name: RuleNoteWithinLimit, topic: binary messages}
   - {name: RuleNumberSwitchesOn, topic: strings}
   - {name: RuleOfferInRange, topic: unknown dependencies}
+  - {name: RuleOncePerMomentSameLength, topic: insert and compact, false: two equal times in a row become one}
+  - {name: RuleOncePerMomentShortens, topic: insert and compact}
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
   - {name: RuleOpenAccountInCredit, topic: constructors}
+  - {name: RuleOpenAllDay, topic: dates in time zones}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
+  - {name: RuleOpenOrClosed, topic: dates in time zones}
+  - {name: RuleOpensInZone, topic: dates in time zones}
   - {name: RuleOrderDateFixed, topic: strings, false: a year can have more than four digits}
   - {name: RuleOrderDateLength, topic: strings}
   - {name: RuleOrderFilesDiffer, topic: strings}
@@ -484,6 +504,7 @@ rules:
   - {name: RuleSheetStart, topic: tables and map helpers}
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
+  - {name: RuleShelfReadsBack, topic: binary messages}
   - {name: RuleShelfShortens, topic: slices and loops}
   - {name: RuleShelfSlotsDiffer, topic: shifts and bit masks}
   - {name: RuleShelfStartsWithName, topic: text built in pieces}
@@ -491,6 +512,10 @@ rules:
   - {name: RuleShipNeedsItems, topic: contexts and callbacks}
   - {name: RuleShipStoresItems, topic: contexts and callbacks, false: the store can return without calling the function}
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
+  - {name: RuleShipsLater, topic: dates}
+  - {name: RuleShipsOnOpenDay, topic: dates}
+  - {name: RuleShopDateIsADate, topic: dates in time zones}
+  - {name: RuleShopDateIsUTC, topic: dates in time zones, false: the shop can be in another time zone}
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleShortTitleIsText, topic: strings}
@@ -533,6 +558,7 @@ rules:
   - {name: RuleSupplierNamesFew, topic: unknown dependencies, false: the offers can change between two calls}
   - {name: RuleSurchargeNotNegative, topic: functions as values, false: a very large price wraps around}
   - {name: RuleTableAdd, topic: examples of real code}
+  - {name: RuleTagKeepsShelf, topic: binary messages}
   - {name: RuleTagLineOfTwo, topic: text built in pieces}
   - {name: RuleTagLineStarts, topic: text built in pieces}
   - {name: RuleTagLinkNoAmpersand, topic: standard library parsing, false: PathEscape keeps the character &}
@@ -597,6 +623,12 @@ rules:
   - {name: RuleVarNull, topic: examples of real code}
   - {name: RuleVisitCounted, topic: lists changed in place}
   - {name: RuleVisitKeepsLatest, topic: times}
+  - {name: RuleVoucherCodeLength, topic: examples of real code}
+  - {name: RuleVoucherCodePlain, topic: examples of real code}
+  - {name: RuleVoucherLinkLength, topic: examples of real code}
+  - {name: RuleVoucherLinkOfShop, topic: examples of real code}
+  - {name: RuleVoucherNeedsSpace, topic: examples of real code}
+  - {name: RuleVoucherNeverStartsWithZ, topic: examples of real code, false: the first five bits can be 31}
   - {name: RuleWaitCancel, topic: examples of real code}
   - {name: RuleWeightClassGrows, topic: package variables}
   - {name: RuleWeightClassInRange, topic: package variables}

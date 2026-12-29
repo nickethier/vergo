@@ -59,7 +59,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
 
-`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`. The time proofs also show that `Time.Add`, `Time.UTC`, `time.Unix` and `time.UnixMilli` return a well-formed time, whose nanoseconds are below one billion. Vergo assumes this of the times that a rule gets as input.
+`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `time/dates.lean` does this for the functions that use the calendar, such as `time.Date` and `AddDate`. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`. The time proofs also show that `Time.Add`, `Time.UTC`, `time.Unix` and `time.UnixMilli` return a well-formed time, whose nanoseconds are below one billion. Vergo assumes this of the times that a rule gets as input.
 
 ## An edited copy of ParseAddr
 

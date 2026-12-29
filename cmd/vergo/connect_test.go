@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func TestConnectNames(t *testing.T) {
@@ -234,7 +234,7 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 	}
 
 	// Every kind of type must give a file that compiles.
-	for _, spec := range []string{"internal/quint/testdata/steps.qnt", "examples/distributed/fenced/verify/joint.qnt"} {
+	for _, spec := range []string{"pkg/shared/quint/testdata/steps.qnt", "examples/distributed/fenced/verify/joint.qnt"} {
 		data := readModuleFile(t, repo, spec)
 		data = strings.ReplaceAll(data, `"../../../../specs/`, `"./`)
 		writeModuleFile(t, root, "types/"+filepath.Base(spec), data)

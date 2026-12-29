@@ -100,7 +100,7 @@ gh api repos/leanprover/lean4/releases/tags/v4.22.0 --jq '.assets[] | [.name, .s
 
 ## For maintainers: changing the Quint version
 
-Update the versions in [`internal/quint/bundle.go`](../internal/quint/bundle.go) and the sizes and digests in [`internal/quint/release`](../internal/quint/release/release.go). The evaluator version must be the one that the Quint release asks for, `QUINT_EVALUATOR_VERSION` in its source. Compare the digests with GitHub's:
+Update the versions in [`pkg/shared/quint/bundle.go`](../pkg/shared/quint/bundle.go) and the sizes and digests in [`internal/quint/release`](../internal/quint/release/release.go). The evaluator version must be the one that the Quint release asks for, `QUINT_EVALUATOR_VERSION` in its source. Compare the digests with GitHub's:
 
 ```sh
 gh api repos/quint-co/quint/releases/tags/v0.35.0 --jq '.assets[] | [.name, .size, .digest] | @tsv'

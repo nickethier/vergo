@@ -226,7 +226,7 @@ func discover(tests build) (units []unit, binaries map[string]binary, cleanup fu
 	// go test vets what it compiles, but go test -c does not.
 	packages := tests.packages
 	if len(packages) == 0 {
-		packages = []string{"./..."}
+		packages = []string{"./...", "./pkg/..."} // pkg is a module of its own
 	}
 	flags := []string{"-tags=" + tests.tags, "-race=" + strconv.FormatBool(tests.race)}
 	if _, err := command("go", slices.Concat([]string{"vet"}, flags, packages)...); err != nil {

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/check"
-	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // The full evidence for a check is mostly digests. Verify and status show only

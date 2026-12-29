@@ -262,6 +262,9 @@ func pointerSkips(rules fieldRules) *skipSet {
 
 // models reports whether a record for struct holder can have a field of type t.
 func (s *skipSet) models(holder, t types.Type) bool {
+	if s.zones && isLocation(t) {
+		return true
+	}
 	if s.values {
 		switch t.Underlying().(type) {
 		case *types.Slice, *types.Map:

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/examples/concurrent/lease"
-	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 const (
