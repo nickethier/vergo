@@ -43,11 +43,7 @@ func Total(c Config) int {
 
 type Tree struct{ Kids map[string]Tree }
 
-func (t Tree) Leaf() bool { return len(t.Kids) == 0 }
-
-type Lists struct{ Of map[string][]string }
-
-func (l Lists) Has(key string) bool { return len(l.Of[key]) > 0 }
+func (t Tree) Leaf(name string) bool { return len(t.Kids[name].Kids) == 0 }
 
 // Stamp writes to a map behind a pointer that may be nil.
 func Stamp(c *Config) string {

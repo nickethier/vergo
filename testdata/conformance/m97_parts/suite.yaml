@@ -3,7 +3,7 @@ name: m97_parts
 features: [type.pointer, type.struct, func.call, func.method]
 packages:
   - path: example.org/vergo/conformance/m97
-    candidates: [Buffer.next, Cursor.ReadByte, Cursor.left, Cursor.limit, Cursor.next, Cursor.pair, Cursor.present, Cursor.self, Cursor.skip, Decoder.Limit, Decoder.Mixed, Decoder.Next, Decoder.Pair, Decoder.Present, Decoder.Rewind, Decoder.Skip, Decoder.Sum, Decoder.Then, Decoder.Two, Frame.read, Cursor.at, Again, Deep, Handed, Local, Number, skipTwo]
+    candidates: [Buffer.next, Cursor.ReadByte, Cursor.left, Cursor.limit, Cursor.next, Cursor.pair, Cursor.present, Cursor.self, Cursor.skip, Decoder.Limit, Decoder.Mixed, Decoder.Next, Decoder.Pair, Decoder.Present, Decoder.Rewind, Decoder.Skip, Decoder.Sum, Decoder.Then, Decoder.Two, Frame.read, Cursor.at, Again, Deep, Handed, Local, Number, skipTwo, move]
     blockers:
       - selector: Both.Copy
         code: unsupported_operation
@@ -47,9 +47,6 @@ packages:
       - selector: Unordered
         code: unsupported_operation
         feature: func.call
-      - selector: move
-        code: unsupported_operation
-        feature: type.struct
       - selector: skipThen
         code: unsupported_callee
         feature: func.method

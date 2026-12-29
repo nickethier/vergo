@@ -3,20 +3,14 @@ name: m104_sorting
 features: [func.call, func.closure, type.slice, type.struct]
 packages:
   - path: example.org/vergo/conformance/m104
-    candidates: [Table.Sort, Board, Letters, Lowest, Near, Numbers, Ranked, Ranking, Settled, SortInts, Ties, Words, byPoints, places, points, rowsOf]
+    candidates: [Table.Sort, Board, ByCompare, Floats, Letters, Lowest, Near, Numbers, Ranked, Ranking, Settled, SortInts, Ties, Words, byPoints, places, points, rowsOf]
     blockers:
-      - selector: ByCompare
-        code: unsupported_callee
-        feature: func.call
       - selector: Caller
         code: unsupported_extraction
         feature: type.slice
       - selector: Changing
         code: unsupported_operation
         feature: type.slice
-      - selector: Floats
-        code: unsupported_callee
-        feature: func.call
       - selector: Other
         code: unsupported_operation
         feature: type.slice
@@ -38,8 +32,8 @@ challenges:
     target: sort-ints
     func: "SortInts"
     file: probes.go
-    old: "slices.Sort(ys)"
-    new: "slices.SortFunc(ys, func(a, b int) int { return b - a })"
+    old: "\tslices.Sort(ys)\n"
+    new: "\tslices.SortFunc(ys, func(a, b int) int { return b - a })\n"
     witness: "return SortInts([]int{2, 1})[0] == 1"
   - name: turns-order
     package: example.org/vergo/conformance/m104

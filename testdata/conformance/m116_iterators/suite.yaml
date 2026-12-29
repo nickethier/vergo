@@ -3,7 +3,7 @@ name: m116_iterators
 features: [stmt.range_func, func.closure, stmt.range_map, type.map]
 packages:
   - path: example.org/vergo/conformance/m116
-    candidates: [EmptyPart, Fees, Moved, Odd, Pairs, Repeated, Resumed, Sum, Tags, Tickets, Weighed, tally]
+    candidates: [EmptyPart, Fees, Moved, Odd, Pairs, Repeated, Resumed, Sum, Swapped, Tags, Tickets, Weighed, tally]
     blockers:
       - selector: Every
         code: unsupported_argument
@@ -23,9 +23,6 @@ packages:
       - selector: Stopped
         code: unsupported_operation
         feature: stmt.range_map
-      - selector: Swapped
-        code: unsupported_operation
-        feature: func.closure
 challenges:
   - name: other-separator
     package: example.org/vergo/conformance/m116

@@ -12,15 +12,6 @@ func Mixed(n int) int {
 	return next()*10 + n
 }
 
-// Chosen decides which function to call.
-func Chosen(up bool, x int) int {
-	f := offset(1)
-	if up {
-		f = offset(2)
-	}
-	return f(x)
-}
-
 // Unknown gets a function from its caller. Its model is that of a call to code
 // from outside.
 func Unknown(f func(int) int, x int) int { return apply(f, x) }
@@ -47,9 +38,6 @@ func Several(n int) int {
 	}
 	return f(1)
 }
-
-// Absent calls a nil function, which panics.
-func Absent(x int) int { return apply(nil, x) }
 
 // Unordered reads a field beside a call that changes it. Go leaves the order open.
 func Unordered(n int) int {

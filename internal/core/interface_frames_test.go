@@ -59,9 +59,18 @@ func TestInterfaceFrames(t *testing.T) {
 }
 
 func TestInterfaceFramesReject(t *testing.T) {
-	for _, name := range []string{"Escape", "Indirect"} {
-		if _, err := core.Load(interfaceFrames, ".", name); err == nil {
-			t.Errorf("accepted %s", name)
+	if _, err := core.Load(interfaceFrames, ".", "Escape"); err == nil {
+		t.Error("accepted Escape")
+	}
+	// The branch chooses the function that gets the new Cell.
+	chosen, err := core.Load(interfaceFrames, ".", "Indirect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for b, want := range []uint64{1, 4} {
+		out, err := core.Execute(chosen, []core.Value{{Word: uint64(b)}})
+		if err != nil || out.Status != core.Returned || out.Results[0].Word != want {
+			t.Errorf("Indirect %d: %+v %v, want %d", b, out, err, want)
 		}
 	}
 	// Its Reader can hold unknown types elsewhere, but not here.
