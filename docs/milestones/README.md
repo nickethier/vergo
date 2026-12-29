@@ -87,3 +87,4 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 127 | [Close small library gaps](milestone-127.md) |
 | 128 | [Lists of times](milestone-128.md) |
 | 131 | [Slices that fit in a computer](milestone-131.md) |
+| 134 | [Functions with many steps in a row](milestone-134.md) |
