@@ -536,6 +536,7 @@ func (u *handedUnit) checkFill(a *handedArg, args []handedArg, i int) {
 
 // samePart reports whether one of two places is a part of the other.
 func samePart(a, b string) bool {
+	a, b = pathOf(a), pathOf(b)
 	if len(a) > len(b) {
 		a, b = b, a
 	}

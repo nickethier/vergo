@@ -66,3 +66,43 @@ func BoxedOwn(x int) int {
 	b := boxedPointer(&boxed{Xs: []int{x, 1}})
 	return b.Xs[0]*10 + b.N
 }
+
+func boxedNew(x int) *boxed { return &boxed{Xs: []int{x, 1}, N: x} }
+
+func boxedFirst(xs []int, x int) { xs[0] = x }
+
+func boxedAnd(b boxed, xs []int, x int) int {
+	xs[0] = x
+	return b.Xs[0]
+}
+
+// The copy *p shares the list with p.
+func BoxedCopy(x, y int) int {
+	p := boxedNew(x)
+	q := *p
+	boxedFirst(p.Xs, y)
+	return q.Xs[0]
+}
+
+func BoxedArgument(x, y int) int {
+	p := boxedNew(x)
+	return boxedAnd(*p, p.Xs, y)
+}
+
+func BoxedLoop(x, y int) int {
+	p := boxedNew(x)
+	var q boxed
+	for i := range 3 {
+		boxedFirst(p.Xs, y+i)
+		if i == 0 {
+			q = *p
+		}
+	}
+	return q.Xs[0]
+}
+
+func BoxedNoCopy(x, y int) int {
+	p := boxedNew(x)
+	boxedFirst(p.Xs, y)
+	return p.Xs[0]*10 + p.N
+}
