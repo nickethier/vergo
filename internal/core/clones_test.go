@@ -109,3 +109,64 @@ func TestFilledLists(t *testing.T) {
 		}
 	}
 }
+
+// Loops over maps that the code builds have to give the same result in every
+// order. The package extremes of internal/hunt/testdata compares the accepted
+// ones with compiled Go.
+func TestExtremesOfMaps(t *testing.T) {
+	const code = `package extremes
+
+type head struct{ rev int }
+type reply struct {
+	head *head
+	n    int
+}
+type replies map[string]*reply
+`
+	bodies := map[string]struct {
+		body  string
+		ready bool
+	}{
+		"Less":     {"for _, r := range s { if r.n < x { x = r.n } }", true},
+		"Deep":     {"for _, r := range s { if v := r.head.rev; x > v { x = v } }", true},
+		"Greatest": {"for _, r := range s { if x <= r.n { x = r.n } }", true},
+		"Min":      {"for _, r := range s { x = min(x, r.n) }", true},
+		"Continue": {"for _, r := range s { if r == nil { continue }; x = max(r.n, x) }", true},
+		"Pair":     {"y := 9; for _, r := range s { if r.n < x { x = r.n }; y = max(y, r.n) }; x += y", true},
+		"Other":    {"for _, r := range s { if r.n < x { x = r.n + 1 } }", false},
+		"Crossed":  {"for _, r := range s { if r.n < x { x = r.n }; if r.n > x { x = r.n } }", false},
+		"Read":     {"y := 0; for _, r := range s { if r.n < x { x = r.n }; y += x }; x = y", false},
+		"Own":      {"for _, r := range s { x = min(x, x+r.n) }", false},
+		"Else":     {"for _, r := range s { if r.n < x { x = r.n } else { x = 3 } }", false},
+		"Break":    {"for _, r := range s { if r.n > 2 { x = min(x, r.n); break } }", false},
+		"Leaves":   {"for _, r := range s { if r.n > 2 { return true } }", false},
+		"Defers":   {"defer func() { recover() }(); for _, r := range s { x = min(x, r.n) }", false},
+	}
+	var b strings.Builder
+	b.WriteString("package extremes\n\n")
+	for name, c := range bodies {
+		b.WriteString("func Rule" + name + "(ns map[string]int, x int) bool { s := make(replies); for k, n := range ns { s[k] = &reply{head: &head{n}, n: n} }; " + c.body + "; return x >= 0 }\n")
+	}
+	b.WriteString("func RuleTwice(ns map[string]int) bool { return least(ns) == least(ns) }\n")
+	b.WriteString("func least(ns map[string]int) int { x := 0; for _, n := range ns { x = min(x, n) }; return x }\n")
+	b.WriteString("func RuleTwiceLast(ns map[string]int) bool { return last(ns) == last(ns) }\n")
+	b.WriteString("func last(ns map[string]int) int { x := 0; for _, n := range ns { x = n }; return x }\n")
+	b.WriteString("func RuleStored(ns map[string]int, k string) bool { s, r := make(replies), &reply{}; for k, n := range ns { r.n += n; s[k] = r }; return s[k] == nil || s[k].n == r.n }\n")
+	bodies["Twice"], bodies["TwiceLast"], bodies["Stored"] = bodies["Min"], bodies["Own"], bodies["Own"]
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module example.com/extremes\n\ngo 1.24\n", "a.go": code, "a_test.go": b.String()} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := core.Rules(dir, nil)
+	if err != nil || len(report.Rules) != len(bodies) {
+		t.Fatalf("%d rules, %v, %v", len(report.Rules), err, report.Errors)
+	}
+	for _, r := range report.Rules {
+		if ready := r.Status == core.RuleReady; ready != bodies[strings.TrimPrefix(r.Name, "Rule")].ready {
+			t.Errorf("%s: ready %v, issue %+v", r.Name, ready, r.Issue)
+		}
+	}
+}

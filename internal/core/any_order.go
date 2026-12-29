@@ -35,7 +35,11 @@ import (
 //   - all ways to leave the loop early do the same, which does not depend on the
 //     entry, such as return false or { found = true; break }, and
 //   - what a pass changes outside of the loop is the same constant every time, or
-//     a sum of whole numbers, or the like. With a break, only what comes right before it.
+//     a sum of whole numbers, or the least or greatest value, or the like. With a
+//     break, only what comes right before it.
+//
+// A pass can also follow a pointer that may be nil if no pass leaves the loop:
+// Go then panics in every order.
 type orderCheck struct {
 	u       *copyUnit
 	loop    *ast.RangeStmt
@@ -43,10 +47,13 @@ type orderCheck struct {
 	breaks  bool
 	changes map[types.Object]string // what the loop does to each variable
 	loose   bool                    // a change that does not come right before a break
+	panics  bool                    // a pass can follow a nil pointer
+	reads   map[types.Object]int    // how often extreme values read a variable from around the loop
 }
 
 // ownMapLoop reports whether x loops over a map that a call returns or that a
-// local variable has. Parameters are for map_range.go.
+// variable declared in body has. Parameters are for map_range.go, unless
+// moreCopies.orders is set.
 func ownMapLoop(info *types.Info, x *ast.RangeStmt, body ast.Node) bool {
 	t := info.TypeOf(x.X)
 	if t == nil || x.Key != nil && x.Tok != token.DEFINE {
@@ -76,11 +83,15 @@ func foundAgain(t types.Type) bool {
 // anyOrder copies a loop over a map if its order makes no difference, or returns
 // nil.
 func (u *copyUnit) anyOrder(x *ast.RangeStmt) []ast.Stmt {
-	if !u.c.generic || !ownMapLoop(u.src.info, x, u.decl.Body) {
+	var around ast.Node = u.decl.Body
+	if u.c.more.orders {
+		around = u.decl
+	}
+	if !u.c.generic || !ownMapLoop(u.src.info, x, around) {
 		return nil
 	}
-	c := &orderCheck{u: u, loop: x, exits: map[string]bool{}, changes: map[types.Object]string{}}
-	if !c.block(x.Body.List) || len(c.exits) > 1 || c.breaks && c.loose || !c.unread() {
+	c := &orderCheck{u: u, loop: x, exits: map[string]bool{}, changes: map[types.Object]string{}, reads: map[types.Object]int{}}
+	if !c.block(x.Body.List) || len(c.exits) > 1 || c.breaks && c.loose || !c.unread() || c.panics && (len(c.exits) != 0 || defers(u.decl)) {
 		return nil
 	}
 	info, pos := u.src.info, x.Pos()
@@ -110,6 +121,17 @@ func (u *copyUnit) anyOrder(x *ast.RangeStmt) []ast.Stmt {
 	u.inner(true, func() { out.Body = u.body(x.Body) })
 	out.Body.List = append(first, out.Body.List...)
 	return []ast.Stmt{&ast.BlockStmt{Lbrace: pos, List: append(before, out), Rbrace: x.End()}}
+}
+
+// defers reports whether the code of n has a defer statement, which can recover.
+func defers(n ast.Node) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		_, ok := n.(*ast.DeferStmt)
+		found = found || ok
+		return !found
+	})
+	return found
 }
 
 // keysOf returns AnyKeys(m).
@@ -158,7 +180,7 @@ func (c *orderCheck) leaves(list []ast.Stmt) bool {
 			continue
 		}
 		o, what := c.change(x)
-		if o == nil || x.Tok != token.ASSIGN {
+		if o == nil || !strings.HasPrefix(what, "=") {
 			return false
 		}
 		if old, ok := c.changes[o]; ok && old != what {
@@ -180,6 +202,10 @@ func (c *orderCheck) stmt(s ast.Stmt) bool {
 	case *ast.BlockStmt:
 		return c.block(x.List)
 	case *ast.IfStmt:
+		if o, what := c.extreme(x); o != nil {
+			c.reads[o]++
+			return c.combines(o, what)
+		}
 		return (x.Init == nil || c.stmt(x.Init)) && c.total(x.Cond) && c.block(x.Body.List) && (x.Else == nil || c.stmt(x.Else))
 	case *ast.BranchStmt:
 		return x.Tok == token.CONTINUE && x.Label == nil
@@ -221,6 +247,10 @@ func (c *orderCheck) stmt(s ast.Stmt) bool {
 		if x.Tok != token.ASSIGN {
 			return c.total(x.Rhs[0]) && c.adds(o, what)
 		}
+		if what == "min" || what == "max" {
+			c.reads[o]++
+			return c.allTotal(ast.Unparen(x.Rhs[0]).(*ast.CallExpr).Args) && c.combines(o, what)
+		}
 		if old, ok := c.changes[o]; ok && old != what {
 			return false
 		}
@@ -234,14 +264,58 @@ func (c *orderCheck) stmt(s ast.Stmt) bool {
 // numbers wrap around, so the order of the terms makes no difference.
 func (c *orderCheck) adds(o types.Object, op string) bool {
 	b, ok := o.Type().Underlying().(*types.Basic)
-	if !ok || b.Info()&types.IsInteger == 0 {
-		return false
-	}
+	return ok && b.Info()&types.IsInteger != 0 && c.combines(o, op)
+}
+
+// combines notes a change that has the same end in every order.
+func (c *orderCheck) combines(o types.Object, op string) bool {
 	if old, ok := c.changes[o]; ok && old != op {
 		return false
 	}
 	c.changes[o], c.loose = op, true
 	return true
+}
+
+// extreme recognizes if v < least { least = v }, where least is a variable from
+// around the loop and v does not depend on it. Equal numbers or strings are the same,
+// so it can also be <=. A floating-point number can be NaN.
+func (c *orderCheck) extreme(x *ast.IfStmt) (types.Object, string) {
+	if x.Init != nil && !c.stmt(x.Init) || x.Else != nil || len(x.Body.List) != 1 {
+		return nil, ""
+	}
+	cond, ok := ast.Unparen(x.Cond).(*ast.BinaryExpr)
+	set, assigns := x.Body.List[0].(*ast.AssignStmt)
+	if !ok || !assigns || set.Tok != token.ASSIGN || len(set.Lhs) != 1 || len(set.Rhs) != 1 {
+		return nil, ""
+	}
+	info := c.u.src.info
+	o := c.outer(set.Lhs[0])
+	v := set.Rhs[0]
+	if o == nil || !ordersExactly(o.Type()) || !isPath(info, v) || usesVariable(info, v, o) || !c.total(v) {
+		return nil, ""
+	}
+	less := cond.Op == token.LSS || cond.Op == token.LEQ
+	if !less && cond.Op != token.GTR && cond.Op != token.GEQ {
+		return nil, ""
+	}
+	switch {
+	case samePath(info, cond.X, v) && samePath(info, cond.Y, set.Lhs[0]):
+	case samePath(info, cond.Y, v) && samePath(info, cond.X, set.Lhs[0]):
+		less = !less
+	default:
+		return nil, ""
+	}
+	if less {
+		return o, "min"
+	}
+	return o, "max"
+}
+
+// ordersExactly reports whether two values of type t that are not less than one
+// another are the same.
+func ordersExactly(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&(types.IsInteger|types.IsString) != 0
 }
 
 // change returns the variable from around the loop that x assigns to, and the
@@ -263,6 +337,16 @@ func (c *orderCheck) change(x *ast.AssignStmt) (types.Object, string) {
 	case token.ASSIGN:
 		if v != nil {
 			return o, "=" + v.ExactString()
+		}
+		// least = min(least, v)
+		if call, ok := ast.Unparen(x.Rhs[0]).(*ast.CallExpr); ok && ordersExactly(o.Type()) {
+			name := builtinName(c.u.src.info, call)
+			if (name == "min" || name == "max") && slices.ContainsFunc(call.Args, func(e ast.Expr) bool {
+				id, ok := ast.Unparen(e).(*ast.Ident)
+				return ok && c.u.src.info.Uses[id] == o
+			}) {
+				return o, name
+			}
 		}
 	}
 	return nil, ""
@@ -299,7 +383,8 @@ func (c *orderCheck) plain(o *types.Var) bool {
 	return u.around(o) && !u.uses.shared[o] && !u.uses.captured[o] && u.refs[o] == nil && u.states[o].state == nil && u.known[o] == nil
 }
 
-// unread reports whether the loop reads none of the variables that it changes.
+// unread reports whether the loop reads none of the variables that it changes,
+// other than to combine them with a value.
 func (c *orderCheck) unread() bool {
 	info := c.u.src.info
 	named := map[types.Object]int{}
@@ -323,7 +408,7 @@ func (c *orderCheck) unread() bool {
 		return true
 	})
 	for o := range c.changes {
-		if named[o] != 0 {
+		if named[o] != c.reads[o] {
 			return false
 		}
 	}
@@ -348,7 +433,8 @@ var totalFunctions = []string{
 	"Index", "IndexByte", "IndexRune", "LastIndex", "LastIndexByte", "ToLower", "ToUpper", "Trim", "TrimLeft", "TrimPrefix", "TrimRight", "TrimSpace", "TrimSuffix",
 }
 
-// total reports whether e always has a value, without a panic or an effect.
+// total reports whether e always has a value, without an effect, and without a
+// panic other than those that c.panics notes.
 func (c *orderCheck) total(e ast.Expr) bool {
 	info := c.u.src.info
 	if tv := info.Types[e]; tv.Value != nil || tv.IsNil() {
@@ -371,7 +457,11 @@ func (c *orderCheck) total(e ast.Expr) bool {
 		return !types.IsInterface(info.TypeOf(x.X)) && !types.IsInterface(info.TypeOf(x.Y)) && c.total(x.X) && c.total(x.Y)
 	case *ast.SelectorExpr:
 		sel := info.Selections[x]
-		return sel != nil && sel.Kind() == types.FieldVal && !sel.Indirect() && c.total(x.X)
+		if sel == nil || sel.Kind() != types.FieldVal {
+			return false
+		}
+		c.panics = c.panics || sel.Indirect()
+		return c.total(x.X)
 	case *ast.IndexExpr:
 		m, ok := info.TypeOf(x.X).Underlying().(*types.Map)
 		return ok && foundAgain(m.Key()) && c.total(x.X) && c.total(x.Index)

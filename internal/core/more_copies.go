@@ -41,12 +41,13 @@ type moreCopies struct {
 	flat   bool // It has the code of functions that change a local struct.
 	writes bool // It moves slices with stores to their elements to a struct.
 	inputs bool // It copies the structs behind the pointers that a rule gets, see own_pointers.go.
+	orders bool // It goes over maps that a function gets in the order of the model, see any_order.go.
 	shares bool // Literals for code from outside share the variables around them, see allHanded.
 }
 
 // help reports whether such a copy can differ from the original.
 func (m moreCopies) help(r copyReason) bool {
-	return m.flat && r.lends || m.writes && r.writes || m.inputs
+	return m.flat && r.lends || m.writes && r.writes || m.orders && r.orders || m.inputs
 }
 
 // lastRoot tries these copies. It returns nil if none helps. A scan looks at many
@@ -71,8 +72,9 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 		src, decl := g.errors.sources.declaration(obj)
 		inputs = decl != nil && len(src.ownInputs(decl)) != 0
 	}
-	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}} {
-		if more.flat && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) {
+	ordered := about(rangeOther, rangeTwice, "map payload", "local map type")
+	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}, {orders: true}} {
+		if more.orders && !(ordered && r.orders) || more.flat && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) {
 			continue
 		}
 		more.inputs = more.flat && inputs
