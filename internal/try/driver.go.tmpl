@@ -16,6 +16,7 @@ import (
 	vergo_os "os"
 	vergo_reflect "reflect"
 	vergo_runtime "runtime"
+	vergo_metrics "runtime/metrics"
 	vergo_slices "slices"
 	vergo_strconv "strconv"
 	vergo_strings "strings"
@@ -555,6 +556,19 @@ func vergoGoroutine() string {
 	return name + "["
 }
 
+// vergoBusy reports whether another goroutine runs or could run.
+func vergoBusy() bool {
+	counts := []vergo_metrics.Sample{{"{{"}}Name: "/sched/goroutines/running:goroutines"}, {Name: "/sched/goroutines/runnable:goroutines"}}
+	vergo_metrics.Read(counts)
+	n := uint64(0)
+	for _, c := range counts {
+		if c.Value.Kind() == vergo_metrics.KindUint64 {
+			n += c.Value.Uint64()
+		}
+	}
+	return n > 1 // This one runs too.
+}
+
 // waits reports whether the goroutine of the call c waits for a timer or for
 // another goroutine.
 func (c *vergoCall) waits() bool {
@@ -756,7 +770,6 @@ type vergoCall struct {
 	args      []vergo_reflect.Value
 	start     vergo_time.Time
 	goroutine vergo_atomic.Pointer[string]
-	patience  vergo_time.Duration
 }
 
 // vergoPatience is how long a call can wait before the search starts again with
@@ -821,12 +834,11 @@ func vergoTryIn(cfg vergoConfig, rule vergoRule, t *vergo_testing.T) (res vergoR
 				continue
 			}
 			took := vergo_time.Since(call.start)
-			if t == nil && took > call.patience {
-				call.patience *= 4 // A stack trace takes long if the stack is deep.
-				if call.waits() {
-					s.stopped.Store(true)
-					return res, true
-				}
+			// A stack trace takes long if the stack is deep, so it comes last. An
+			// earlier rule that never ends keeps the process busy.
+			if t == nil && (took > vergoPatience && !vergoBusy() || took > cfg.CallLimit) && call.waits() {
+				s.stopped.Store(true)
+				return res, true
 			}
 			if took > cfg.CallLimit {
 				select {
@@ -917,7 +929,7 @@ func (s *vergoSearch) fails(args []vergo_reflect.Value) (bad bool, why string) {
 	for _, v := range args {
 		vergoForget(v)
 	}
-	call := &vergoCall{args: args, start: vergo_time.Now(), patience: vergoPatience}
+	call := &vergoCall{args: args, start: vergo_time.Now()}
 	s.current.Store(call)
 	defer s.current.Store(nil)
 	run := func() {
