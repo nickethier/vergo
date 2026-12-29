@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// These rules are false for at least one input.
-const falseVisitorRules = `
+// A rule named RuleFalse is false for at least one input.
+const moreVisitorRules = `
 func RuleFalseVisitorTokenKept(language, token string, found bool) bool {
 	vs, ctx := visit(language, found, token)
 	return vs.Token(ctx) == token
@@ -40,6 +40,24 @@ func RuleFalseVisitorUnchanged(language, name string) bool {
 	vs.Forget(ctx, name)
 	return !vs.Changed(ctx)
 }
+
+type denied struct{}
+
+func (*denied) Error() string { return "denied" }
+
+type outcome struct{ err error }
+type outcomeKey struct{}
+
+func reach(err error) *outcome {
+	return context.WithValue(context.Background(), outcomeKey{}, &outcome{err}).Value(outcomeKey{}).(*outcome)
+}
+func asError(d *denied) error { return d }
+
+// An interface that holds a nil pointer is not nil.
+func RuleTypedNil(n int) bool      { var d *denied; return reach(asError(nil)).err == d }
+func RuleNilError(n int) bool      { var d *denied; return reach(nil).err != d }
+func RuleFalseTypedNil(n int) bool { var d *denied; return reach(asError(nil)).err != d }
+func RuleFalseNilError(n int) bool { var d *denied; return reach(nil).err == d }
 `
 
 func TestVisitorRules(t *testing.T) {
@@ -51,5 +69,5 @@ func TestVisitorRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proveRules(t, string(source), strings.Replace(string(tests), "func RuleVisitorKeepsLanguage", "func RuleFalseVisitorKeepsLanguage", 1)+falseVisitorRules, 12)
+	proveRules(t, string(source), strings.Replace(string(tests), "func RuleVisitorKeepsLanguage", "func RuleFalseVisitorKeepsLanguage", 1)+moreVisitorRules, 16)
 }

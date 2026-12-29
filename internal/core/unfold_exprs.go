@@ -473,6 +473,9 @@ func (u *unfolder) binary(f *foldFrame, x *ast.BinaryExpr) *foldValue {
 	b := u.eval(f, x.Y)
 	u.check(pos, a)
 	if x.Op == token.EQL || x.Op == token.NEQ {
+		if a.kind != lostVal && b.kind != lostVal {
+			a, b = u.together(a, b, pos)
+		}
 		v := u.equal(a, b, pos)
 		if x.Op == token.EQL {
 			return v
@@ -541,10 +544,11 @@ func floatType(t types.Type) bool {
 
 // together gives two operands of a comparison one type.
 func (u *unfolder) together(a, b *foldValue, pos token.Pos) (*foldValue, *foldValue) {
+	literal := func(v *foldValue) bool { return v.kind == nilVal && (v.t == nil || isUntypedNil(v.t)) }
 	switch {
-	case a.kind == nilVal:
+	case literal(a) || a.kind == nilVal && types.IsInterface(a.t) == types.IsInterface(b.t):
 		a = &foldValue{kind: nilVal, t: b.t}
-	case b.kind == nilVal:
+	case literal(b) || b.kind == nilVal && types.IsInterface(a.t) == types.IsInterface(b.t):
 		b = &foldValue{kind: nilVal, t: a.t}
 	case types.IsInterface(a.t) && !types.IsInterface(b.t):
 		b = u.convert(b, a.t, pos)
@@ -583,6 +587,9 @@ func (u *unfolder) equal(a, b *foldValue, pos token.Pos) *foldValue {
 		}
 		if !types.Comparable(a.inner.t) || !strictlyComparable(a.inner.t) {
 			u.fail(pos, "a comparison that can panic")
+		}
+		if zeroSize(a.inner.t) && structOf(a.inner.t) != nil {
+			return u.truth(true) // such as two keys of a context
 		}
 		return u.equal(a.inner, b.inner, pos)
 	}
@@ -650,7 +657,7 @@ func (u *unfolder) shortCircuit(f *foldFrame, x *ast.BinaryExpr) *foldValue {
 		return a
 	}
 	// Try it without a branch, which is right if the right side needs no code.
-	out, st, seq, heap, count := u.out, u.st.clone(), u.seq, u.heap, u.region.count[x.OpPos]
+	out, st, seq, heap, count, suffix := u.out, u.st.clone(), u.seq, u.heap, u.region.count[x.OpPos], u.suffix
 	path := *u.path
 	var list []*foldNode
 	u.out = &list
@@ -664,7 +671,7 @@ func (u *unfolder) shortCircuit(f *foldFrame, x *ast.BinaryExpr) *foldValue {
 		return combined(t, joined("(", u.code(a, x.OpPos), op, u.code(b, x.OpPos), ")"), a, b)
 	}
 	u.path.pos, u.path.choices, u.path.nodes = path.pos, path.choices, path.nodes
-	u.out, u.st, u.seq, u.heap = out, st, seq, heap
+	u.out, u.st, u.seq, u.heap, u.suffix = out, st, seq, heap, suffix
 	u.region.count = maps1(u.region.count, x.OpPos, count)
 	c := u.newCell(t, "both")
 	right := func() { u.assign(c, u.eval(f, x.Y), x.OpPos) }

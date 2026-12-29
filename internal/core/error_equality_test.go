@@ -34,8 +34,10 @@ func RuleInputs(a, b error) bool          { return a != b }
 func RuleGuarded(id string, err error) bool {
 	return id == "" || err == nil || err == errors.ErrUnsupported || Pass(id, err) == err
 }
-func RuleWeight(x float64) bool { a, b := error(Weight(x)), error(Weight(x)); return a == b }
 func RuleMany(x string) bool    { a := error(Many{x}); b := Pass(x, a); return a == b }
+
+// Vergo can follow these to a comparison of two known values.
+func RuleWeight(x float64) bool { a, b := error(Weight(x)), error(Weight(x)); return a == b }
 func RulePointers(x int) bool   { a := error(&Pointed{x}); b := Pass("a", a); return a == b }
 
 // The model gives an error a Kind of its own only if the call runs once.
@@ -49,7 +51,6 @@ func RuleLoop(n int) bool {
 	}
 	return !same
 }
-func RuleCalls(x int) bool { return Fresh() != Fresh() }
 func Again(n int, old error) bool {
 	err := errors.New("x")
 	if n <= 0 {
@@ -66,6 +67,7 @@ func RuleRecursive(n int, old error) bool {
 	return RuleRecursive(n-1, err)
 }
 
+func RuleCalls(x int) bool      { return Fresh() != Fresh() }
 func RuleKnown(id string) bool { err := errors.New("x"); return id == "" || Pass(id, err) == err }
 `
 
@@ -79,7 +81,7 @@ func TestUnknownErrorEquality(t *testing.T) {
 		t.Fatalf("%d rules", len(found.Rules))
 	}
 	for _, r := range found.Rules {
-		if accepted := r.Program != nil; accepted != (r.Name == "RuleKnown") {
+		if accepted := r.Program != nil; accepted != strings.Contains("RuleKnown RuleWeight RulePointers RuleCalls", r.Name) {
 			t.Errorf("%s: accepted is %v", r.Name, accepted)
 		}
 	}

@@ -366,7 +366,7 @@ func (c *foldCleaner) shorten(list []*foldNode) []*foldNode {
 				c.changed = true
 				continue
 			}
-			if name := n.to[0]; used && len(n.to) == 1 && c.writes[name] == 1 && !c.aliased[name] && c.replaceable(n.code) {
+			if name := n.to[0]; used && len(n.to) == 1 && c.writes[name] == 1 && !c.aliased[name] && c.replaceable(n.code) && !(floatType(n.types[0]) && constantCode(n.code)) {
 				after := map[string]int{}
 				rest := list[i+1:]
 				countNames(rest, after, map[string]int{})
@@ -423,13 +423,15 @@ func (c *foldCleaner) forward(list []*foldNode) []*foldNode {
 			c.changed = true
 			continue
 		}
-		if n.pure && len(rest) != 0 && rest[0].op == foldRun && rest[0].ends {
+		// Go computes floats without a variable as constants, see noZero.
+		pure := n.pure && (!floatType(n.types[0]) || slices.ContainsFunc(n.code, func(b foldBit) bool { return b.v != "" }))
+		if pure && len(rest) != 0 && rest[0].op == foldRun && rest[0].ends {
 			rest[0].code, c.changed = putInsteadCode(rest[0].code, name, n.code), true
 			continue // Nothing runs after a return.
 		}
 		reads := map[string]int{}
 		countCode(n.code, reads, reads)
-		copied := constantCode(n.code) || len(n.code) == 1 && n.code[0].v != "" && !c.aliased[n.code[0].v]
+		copied := pure && constantCode(n.code) || len(n.code) == 1 && n.code[0].v != "" && !c.aliased[n.code[0].v]
 		if copied && reads[name] == 0 {
 			for _, m := range rest {
 				inside, writes := map[string]int{}, map[string]int{}
@@ -449,7 +451,7 @@ func (c *foldCleaner) forward(list []*foldNode) []*foldNode {
 					c.changed = true
 				}
 			}
-		} else if n.pure && c.reads[name] == 1 && c.writes[name] == 1 && len(rest) != 0 && (rest[0].op == foldSet || rest[0].op == foldRun || rest[0].op == foldIf && rest[0].stop == nil) && slices.ContainsFunc(rest[0].code, func(b foldBit) bool { return b.v == name }) && !slices.ContainsFunc(n.code, func(b foldBit) bool { return b.literal }) {
+		} else if pure && c.reads[name] == 1 && c.writes[name] == 1 && len(rest) != 0 && (rest[0].op == foldSet || rest[0].op == foldRun || rest[0].op == foldIf && rest[0].stop == nil) && slices.ContainsFunc(rest[0].code, func(b foldBit) bool { return b.v == name }) && !slices.ContainsFunc(n.code, func(b foldBit) bool { return b.literal }) {
 			rest[0].code, c.changed = putInsteadCode(rest[0].code, name, n.code), true
 			continue
 		}

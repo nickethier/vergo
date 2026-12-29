@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"go/version"
 	"slices"
+	"strings"
 )
 
 func (u *unfolder) block(f *foldFrame, list []ast.Stmt) {
@@ -218,6 +219,9 @@ func (u *unfolder) assignment(f *foldFrame, x *ast.AssignStmt) {
 			}
 		}
 	}
+	if len(places) > 1 && slices.ContainsFunc(places, func(p *foldPlace) bool { return p != nil && p.code != nil && u.throughPackage(p.code.code) }) {
+		u.fail(pos, "an assignment to an element of a package variable and to another variable")
+	}
 	for i, e := range x.Lhs {
 		if places[i] == nil {
 			if id := ast.Unparen(e).(*ast.Ident); id.Name != "_" {
@@ -230,6 +234,17 @@ func (u *unfolder) assignment(f *foldFrame, x *ast.AssignStmt) {
 		}
 		u.store(*places[i], vs[i], pos)
 	}
+}
+
+// throughPackage reports whether code reads a package variable to find a place.
+// Another assignment of the same statement can change that variable first.
+func (u *unfolder) throughPackage(code foldCode) bool {
+	for i, b := range code {
+		if b.v != "" && u.names.scope[b.v] != nil && (i != 0 || slices.ContainsFunc(code, func(b foldBit) bool { return strings.Contains(b.s, "[") })) {
+			return true
+		}
+	}
+	return false
 }
 
 // commaOk evaluates an expression with two values, or returns nil.
@@ -737,6 +752,9 @@ func (u *unfolder) unroll(f *foldFrame, x *ast.RangeStmt, list *foldValue, label
 					if id, ok := ast.Unparen(e).(*ast.Ident); ok && (id.Name == "_" || x.Tok == token.DEFINE) {
 						u.declare(f, id, value)
 						continue
+					}
+					if _, ok := ast.Unparen(e).(*ast.Ident); !ok {
+						u.fail(e.Pos(), "a loop that writes to memory") // Go finds both places first.
 					}
 					u.store(u.place(f, e), value, x.For)
 				}

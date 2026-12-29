@@ -81,6 +81,7 @@ type unfolder struct {
 	path   *foldPath
 	region *foldRegion
 	seq    int
+	labels int // counts labels, never goes back
 	suffix string
 	depth  int
 	nodes  int
@@ -429,7 +430,7 @@ func (u *unfolder) leave(r *foldRegion) {
 		}
 	} else {
 		if r.label == "" {
-			r.label = u.fresh("done")
+			r.label = u.freshLabel()
 		}
 		u.emit(&foldNode{op: foldLeave, label: r.label})
 	}
@@ -613,6 +614,21 @@ func (u *unfolder) fresh(base string) string {
 	for {
 		u.seq++
 		name := base + "_" + strconv.Itoa(u.seq) + u.suffix
+		if u.names.scope[name] == nil {
+			u.names.locals[name] = true
+			return name
+		}
+	}
+}
+
+// freshLabel is fresh for the label of a region. Code inside a loop can be the first
+// to leave a region around the loop, and only in the first of its runs. So its name
+// must not depend on seq, which starts again with each run: another region could get
+// the same label, and other variables another name.
+func (u *unfolder) freshLabel() string {
+	for {
+		u.labels++
+		name := "done_" + strconv.Itoa(u.labels)
 		if u.names.scope[name] == nil {
 			u.names.locals[name] = true
 			return name

@@ -347,7 +347,7 @@ func (u *unfolder) plainCall(f *foldFrame, x *ast.CallExpr, fun foldCode, recv *
 			u.wrote[v.cell.name] = u.tick
 		}
 	}
-	if !calm {
+	if !calm || slices.ContainsFunc(append([]*foldValue{recv}, args...), func(v *foldValue) bool { return u.callsBack(v) }) {
 		u.changes()
 	}
 	ts := callResults(f, x)
@@ -365,6 +365,54 @@ func (u *unfolder) plainCall(f *foldFrame, x *ast.CallExpr, fun foldCode, recv *
 	}
 	u.emit(n)
 	return out
+}
+
+// callsBack reports whether a function that gets v can run code of the module with
+// it: a function, or a method such as String, Error or Is.
+func (u *unfolder) callsBack(v *foldValue) bool {
+	switch {
+	case v == nil || v.kind == nilVal:
+		return false
+	case v.kind == functionVal:
+		return v.lit == nil // Literals change nothing, see functionCode.
+	case v.kind == boxVal:
+		return u.callsBack(v.inner)
+	}
+	return u.hasOwnMethods(v.t, 0)
+}
+
+// hasOwnMethods reports whether a value of type t can have methods of the module.
+func (u *unfolder) hasOwnMethods(t types.Type, depth int) bool {
+	if depth > 4 {
+		return true
+	}
+	if named, ok := types.Unalias(t).(*types.Named); ok && named.Obj().Pkg() != nil {
+		if !sameModule(u.names.root.Pkg(), named.Obj().Pkg()) {
+			return types.IsInterface(t) // A type of another module has methods of that module.
+		}
+		if types.NewMethodSet(types.NewPointer(t)).Len() != 0 {
+			return true
+		}
+	}
+	switch x := t.Underlying().(type) {
+	case *types.Interface, *types.Signature:
+		return true
+	case *types.Pointer:
+		return u.hasOwnMethods(x.Elem(), depth+1)
+	case *types.Slice:
+		return u.hasOwnMethods(x.Elem(), depth+1)
+	case *types.Array:
+		return u.hasOwnMethods(x.Elem(), depth+1)
+	case *types.Map:
+		return u.hasOwnMethods(x.Key(), depth+1) || u.hasOwnMethods(x.Elem(), depth+1)
+	case *types.Struct:
+		for f := range x.Fields() {
+			if u.hasOwnMethods(f.Type(), depth+1) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // recovers reports whether a deferred function can stop a panic. Only its own code
