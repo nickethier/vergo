@@ -656,6 +656,7 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     m.asked.set #[]
     let mut ends := #[]
     let mut backs := #[]
+    let mut failed : Option Exception := none
     -- One pass of the loop.
     let g2 ← g1.withContext do
       let (_, _, code') ← codeOf g1
@@ -668,8 +669,14 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
         g1.assign (mkAppN (mkConst ``Holds.next) #[α, Q, code', now, h, k])
         return k.mvarId!
     if let some g2 ← resolve g2 then
-      ends ← follow r m (some { run := name, states := count }) g2 (steps - 1)
-      backs ← m.back.get
+      -- Without a fact from a condition of the loop, a pass can seem to panic.
+      let summaries ← m.summaries.get
+      try
+        ends ← follow r m (some { run := name, states := count }) g2 (steps - 1)
+        backs ← m.back.get
+      catch e =>
+        m.summaries.set summaries
+        failed := some e
     -- What each pass keeps.
     let mut ok : Array Bool := facts.map fun _ => true
     let mut proofs : Array (Array Expr) := #[]
@@ -686,6 +693,10 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     let mut added := #[]
     for c in ← m.asked.get do
       let c := c.not?.getD c
+      -- The facts say that the numbers fit.
+      let c := c.replace fun e => do
+        guard (e.isAppOfArity ``BitVec.toInt 2 && e.appArg!.isAppOfArity ``BitVec.ofInt 2)
+        return e.appArg!.appArg!
       let some (a, b, strict) := (match c.getAppFnArgs with
         | (``LT.lt, #[t, _, a, b]) => if t.isConstOf ``Int then some (a, b, true) else none
         | (``LE.le, #[t, _, a, b]) => if t.isConstOf ``Int then some (a, b, false) else none
@@ -702,6 +713,7 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
       -- A loop that counts down.
       let q ← inPass (mkLe b (mkIntAdd a (mkIntLit 1)))
       if !strict then if ← holdsNow q then added := added.push q
+    if let some e := failed then if added.isEmpty then throw e
     if ok.any (!·) || !added.isEmpty then
       facts := (facts.zip ok).filterMap (fun (f, k) => if k then some f else none) ++ added
       continue
@@ -1012,10 +1024,15 @@ def lengthLimit : MetaM (Option Expr) := do
 def rule (r : Rules) (g : MVarId) : TacticM (List MVarId) := g.withContext do
   let (_, _, run) ← codeOf g
   let some name := run.getUsedConstants.find? (·.getString! == "implementation") | throwError "no code"
+  let through ← onlyCalls name {}
+  let functions ← IO.mkRef {}
+  let compared ← comparedBy name functions {}
+  -- Without a function to sum up, going through all of the code is better.
+  if compared.isEmpty || !(← (← functions.get).toList.anyM fun f => do return (← hasLoop f) || (!through.contains f && (← isLarge f))) then
+    throwError "no readers"
   let m : Memory := {
     summaries := ← IO.mkRef {}, names := ← IO.mkRef {}, codes := ← IO.mkRef {}, back := ← IO.mkRef #[], asked := ← IO.mkRef #[]
-    compared := ← comparedBy name (← IO.mkRef {}) {}
-    most := ← lengthLimit, through := ← onlyCalls name {} }
+    compared, most := ← lengthLimit, through }
   for g in ← follow r m none g 4000 do
     let g ← g.replaceTargetDefEq (← instantiateMVars (← g.getType)).headBeta
     setGoals [g]

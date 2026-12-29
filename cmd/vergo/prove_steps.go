@@ -16,6 +16,12 @@ var stepsModule = newLibrary("RuleSteps", &ruleSteps, arithmeticModule)
 //go:embed rule_ends.lean
 var ruleEnds string
 
+//go:embed rule_readers.lean
+var ruleReaders string
+
+// readersModule sums up what each function does to a reader that it gets.
+var readersModule = newLibrary("RuleReaders", &ruleReaders, stepsModule)
+
 var endsModules sync.Map // from *proofLibrary to *proofLibrary
 
 // endsModule goes on after a loop with any result of it. The library loop proves
@@ -31,8 +37,8 @@ var unfolding = regexp.MustCompile(`(?m)^  try simp only \[(.*)\]$`)
 // withSteps adds an attempt to a proof, before all others. It takes a second or
 // two if it fails, and then the rest of the proof has as many steps as without it.
 // With loops it first follows a few passes, which proves rules about loops that a
-// constant limits. In code that reads messages, it then goes past each loop with
-// any result of it.
+// constant limits. In code that reads messages, it first sums up what each function
+// does to a reader, and at last goes past each loop with any result of it.
 func withSteps(model, contract, proof string, library libraries, loops bool) (string, libraries) {
 	if strings.Contains(contract, "def ruleHolds") {
 		return proof, library
@@ -44,6 +50,7 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 		values, result = modelDefinitions(model), "Step.done.injEq"
 		steps := "    | run_steps [" + strings.Join(values, ", ") + "]\n"
 		if readsMessages(model) {
+			steps = "    | run_readers [" + strings.Join(values, ", ") + "]\n" + steps
 			steps += "    | run_past_loops [" + strings.Join(values, ", ") + "]\n"
 		}
 		proof = strings.Replace(proof, "\n  first\n", "\n  first\n"+steps, 1)
@@ -60,6 +67,9 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 		}
 		if strings.Contains(model, "def indexByte ") {
 			values = append([]string{"index_absent", "index_here", "index_head", "index_later"}, values...)
+		}
+		if readsMessages(model) {
+			proof = strings.Replace(proof, names[0], "  try run_readers ["+strings.Join(values, ", ")+"]\n"+names[0], 1)
 		}
 		steps := "run_steps ["
 		if packsBytes(model) {
@@ -82,7 +92,12 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 		module, name = endsModule(library[0]), "RuleEnds"
 	}
 	proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport "+name+"\n", 1)
-	return beforeTheorem(proof, last), append(library[:len(library):len(library)], module)
+	library = append(library[:len(library):len(library)], module)
+	if readsMessages(model) {
+		proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport RuleReaders\n", 1)
+		library = append(library, readersModule)
+	}
+	return beforeTheorem(proof, last), library
 }
 
 // readsMessages reports whether a model reads binary messages, through a reader or
