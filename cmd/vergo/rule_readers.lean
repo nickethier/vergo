@@ -623,11 +623,22 @@ partial def loop (r : Rules) (m : Memory) (g : MVarId) (x : Expr) (fuel : Nat) (
     if t.isConstOf ``Int then
       later' := later'.push (← abstract' fun ss => mkLe values[i]! ss[i]!)
       later' := later'.push (← abstract' fun ss => mkLe ss[i]! values[i]!)
+  -- One number grows at most as much as another one, as in `if heavy { n++ }; all++`.
+  let ints := (Array.range leaves.size).filter fun i => leaves[i]!.type.isConstOf ``Int
+  if ints.size ≤ 6 then
+    for i in ints do for j in ints do
+      if i != j then later' := later'.push (← abstract' fun ss => mkLe (mkIntSub ss[i]! values[i]!) (mkIntSub ss[j]! values[j]!))
   for (i, l) in pairsOf m.compared shapes do
     later' := later'.push (← abstract' fun ss => mkLe (mkIntLit 0) ss[i]!)
     later' := later'.push (← abstract' fun ss => do mkLe ss[i]! (← sizeOfList ss[l]!))
     if let some most := m.most then
       later' := later'.push (← abstract' fun ss => do mkLe (← sizeOfList ss[l]!) most)
+    -- A list that grows with each part that the code reads.
+    for j in [0:leaves.size] do
+      if leaves[j]!.type.isAppOf ``List && j != l then
+        for k in [1, 2, 3, 4, 8] do
+          later' := later'.push (← abstract' fun ss => do
+            mkLe (mkIntMul (mkIntLit k) (mkIntSub (← sizeOfList ss[j]!) sizes[j]!)) (mkIntSub ss[i]! values[i]!))
   facts := facts ++ (← later'.filterM holdsNow)
   let mut measures : Array Expr := #[]
   for (i, l) in pairsOf m.compared shapes do
