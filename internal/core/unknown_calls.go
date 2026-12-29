@@ -467,9 +467,9 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 				return nil // Only an error can have any of its values.
 			}
 			e := &Expr{Op: "struct", Type: t}
-			for _, f := range r.Fields {
+			for i, f := range r.Fields {
 				x := part(f.Type)
-				if t == timeRecord && x != nil && (x.Op == answerOp || !holed) {
+				if t == timeRecord && i < 2 && x != nil && (x.Op == answerOp || !holed) {
 					x.Op = timePartOp
 				}
 				if x == nil {

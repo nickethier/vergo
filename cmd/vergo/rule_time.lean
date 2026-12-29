@@ -95,10 +95,10 @@ elab "time_step" : tactic => do
     | (`Vergo.Time.fromMilli, #[m]) =>
       let m ← inRange m
       return ← makeTime e (mkAppM `Proof.RuleTimes.fromMilli_facts #[m])
-    | (.str record "mk", #[_, _, _]) =>
+    | (.str record "mk", #[_, _, l]) =>
       let some mono := (← getEnv).find? `Vergo.Time.mono | continue
       unless mono.type.isForall && mono.type.bindingDomain!.isConstOf record do continue
-      if let some (key, part) := answer? e then return ← makeTime e (mkAppM `Proof.RuleTimes.answer_facts #[key, part])
+      if let some (key, part) := answer? e then return ← makeTime e (mkAppM `Proof.RuleTimes.answer_facts #[key, part, l])
       if e.hasFVar then continue
       return ← makeTime e do
         let valid ← mkDecideProof (mkApp (mkConst `Vergo.Time.Valid) e)

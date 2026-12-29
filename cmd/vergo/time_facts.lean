@@ -221,7 +221,7 @@ theorem unixMicro_total {t : TIME} (h : Valid t) : unixMicro t = (BitVec.ofInt 6
 theorem unixNano_total {t : TIME} (h : Valid t) : unixNano t = (BitVec.ofInt 64 (total t - 62135596800000000000)).toInt := by
   unfold unixNano; rw [hide_eq]; exact if_pos h
 
-theorem answer_facts (key : List (BitVec 8)) (part : Nat) :
-    Valid (TIME.mk (answer key part).«f_wall» (answer key part).«f_ext» (answer key part).«f_loc») := (rawAnswer key part).property
+theorem answer_facts (key : List (BitVec 8)) (part : Nat) (l : BitVec 64) :
+    Valid (TIME.mk (answer key part).«f_wall» (answer key part).«f_ext» l) := (rawAnswer key part).property
 
 end RuleTimes
