@@ -54,7 +54,7 @@ Treat every rule that was there before your task as accepted. If you think one i
 
 ## When you add a rule
 
-Suggest rules where a mistake is expensive and tests rarely reach the case. Choose by what a bug would cost, not by what is easy to prove. Code that only moves data or calls other services rarely needs one.
+Suggest rules where a mistake is expensive and tests rarely reach the case. `vergo scan` suggests a few. Choose by what a bug would cost, not by what is easy to prove. A rule that Vergo cannot prove is still useful, because `vergo try` tests it without Lean. Code that only moves data or calls other services rarely needs one.
 
 1. Say in one sentence what must be true, in the project's own words. Put it above the rule as a comment.
 2. Write the rule from that sentence and not from the code, or it repeats the code's mistakes. [Write rules](references/rules.md) shows shapes that work well.

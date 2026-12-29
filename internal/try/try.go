@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,10 +92,14 @@ type Failure struct {
 	Outside bool `json:"outside,omitempty"`
 	// Waits reports that the code sleeps or waits for a timer. The rule ran with
 	// a clock that skips such times.
-	Waits   bool              `json:"waits,omitempty"`
-	imports map[string]string // import path to package name
-	clock   bool              // an input is a time relative to the current one
-	pkg     string
+	Waits bool `json:"waits,omitempty"`
+	// NotSaved says why Save cannot write a Go test for the failure.
+	NotSaved string            `json:"not_saved,omitempty"`
+	source   []string          // the inputs as Go if Outside is set
+	decls    string            // the types that source needs
+	imports  map[string]string // import path to package name
+	clock    bool              // an input is a time relative to the current one
+	pkg      string
 }
 
 type Input struct {
@@ -233,6 +238,8 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			Unrepeatable, Hung, Waits    bool
 			Clock, Outside               bool
 			Same                         []int
+			Source                       []string
+			Decls, NotSaved              string
 		}
 		if err := dec.Decode(&row); err != nil {
 			return 0, err
@@ -255,7 +262,8 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			}
 		}
 		if row.Status == Broken {
-			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, Outside: row.Outside, Waits: row.Waits, clock: row.Clock, imports: row.Imports, pkg: rules[i].PackageName}
+			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, Outside: row.Outside, Waits: row.Waits, clock: row.Clock, imports: row.Imports, pkg: rules[i].PackageName, source: row.Source, decls: row.Decls}
+			r.Failure.NotSaved = r.Failure.notSaved(row.NotSaved)
 			for j, value := range row.Inputs {
 				in := Input{Name: rules[i].Inputs[j], Value: value}
 				if j < len(row.Same) && row.Same[j] > 0 {
@@ -348,6 +356,26 @@ func (r Result) Call() string {
 	return r.Name + "(" + strings.Join(parts, ", ") + ")"
 }
 
+// stuck describes a call that waits forever. It is what the driver says.
+const stuck = "waits for something that never happens"
+
+// notSaved says why no Go test can repeat the failure, or nothing if one can.
+func (f *Failure) notSaved(why string) string {
+	switch {
+	case f.Unrepeatable:
+		return "a second call with this input did not fail"
+	case why != "":
+		return why
+	case f.Hung && f.Waits && f.Panic != stuck:
+		return "the code waits and also never ends, and a test cannot stop such code"
+	case f.Waits && strings.Contains(f.decls, nowCall):
+		return "the code waits, and the code that Vergo made up returns the current time"
+	}
+	return ""
+}
+
+const nowCall = "time.Now()"
+
 // arguments writes the failing inputs as Go arguments. A pointer that appears
 // twice needs a variable, which declare introduces.
 func (r *Result) arguments() (declare, args string) {
@@ -356,7 +384,10 @@ func (r *Result) arguments() (declare, args string) {
 	source := r.Name + " t"
 	for i, in := range inputs {
 		values[i] = in.Value
-		source += " " + in.Value
+		if r.Failure.source != nil {
+			values[i] = r.Failure.source[i]
+		}
+		source += " " + values[i]
 	}
 	for i, in := range inputs {
 		if in.Same == "" {
@@ -374,31 +405,87 @@ func (r *Result) arguments() (declare, args string) {
 		values[i] = name
 	}
 	args = strings.Join(values, ", ")
-	if r.Failure.clock {
+	if r.Failure.clock && !strings.Contains(r.Failure.decls, nowCall) {
 		// Two calls of time.Now would change the time between the inputs.
-		const call = "time.Now()"
 		name := "start"
 		for regexp.MustCompile(`\b` + name + `\b`).MatchString(source + declare) {
 			name += "Time"
 		}
-		declare = name + " := " + call + "\n" + strings.ReplaceAll(declare, call, name)
-		args = strings.ReplaceAll(args, call, name)
+		declare = name + " := " + nowCall + "\n" + strings.ReplaceAll(declare, nowCall, name)
+		args = strings.ReplaceAll(args, nowCall, name)
 	}
 	return declare, args
+}
+
+// fakeID stands for the name of the test in the names of made-up types.
+const fakeID = "vergoID"
+
+// test writes the failure as a Go test. It also returns the hash that is part
+// of its names.
+func (r *Result) test() (source, id string) {
+	f := r.Failure
+	declare, args := r.arguments()
+	call := r.Name + "(" + args + ")"
+	id = fmt.Sprintf("%x", sha256.Sum256([]byte(f.decls+declare+call)))[:8]
+	imports := maps.Clone(f.imports)
+	if imports == nil {
+		imports = map[string]string{}
+	}
+	// use returns the name of a package that the test itself needs.
+	use := func(path, name string) string {
+		if imports[path] == "" {
+			free := name
+			for i := 2; slices.Contains(slices.Collect(maps.Values(imports)), free); i++ {
+				free = fmt.Sprint(name, i)
+			}
+			imports[path] = free
+		}
+		return imports[path]
+	}
+	decls := f.decls
+	if strings.Contains(decls, nowCall) {
+		// All times are relative to one, also those in the made-up types.
+		start := "start_" + fakeID
+		decls = "var " + start + " = " + nowCall + "\n\n" + strings.ReplaceAll(decls, nowCall, start)
+		declare, call = strings.ReplaceAll(declare, nowCall, start), strings.ReplaceAll(call, nowCall, start)
+	}
+	falseText := fmt.Sprintf("t.Error(%q)", r.Name+" is false for this input")
+	var body string
+	switch {
+	case f.Waits:
+		// The clock of a bubble moves on when all of its goroutines wait. One that
+		// waits forever fails the test.
+		body = fmt.Sprintf("// The clock in here skips the times when the code waits.\n%s.Test(t, func(t *testing.T) {\n%sif !%s {\n%s\n}\n})\n", use("testing/synctest", "synctest"), declare, call, falseText)
+	case f.Hung:
+		clock := use("time", "time")
+		body = fmt.Sprintf("%sdone := make(chan bool, 1)\ngo func() { done <- %s }()\nselect {\ncase ok := <-done:\nif !ok {\n%s\n}\ncase <-%s.After(%d * %s.Second):\nt.Fatal(%q)\n}\n",
+			declare, call, falseText, clock, callLimit/time.Second, clock, r.Name+" does not finish for this input")
+	default:
+		body = fmt.Sprintf("%sif !%s {\n%s\n}\n", declare, call, falseText)
+	}
+	var b strings.Builder
+	if f.Waits {
+		b.WriteString("//go:build go1.25\n\n")
+	}
+	fmt.Fprintf(&b, "package %s\n\nimport (\n\"testing\"\n", f.pkg)
+	for _, path := range slices.Sorted(maps.Keys(imports)) {
+		fmt.Fprintf(&b, "%s %q\n", imports[path], path)
+	}
+	fmt.Fprintf(&b, ")\n\n// Found by vergo try.\nfunc Test%s_%s(t *testing.T) {\n%s}\n", r.Name, id, body)
+	if decls != "" {
+		b.WriteString("\n" + decls)
+	}
+	return strings.ReplaceAll(b.String(), fakeID, id), id
 }
 
 // Save writes the failure as an ordinary Go test next to the rule and returns
 // its path relative to root. Saving the same failure again is not an error.
 func (r *Result) Save(root string) error {
-	declare, args := r.arguments()
-	id := fmt.Sprintf("%x", sha256.Sum256([]byte(declare+r.Name+"("+args+")")))[:8]
-	var b strings.Builder
-	fmt.Fprintf(&b, "package %s\n\nimport (\n\"testing\"\n", r.Failure.pkg)
-	for path, name := range r.Failure.imports {
-		fmt.Fprintf(&b, "%s %q\n", name, path)
+	if why := r.Failure.NotSaved; why != "" {
+		return fmt.Errorf("no test for %s: %s", r.Name, why)
 	}
-	fmt.Fprintf(&b, ")\n\n// Found by vergo try.\nfunc Test%s_%s(t *testing.T) {\n%sif !%s(%s) {\nt.Error(\"%s is false for this input\")\n}\n}\n", r.Name, id, declare, r.Name, args, r.Name)
-	src, err := format.Source([]byte(b.String()))
+	source, id := r.test()
+	src, err := format.Source([]byte(source))
 	if err != nil {
 		return fmt.Errorf("write a test for %s: %w", r.Name, err)
 	}
@@ -418,6 +505,29 @@ func (r *Result) Save(root string) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
+	if r.Failure.decls != "" {
+		// The types that Vergo wrote for this test are more than a call with values.
+		// A file that does not compile would stop all tests of the package.
+		if err := compiles(filepath.Dir(path)); err != nil {
+			r.Failure.NotSaved = "the test does not compile, which is a mistake in Vergo: " + err.Error()
+			return os.Remove(path)
+		}
+	}
 	r.Saved = filepath.ToSlash(name)
+	return nil
+}
+
+// compiles builds the tests of the package in dir without running them.
+func compiles(dir string) error {
+	tmp, err := os.MkdirTemp("", "vergo-save-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	cmd := exec.Command("go", "test", "-c", "-vet=off", "-o", filepath.Join(tmp, "saved.test.exe"), ".")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w\n%.1000s", err, out)
+	}
 	return nil
 }
