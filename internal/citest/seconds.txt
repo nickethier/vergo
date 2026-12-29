@@ -267,6 +267,7 @@ vergo TestAddressRules 230
 vergo TestArithmeticRules 111
 vergo TestAtoiRules 300
 vergo TestAutoCLI 8
+vergo TestBase64Rules 110
 vergo TestBitRules 204
 vergo TestBreakPatternsCLI 54
 vergo TestBreakPatternsSourceMutation 65

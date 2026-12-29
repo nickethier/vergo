@@ -681,7 +681,7 @@ Reports state the assumption that contexts behave as their documentation says: o
 
 #### Checksums
 
-`sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Other hashes are rejected.
+`sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. The method `EncodeToString` of `base64.StdEncoding`, `URLEncoding`, `RawStdEncoding` and `RawURLEncoding` works too, but not that of an encoding that your code makes. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Other hashes are rejected.
 
 [Milestone 125](milestones/milestone-125.md) has examples and proofs for all four.
 

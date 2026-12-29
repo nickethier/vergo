@@ -25,6 +25,7 @@ type sourceTable struct {
 	moduleErr error
 	foreign   map[string]string
 	builder   *bool                          // see knowsBuilder
+	base64    *bool                          // see knowsBase64
 	sorts     *types.Package                 // see sorts.go
 	readers   map[*types.Package]*types.Func // see readFunction
 	changed   map[string]string              // see changedBy
@@ -131,7 +132,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		contexts = contexts || n != nil && asksContext(src.info, n)
-		texts = texts || n != nil && (asksDigest(src.info, n) || hexCall(src.info, n) != nil)
+		texts = texts || n != nil && (asksDigest(src.info, n) || hexCall(src.info, n) != nil || base64Call(src.info, n) != nil)
 		switch x := n.(type) {
 		case *ast.ValueSpec:
 			reveals = reveals || x.Type != nil && hidesPointer(src.info.TypeOf(x.Type)) && slices.ContainsFunc(x.Values, func(e ast.Expr) bool { return structPointer(src.info.TypeOf(e)) != nil })

@@ -1049,6 +1049,9 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if e := u.hexExpr(x); e != nil {
 			return e
 		}
+		if e := u.base64Expr(x); e != nil {
+			return e
+		}
 		if e := u.textExpr(x); e != nil {
 			return e
 		}
