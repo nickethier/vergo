@@ -49,7 +49,7 @@ func comparesLists(model string) bool {
 // withLists adds an attempt that uses what holds at every place of a list after
 // a loop. It fails fast on loops of another kind.
 func withLists(model, proof string, library libraries) (string, libraries) {
-	if !comparesLists(model) || !strings.Contains(proof, "    | loop_rule\n") {
+	if !comparesLists(model) || !strings.Contains(proof, " loop_rule\n") {
 		return proof, library
 	}
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\nimport RuleLists\n", 1)

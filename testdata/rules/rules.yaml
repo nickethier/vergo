@@ -544,7 +544,10 @@ rules:
   - {name: RuleSignature, topic: binary messages}
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleSlipFirstLine, topic: structs in loops}
+  - {name: RuleSlipItemsCounted, topic: loops inside loops}
+  - {name: RuleSlipItemsFit, topic: loops inside loops, false: an empty line has one item}
   - {name: RuleSlipKeepsLines, topic: structs in loops}
+  - {name: RuleSlipNoteInside, topic: loops inside loops}
   - {name: RuleSlogValue, topic: examples of real code}
   - {name: RuleSlotLength, topic: lists changed in place}
   - {name: RuleSmallWeight, topic: byte readers}
