@@ -120,13 +120,13 @@ func RangeMapString(m map[string]int) int {
 	return s
 }
 func RangeMapTwice(m map[string]int) int {
-	n := 0
-	for range m {
-		for range m {
-			n++
+	s := ""
+	for a := range m {
+		for b := range m {
+			s = a + b
 		}
 	}
-	return n
+	return len(s)
 }
 
 // stmt.range_func
