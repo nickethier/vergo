@@ -416,6 +416,7 @@ vergo TestLargestElementRules 85
 vergo TestLinkedCode 289
 vergo TestLinkedRules 51
 vergo TestListRules 151
+vergo TestLongBlockRules 100
 vergo TestLoopRules 205
 vergo TestLowerBound 14
 vergo TestLowerRules 565

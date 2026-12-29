@@ -373,8 +373,15 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	proof, library = withLinkedTypes(model, proof, library)
 	proof, library = withWords(p, model, contract, proof, library)
 	proof, library = withProducts(p, model, contract, proof, library)
+	if p.HasLongBlock() {
+		// Attempts that unfold all of it only cost time. If the rule needs short
+		// texts, a second proof follows.
+		proof = maxHeartbeats.ReplaceAllString(proof, "set_option maxHeartbeats 200000\n")
+	}
 	return withSteps(model, contract, proof, library, false)
 }
+
+var maxHeartbeats = regexp.MustCompile(`set_option maxHeartbeats \d+\n`)
 
 // proveModel looks for a proof of a rule with the given model. If short is set,
 // the proof assumes that no string of the input is longer than any computer can
@@ -393,8 +400,8 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		return
 	}
 	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof}
-	if root.Adapter == "fuel-step" {
-		// The quick proof knows nothing about loops.
+	if root.Adapter == "fuel-step" || p.HasLongBlock() {
+		// The quick proof knows nothing about loops, and a long block takes all its steps.
 		fallback.After = ""
 	}
 	proof, library := detailedProof(p, model, contract, root)

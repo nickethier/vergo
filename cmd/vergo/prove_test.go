@@ -335,7 +335,7 @@ func proveRules(t *testing.T, source, tests string, n int) {
 				if r.Status != ruleProved {
 					t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
 				}
-			} else if r.Status != ruleUnproved || r.Reason.Code != "no_automatic_proof" {
+			} else if limit := rule.Program.HasLongBlock() && r.Status == ruleUnproved && r.Reason.Code == "step_limit"; !limit && (r.Status != ruleUnproved || r.Reason.Code != "no_automatic_proof") {
 				t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
 			}
 		})

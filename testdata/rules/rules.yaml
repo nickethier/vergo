@@ -489,6 +489,12 @@ rules:
   - {name: RuleVanWeightNotNegative, topic: structs with fields that have no model, false: Load does not check for a negative weight}
   - {name: RuleVarNull, topic: examples of real code}
   - {name: RuleVisitKeepsLatest, topic: times}
+  - {name: RuleVoucherCodeLength, topic: examples of real code}
+  - {name: RuleVoucherCodePlain, topic: examples of real code}
+  - {name: RuleVoucherLinkLength, topic: examples of real code}
+  - {name: RuleVoucherLinkOfShop, topic: examples of real code}
+  - {name: RuleVoucherNeedsSpace, topic: examples of real code}
+  - {name: RuleVoucherNeverStartsWithZ, topic: examples of real code, false: the first five bits can be 31}
   - {name: RuleWaitCancel, topic: examples of real code}
   - {name: RuleWindowInOrder, topic: strings}
   - {name: RuleWishAdded, topic: slices and loops}
