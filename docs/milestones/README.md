@@ -81,3 +81,5 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 121 | [Prove how Go writes numbers into texts](milestone-121.md) |
 | 122 | [Every blocker of a rule](milestone-122.md) |
 | 123 | [More rules from real projects](milestone-123.md) |
+| 126 | [Support binary readers and parsers](milestone-126.md) |
+| 128 | [Lists of times](milestone-128.md) |
