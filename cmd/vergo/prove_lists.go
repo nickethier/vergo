@@ -51,6 +51,6 @@ func withLists(model, proof string, library libraries) (string, libraries) {
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\nimport RuleLists\n", 1)
 	// An attempt that can fail must not leave work for later.
 	proof = strings.Replace(proof, "\ntheorem proved ", "\nset_option Elab.async false\n\ntheorem proved ", 1)
-	proof = strings.Replace(proof, "\n  first\n", "\n  first\n    | within 1500000 => list_rule\n", 1)
+	proof = strings.Replace(proof, "\n  first\n", "\n  first\n    | within 600000 => list_rule\n", 1)
 	return proof, append(library[:len(library):len(library)], listsModule)
 }

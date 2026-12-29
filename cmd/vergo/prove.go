@@ -370,8 +370,8 @@ func detailedAttempts(p *core.Program, model, contract string, root core.RenderI
 			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
 		}
 		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
-		proof, library = withLists(model, proof, library)
-		return withSteps(model, contract, proof, library, true)
+		proof, library = withSteps(model, contract, proof, library, true)
+		return withLists(model, proof, library)
 	case calculatesFloats(model):
 		proof, library := floatProof(model, contract)
 		return withSteps(model, contract, proof, library, false)
