@@ -31,6 +31,9 @@ const (
 // skipped fields hold or point to.
 func skippedAssumption(record string, skipped []SkippedField) (key, text string) {
 	name := strings.TrimPrefix(record, "record:")
+	if strings.HasPrefix(record, opaqueRecord) {
+		return skippedFieldsKey + name, opaqueAssumption(record)
+	}
 	fields := make([]string, len(skipped))
 	for i, f := range skipped {
 		fields[i] = fmt.Sprintf("%s (%s)", f.Name, f.Type)
@@ -163,7 +166,9 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 // fieldRules says which fields have a model in this attempt.
 type fieldRules struct {
 	maps     bool        // maps, see mapField
+	bareMaps bool        // maps with elements that have no model, see opaqueMap
 	unknown  bool        // dependencies, see isDependency
+	loggers  bool        // loggers too, see logMethod
 	parts    bool        // lists and maps of structs with skipped fields, see partialElement
 	variants *variantSet // interfaces with a model
 
@@ -551,11 +556,12 @@ func (s *skipSet) visit(t types.Type) bool {
 	if partial, ok := s.partial[key]; ok {
 		return partial
 	}
+	s.partial[key] = false // A map in the struct can lead back to it.
 	partial := false
 	for f := range st.Fields() {
 		if !s.models(t, f.Type()) {
 			partial = true
-			s.missed = s.missed || (mapField(f.Type()) || s.parts && isGoMap(f.Type()) && s.partialElement(f.Type())) && !s.outside[key]
+			s.missed = s.missed || (s.mapField(t, f.Type()) || s.parts && isGoMap(f.Type()) && s.partialElement(f.Type())) && !s.outside[key]
 			continue
 		}
 		if s.linked && leadsBack(t, f.Type()) {
@@ -564,8 +570,8 @@ func (s *skipSet) visit(t types.Type) bool {
 		part := f.Type()
 		if list, ok := part.Underlying().(*types.Slice); ok && (s.values || s.parts) {
 			part = list.Elem()
-		} else if m, ok := part.Underlying().(*types.Map); ok && s.parts {
-			part = m.Elem()
+		} else if m, ok := part.Underlying().(*types.Map); ok && (s.parts || s.maps) {
+			part = innerElement(m)
 		}
 		if named := structPointer(part); named != nil {
 			part = named
@@ -576,6 +582,23 @@ func (s *skipSet) visit(t types.Type) bool {
 	}
 	s.partial[key] = partial
 	return partial
+}
+
+// innerElement returns the type of the elements of m, or of the maps in it. For a
+// slice, it is that of the slice's elements.
+func innerElement(m *types.Map) types.Type {
+	t := m.Elem()
+	for range maxIRDepth {
+		inner, ok := t.Underlying().(*types.Map)
+		if !ok {
+			break
+		}
+		t = inner.Elem()
+	}
+	if list, ok := t.Underlying().(*types.Slice); ok {
+		return list.Elem()
+	}
+	return t
 }
 
 // covers reports whether t is one of the structs with a shared schema.

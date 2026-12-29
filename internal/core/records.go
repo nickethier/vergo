@@ -139,7 +139,7 @@ func (l *lowering) record(t types.Type) string {
 		}
 		held := false
 		if _, ok := l.resolve(f.Type()).Underlying().(*types.Map); ok {
-			if l.graph == nil || !mapField(f.Type()) && (skips == nil || !skips.parts || !skips.partialElement(f.Type())) {
+			if l.graph == nil || !l.mapField(t, f.Type()) && (!l.opaqueMaps || opaqueMap(f.Type()) == nil) && (skips == nil || !skips.parts || !skips.partialElement(f.Type())) {
 				return ""
 			}
 			if l.missedMap = !l.fieldMaps; l.missedMap {
@@ -429,7 +429,7 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 			return env[v] != nil
 		}
 		perPass := l.loops != nil && !l.p.Writable && (!v.Heap && localAccesses(v, true) || l.shared[v])
-		if l.header != nil && !perPass && l.structs[v] == 0 || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
+		if l.header != nil && !perPass && l.structs[v] == 0 || !localAccesses(v, true) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
 			// Only the other model has the address of a number or a string.
 			if l.graph != nil && valuePointer(v.Type()) != nil && structPointer(v.Type()) == nil {
 				l.graph.refused = true
@@ -458,4 +458,13 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 	default:
 		return false
 	}
+}
+
+// mapField reports whether the struct holder can have a field of map type t.
+func (l *lowering) mapField(holder, t types.Type) bool {
+	s := l.skips
+	if s == nil {
+		s = &skipSet{values: l.pointers, fieldRules: fieldRules{variants: l.variants}}
+	}
+	return s.mapField(holder, t)
 }

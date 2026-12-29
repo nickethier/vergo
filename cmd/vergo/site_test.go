@@ -132,6 +132,7 @@ func TestSiteModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	block := func(id string) string { return siteBlock(t, string(page), id) }
+	readmeMatchesModelsGuide(t, block)
 	requireQuint(t)
 	root := newMultiEngineModule(t)
 	write := func(name, text string) { writeModuleFile(t, root, name, text+"\n") }
@@ -207,6 +208,35 @@ func TestSiteModels(t *testing.T) {
 	}
 	if err := run([]string{"verify"}, &out); err != nil || !strings.Contains(out.String(), "1 saved sequence") {
 		t.Errorf("with the saved run: %v\n%s", err, &out)
+	}
+}
+
+// readmeMatchesModelsGuide checks that the README shows the same example as the
+// guide, whose output TestSiteModels compares with a real run.
+func readmeMatchesModelsGuide(t *testing.T, block func(id string) string) {
+	t.Helper()
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []struct{ language, start, id string }{
+		{"go", "// Hold keeps", "seat-first"},
+		{"quint", "// Five minutes pass.", "seat-model"},
+		{"console", "$ vergo verify", "run-second"},
+	} {
+		_, text, ok := strings.Cut(string(readme), "```"+part.language+"\n"+part.start)
+		if !ok {
+			t.Errorf("the README has no %s example that starts with %q", part.language, part.start)
+			continue
+		}
+		text, _, _ = strings.Cut(text, "\n```")
+		guide := block(part.id)
+		if part.language == "quint" { // the README leaves out the module around the action
+			guide = strings.ReplaceAll(guide, "\n  ", "\n")
+		}
+		if missing := hasLines(guide, part.start+text); missing != "" {
+			t.Errorf("%s in the guide to models does not have this part of the README:\n%s", part.id, missing)
+		}
 	}
 }
 

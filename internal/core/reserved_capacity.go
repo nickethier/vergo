@@ -35,6 +35,10 @@ import (
 // cannot panic. A sum too large for an int asks for more memory than there is,
 // which BuiltSlicesAssumption excludes.
 
+// reservesTexts reports whether functions of p get copies if they have such a
+// statement, as strconv.Quote does.
+func reservesTexts(p *types.Package) bool { return p != nil && p.Path() == "strconv" }
+
 // reservedSlice returns the slice that s moves to larger memory, or nil if s is
 // not such a statement.
 func reservedSlice(info *types.Info, s ast.Stmt) *ast.Ident {

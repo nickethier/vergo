@@ -144,3 +144,6 @@ func Beyond(i, j int) string {
 	cells[i] = 'x'
 	return string(cells[i:j])
 }
+
+// Quoted escapes characters.
+func Quoted(s string) string { return strconv.Quote(s) }

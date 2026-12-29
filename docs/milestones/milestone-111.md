@@ -48,7 +48,7 @@ The proofs assume that a string is shorter than 2^56 bytes where they need it, a
 | Use | Why |
 |---|---|
 | `URL.String`, `URL.Query`, `url.ParseQuery`, `url.Values` | They pass a builder to a method, or fill a map of slices |
-| The message of an error from `net/url` | It quotes the address with `strconv.Quote` |
+| The message of an error from `net/url` | It quotes the address with `strconv.Quote`, which works by itself since [milestone 124](milestone-124.md) |
 | Edits to the source while `net/url` itself is checked | Vergo then reads it as it is |
 
 ## Checks

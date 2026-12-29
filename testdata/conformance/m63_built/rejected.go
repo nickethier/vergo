@@ -39,16 +39,5 @@ func Shared() ([]int, []int) {
 	return append(a, 1), append(b, 2)
 }
 
-// Reuse writes its argument.
-func Reuse(xs []int) []int {
-	out := xs[:0]
-	for _, x := range xs {
-		if x > 0 {
-			out = append(out, x)
-		}
-	}
-	return out
-}
-
 // Missing tells nil from empty.
 func Missing(n int) bool { return Flags(n) == nil }

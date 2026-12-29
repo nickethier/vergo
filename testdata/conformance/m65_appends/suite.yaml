@@ -3,11 +3,8 @@ name: m65_appends
 features: [type.slice, builtin.append_copy, func.method]
 packages:
   - path: example.org/vergo/conformance/m65
-    candidates: [Cart.Add, Cart.Note, Cart.Count, Cart.With, Start, AppendByte, Quoted, same, maybe, Pair.join, Pair.push]
+    candidates: [Cart.Add, Cart.Note, Cart.Count, Cart.With, Start, AppendByte, Quoted, same, maybe, Pair.join, Pair.push, Element, Shared]
     blockers:
-      - selector: Element
-        code: unsupported_operation
-        feature: builtin.append_copy
       - selector: Written
         code: unsupported_operation
         feature: type.slice
@@ -30,9 +27,6 @@ packages:
         code: unsupported_extraction
         feature: builtin.append_copy
       - selector: Values
-        code: unsupported_extraction
-        feature: builtin.append_copy
-      - selector: Shared
         code: unsupported_extraction
         feature: builtin.append_copy
       - selector: Buffer.Push

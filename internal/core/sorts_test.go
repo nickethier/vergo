@@ -24,15 +24,13 @@ func TestSorts(t *testing.T) {
 func TestSortUses(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
-		"ByCompare": "missing SSA body",
-		"Caller":    "store to a slice that something else may reach",
-		"Changing":  "a comparison that changes an element or takes its address",
-		"Floats":    "elements of type float64 have no order in the model",
-		"Other":     "a comparison that uses i for something other than an element of the slice that it sorts",
-		"Part":      "slices.Sort of a slice that is not a variable or a field",
-		"Reversed":  "sort.Reverse",
-		"Shared":    "use of elements that an earlier append or store may have overwritten",
-		"Shares":    "sort.Slice: a comparison that can panic",
+		"Caller":   "store to a slice that something else may reach",
+		"Changing": "a comparison that changes an element or takes its address",
+		"Other":    "a comparison that uses i for something other than an element of the slice that it sorts",
+		"Part":     "slices.Sort of a slice that is not a variable or a field",
+		"Reversed": "sort.Reverse",
+		"Shared":   "use of elements that an earlier append or store may have overwritten",
+		"Shares":   "sort.Slice: a comparison that can panic",
 	} {
 		if _, err := core.Load(sortingFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

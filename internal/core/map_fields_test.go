@@ -30,7 +30,6 @@ func TestMapFieldRejections(t *testing.T) {
 		"LaterInLoop":    late,
 		"Total":          "not a parameter of the function",
 		"Tree.Leaf":      "field Kids of type",
-		"Lists.Has":      "field Of of type",
 	} {
 		if _, err := core.Load(mapFieldsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

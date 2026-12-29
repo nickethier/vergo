@@ -1,0 +1,58 @@
+name: m127_maps
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map, type.interface, func.method, func.variadic]
+packages:
+  - path: example.org/vergo/conformance/m127/maps
+    candidates: [History, Kind, Ledger.Add, NewLedger, Stock, Unmade]
+    blockers:
+      - selector: Copied
+        code: unsupported_operation
+        feature: type.map
+      - selector: Dropped
+        code: unsupported_callee
+        feature: func.variadic
+      - selector: Forked
+        code: unsupported_callee
+        feature: func.variadic
+      - selector: Kept
+        code: unsupported_callee
+        feature: func.variadic
+      - selector: Ledger.Drop
+        code: unsupported_operation
+        feature: builtin.delete
+      - selector: SharedRow
+        code: unsupported_callee
+        feature: func.variadic
+challenges:
+  - name: row-overwritten
+    package: example.org/vergo/conformance/m127/maps
+    target: stock
+    func: Stock
+    file: probes.go
+    old: "row[item] += n"
+    new: "row[item] = n"
+    witness: 'return func() bool { x, _ := Stock(true, 4); return x == 5 }()'
+  - name: wrong-key
+    package: example.org/vergo/conformance/m127/maps
+    target: history
+    func: History
+    file: probes.go
+    old: "l.Add(\"a\", k, n+2)"
+    new: "l.Add(\"a\", \"x\", n+2)"
+    witness: 'return func() bool { c, _ := History("y", 4); return c == 2 }()'
+  - name: other-kind
+    package: example.org/vergo/conformance/m127/maps
+    target: kind
+    func: Kind
+    file: probes.go
+    old: "if text {"
+    new: "if !text {"
+    witness: 'return Kind(true, 9) == -4'
+  - name: other-row
+    package: example.org/vergo/conformance/m127/maps
+    target: unmade
+    func: Unmade
+    file: probes.go
+    old: "if made {"
+    new: "if !made {"
+    witness: 'return Unmade(true) == 1'

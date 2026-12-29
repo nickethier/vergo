@@ -1,0 +1,58 @@
+name: m127_functions
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.closure, type.map, type.slice, func.method, decl.global]
+packages:
+  - path: example.org/vergo/conformance/m127/functions
+    candidates: [Backward, Called, Fallback, Fee, Judge, Missing, Shared, Unit, Wrapped, double]
+    blockers:
+      - selector: Changed
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Grows
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Install
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Lent
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Overwritten
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Renamed
+        code: unsupported_operation
+        feature: func.closure
+challenges:
+  - name: step-too-early
+    package: example.org/vergo/conformance/m127/functions
+    target: fee
+    func: Fee
+    file: probes.go
+    old: "\t\tn := x\n\t\tsteps = append(steps, add(n))\n\t\tx = 0"
+    new: "\t\tx = 0\n\t\tn := x\n\t\tsteps = append(steps, add(n))"
+    witness: 'return Fee(5, false, true) == 6'
+  - name: another-function
+    package: example.org/vergo/conformance/m127/functions
+    target: missing
+    func: Missing
+    file: probes.go
+    old: '"next":   add(1),'
+    new: '"next":   add(2),'
+    witness: 'return Missing("next", 1) == 2'
+  - name: not-last
+    package: example.org/vergo/conformance/m127/functions
+    target: judge
+    func: Judge
+    file: probes.go
+    old: 'then: add(-10), last: true}'
+    new: 'then: add(-10)}'
+    witness: 'return func() bool { x, _ := Judge(200); return x == 190 }()'
+  - name: first-wrapper-inside
+    package: example.org/vergo/conformance/m127/functions
+    target: wrapped
+    func: Wrapped
+    file: probes.go
+    old: "for i := len(c.steps) - 1; i >= 0; i-- {\n\t\tf = c.steps[i](f)\n\t\tc.calls++"
+    new: "for i := range c.steps {\n\t\tf = c.steps[i](f)\n\t\tc.calls++"
+    witness: 'return Wrapped(3, 5, false) == 52'

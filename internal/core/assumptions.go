@@ -23,16 +23,19 @@ const (
 
 // What a function does with Go code that Vergo trusts instead of translating.
 const (
-	textSearchTrust  = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
-	searchTrust      = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
-	cloneTrust       = " calls maps.Clone, whose code is part of Go's runtime. Vergo did not translate it. It assumes that it returns a new map with the same entries, or nil for nil."
-	readAllTrust     = " calls io.ReadAll on a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns all bytes that the reader has left, and no error."
-	readLimitedTrust = " calls io.ReadAll on an io.LimitedReader, such as the result of io.LimitReader, that reads from a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns as many bytes as the limit allows, or all that the reader has left, and no error."
-	readStructTrust  = " calls binary.Read for a struct. Vergo did not translate its code, which finds the fields when the program runs. It assumes that it reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing."
-	printingTrust    = " prints a value whose type Vergo does not know. It assumes that the String, Error, GoString or Format method of such a value returns and changes nothing."
-	errorfTrust      = " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
-	sprintfTrust     = " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
-	numErrorTrust    = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+	variableTextTrust = " searches a string for a text that is not a constant with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1. An empty text is at position 0."
+	textSearchTrust   = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
+	searchTrust       = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
+	cloneTrust        = " calls maps.Clone, whose code is part of Go's runtime. Vergo did not translate it. It assumes that it returns a new map with the same entries, or nil for nil."
+	readAllTrust      = " calls io.ReadAll on a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns all bytes that the reader has left, and no error."
+	setTrust          = " calls IndexAny, LastIndexAny or ContainsAny of package strings or bytes. Vergo did not translate their code, which uses assembly and tables of bits. It assumes that they return what a plain loop over the characters returns: the first or last position of a character that is in the set."
+	compareTrust      = " compares two strings with strings.Compare. Vergo did not translate its code, which is assembly on most platforms. It assumes that the result is -1, 0 or 1 in the order of the operators < and ==."
+	printingTrust     = " prints a value whose type Vergo does not know. It assumes that the String, Error, GoString or Format method of such a value returns and changes nothing."
+	errorfTrust       = " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+	sprintfTrust      = " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+	numErrorTrust     = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+	readLimitedTrust  = " calls io.ReadAll on an io.LimitedReader, such as the result of io.LimitReader, that reads from a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns as many bytes as the limit allows, or all that the reader has left, and no error."
+	readStructTrust   = " calls binary.Read for a struct. Vergo did not translate its code, which finds the fields when the program runs. It assumes that it reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing."
 )
 
 // RuleAssumptions collects what the proofs of Go rules assume, for people. It
@@ -146,6 +149,14 @@ func trustedCode(assumption string) string {
 		return "maps.Clone returns a new map with the same entries, or nil for nil. Vergo did not translate it, because its code is part of Go's runtime."
 	case strings.HasSuffix(assumption, readAllTrust):
 		return "io.ReadAll on a bytes.Reader or a strings.Reader returns all bytes that the reader has left, and no error. Vergo did not translate its code. Separate proofs support this. They are about Go's own code with a few small changes."
+	case strings.HasSuffix(assumption, logTrust):
+		return "A call that writes to a log, such as log.Printf or slog.Info, returns and changes nothing that the checked code uses."
+	case strings.HasSuffix(assumption, variableTextTrust):
+		return "strings.Index returns the first position of a text, or -1, also for a text that is not a constant. Vergo did not translate its code, which is partly written in assembly. A separate proof covers Go's own code for processors without that assembly, not the assembly itself."
+	case strings.HasSuffix(assumption, compareTrust):
+		return "strings.Compare returns -1, 0 or 1 in the order of the operators < and ==. Vergo did not translate its code, which is assembly on most platforms. Tests compare it with Go."
+	case strings.HasSuffix(assumption, setTrust):
+		return "IndexAny, LastIndexAny and ContainsAny of packages strings and bytes find the first or last character that is in the set, as a plain loop does. Vergo did not translate their code, which uses assembly and tables of bits. Tests compare the loop with Go."
 	case strings.HasSuffix(assumption, readLimitedTrust):
 		return "io.ReadAll on an io.LimitedReader that reads from a bytes.Reader or a strings.Reader returns as many bytes as the limit allows, or all that the reader has left, and no error. Vergo did not translate its code."
 	case strings.HasSuffix(assumption, readStructTrust):
@@ -385,9 +396,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 		out["erased."+path+".search"] = searchAssumption(path)
 	}
 	if p.Erased&erasedTextSearch != 0 {
-		out["erased."+path+".strings.Index"] = textSearchAssumption(path)
+		out["erased."+path+".strings.Index"] = p.textSearchAssumption(path)
 	}
-	if p.usesSort() {
+	if p.trustsSort() {
 		out["erased."+path+".sort"] = path + sortTrust
 	}
 	if p.Erased&erasedMapClone != 0 {
@@ -395,6 +406,15 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.Erased&erasedReadAll != 0 {
 		out["erased."+path+".io.ReadAll"] = path + readAllTrust
+	}
+	if p.Erased&erasedCompare != 0 {
+		out["erased."+path+".strings.Compare"] = path + compareTrust
+	}
+	if p.Erased&erasedSets != 0 {
+		out["erased."+path+".IndexAny"] = path + setTrust
+	}
+	if p.Erased&erasedLog != 0 {
+		out["erased."+path+".log"] = path + logTrust
 	}
 	if p.Erased&erasedReadLimited != 0 {
 		out["erased."+path+".io.LimitedReader"] = path + readLimitedTrust
@@ -455,7 +475,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			}
 		}
 		if p.stringAllocation() {
-			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
+			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. A conversion between a string and a byte slice copies the contents."
 		}
 		if p.buildsSlices() || p.readsLists() && slices.ContainsFunc(p.Results, isSequence) {
 			out[BuiltSlicesAssumptionKey] = BuiltSlicesAssumption
@@ -478,6 +498,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}
 		if root && p.hasHeldMaps() {
 			out[HeldMapsAssumptionKey] = HeldMapsAssumption
+		}
+		if root && slices.ContainsFunc(p.Inputs, p.hasInnerMaps) {
+			out[InnerMapsAssumptionKey] = InnerMapsAssumption
 		}
 		if slices.ContainsFunc(p.Inputs, holdsSlices) {
 			out["map_slices"] = "A slice in a map from the caller is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."

@@ -5,11 +5,8 @@ packages:
   - path: example.org/vergo/conformance/m111
     # Host, Scheme and SignedIn call code that Vergo does not know, so they get rules
     # and no contracts.
-    candidates: [Host, Scheme, SignedIn, Query, Segment, Term]
+    candidates: [Host, Scheme, SignedIn, Query, Segment, Term, Quoted]
     blockers:
-      - selector: Quoted
-        code: unsupported_callee
-        feature: func.call
       - selector: Text
         code: unsupported_callee
         feature: func.call

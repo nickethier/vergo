@@ -406,20 +406,31 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			return
 		}
 	}
-	checkSignature(fset, dir, sig, decl, symbol, args, false, false)
+	checkSignature(fset, dir, sig, decl, symbol, args, false, false, false)
 	if symbol.Blocker == nil {
 		return
 	}
 	// Only SSA can tell whether pointers can be values.
-	if checkSignature(fset, dir, sig, decl, &other, args, true, false); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
+	if checkSignature(fset, dir, sig, decl, &other, args, true, false, false); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
 		*symbol = other
 	}
-	if symbol.Blocker == nil || !callsParameter(decl) {
+	if symbol.Blocker == nil {
+		return
+	}
+	if slices.ContainsFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool { return opaqueMap(v.Type()) != nil }) {
+		next := first
+		if checkSignature(fset, dir, sig, decl, &next, args, true, false, true); next.Blocker == nil {
+			next.refused = symbol.Blocker
+			*symbol = next
+			return
+		}
+	}
+	if !callsParameter(decl) {
 		return
 	}
 	for _, pointers := range []bool{false, true} {
 		next := first
-		if checkSignature(fset, dir, sig, decl, &next, args, pointers, true); next.Blocker == nil {
+		if checkSignature(fset, dir, sig, decl, &next, args, pointers, true, false); next.Blocker == nil {
 			next.refused = symbol.Blocker
 			*symbol = next
 			return
@@ -448,7 +459,7 @@ func callsParameter(decl *ast.FuncDecl) bool {
 	return found
 }
 
-func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, pointers, unknown bool) {
+func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, pointers, unknown, opaque bool) {
 	switch {
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
@@ -469,7 +480,7 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 	if root == (entryBoundary{}) {
 		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, fieldRules{maps: true}, resultStructs(sig)...)}
 		if pointers {
-			l.graph = &graph{fieldMaps: true, skips: pointerSkips(fieldRules{maps: true}), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
+			l.graph = &graph{fieldMaps: true, opaqueMaps: opaque, skips: pointerSkips(fieldRules{maps: true, bareMaps: opaque}), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
 			l.graph.skips.variants = l.graph.variants
 		}
 		if unknown {

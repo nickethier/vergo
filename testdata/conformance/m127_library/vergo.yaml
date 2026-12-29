@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: backwards
+    package: example.org/vergo/conformance/m127
+    func: Backwards
+    contract: verify/Backwards.lean
+    proof: verify/BackwardsProof.lean
+  - name: steps
+    package: example.org/vergo/conformance/m127
+    func: Steps
+    contract: verify/Steps.lean
+    proof: verify/StepsProof.lean
+  - name: ordered
+    package: example.org/vergo/conformance/m127
+    func: Ordered
+    contract: verify/Ordered.lean
+    proof: verify/OrderedProof.lean
+  - name: handles
+    package: example.org/vergo/conformance/m127
+    func: Bus.Handles
+    contract: verify/Handles.lean
+    proof: verify/HandlesProof.lean

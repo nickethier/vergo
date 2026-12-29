@@ -55,7 +55,7 @@ func TestBuiltSliceBoundary(t *testing.T) {
 	for name, want := range map[string]string{
 		"Two": "two appends to one slice", "Unused": "two appends to one slice",
 		"Behind": "something else may reach", "Shared": "something else may reach",
-		"Reuse": "may have overwritten", "Missing": "comparison of a slice with nil",
+		"Missing": "comparison of a slice with nil",
 	} {
 		if _, err := core.Load(builtFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", name, err, want)
