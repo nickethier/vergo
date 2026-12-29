@@ -110,7 +110,7 @@ func TestTableAndMapBoundary(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
 		"NilClone": isNil, "NilCopy": isNil, "NilLater": isNil, "CopyArgument": "maps.Copy to a map that the function did not make",
-		"OwnOrder": order, "OwnTies": order, "Sum": order, "TwoOrders": twice, "Floats": "have no order in the model", "Positive": "maps.DeleteFunc",
+		"OwnOrder": order, "OwnTies": order, "Sum": order, "TwoOrders": twice, "Positive": "maps.DeleteFunc",
 		"ReadReturned": "Return can change it", "ReadStored": "Store can change it", "ReadAppended": "Append can change it", "ReadPassed": "Pass can change it",
 		"ReadCopied": "Copy can change it", "ReadGeneric": "Generic can change it", "ReadInner": "Inner can change it",
 	} {

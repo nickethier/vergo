@@ -55,9 +55,6 @@ func OwnTies(names []string) []string {
 	return slices.SortedFunc(maps.Keys(seen), func(a, b string) int { return len(a) - len(b) })
 }
 
-// 0 and -0 are tied, and so are two that are not numbers.
-func Floats(m map[string]float64) []float64 { return slices.Sorted(maps.Values(m)) }
-
 func Positive(m map[string]int) map[string]int {
 	out := maps.Clone(m)
 	maps.DeleteFunc(out, func(_ string, n int) bool { return n <= 0 })

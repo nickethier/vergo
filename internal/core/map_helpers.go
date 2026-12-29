@@ -215,7 +215,7 @@ func (l *lowering) listMap(env bindings, inst ssa.Instruction) (bool, error) {
 	if m == nil || !isMap(m.Type) || !isSequence(t) {
 		return true, l.fail(c, "list from a map without a model")
 	}
-	if len(l.p.slicePlaces(sequenceElem(t))) != 0 {
+	if l.p.elementSlices(sequenceElem(t)) {
 		return true, l.fail(c, "list of elements that have slices")
 	}
 	if name == copyKeys || name == copyValues {
@@ -292,16 +292,19 @@ func (u *copyUnit) mapExpr(x *ast.CallExpr) ast.Expr {
 	if !u.c.generic {
 		return nil
 	}
-	c, name := libraryCall(u.src.info, x)
+	info := u.src.info
+	c, name := libraryCall(info, x)
 	switch name {
 	case "maps.Clone":
 		return u.helper(sameEntries, c, c.Args[0])
+	case "slices.Compact":
+		return u.helper(sorters[name].stand, c, c.Args[0])
 	case "slices.Collect":
 		if out := u.collected(c.Args[0], false); out != nil {
 			return out
 		}
 	case "slices.Sorted":
-		if list := u.collected(c.Args[0], true); list != nil {
+		if list := u.collected(c.Args[0], !isFloatList(u.typ(info.TypeOf(c), c.Pos()))); list != nil {
 			return u.sortList("slices.Sort", c, list, nil)
 		}
 	case "slices.SortedFunc", "slices.SortedStableFunc":
@@ -319,6 +322,7 @@ func (u *copyUnit) mapExpr(x *ast.CallExpr) ast.Expr {
 // sortList sorts list, which is already copied, by a function of the source.
 func (u *copyUnit) sortList(name string, at, list *ast.CallExpr, less ast.Expr) ast.Expr {
 	t := u.c.info.Types[list].Type
+	name = sorterFor(name, t.Underlying().(*types.Slice).Elem())
 	stand := u.c.table.sortFunctions(u.c.fset).Scope().Lookup(sorters[name].stand).(*types.Func)
 	value := &functionValue{code: u.c.declared(stand, []types.Type{t, t.Underlying().(*types.Slice).Elem()}, nil, at.Pos())}
 	call := &ast.CallExpr{Fun: at.Fun, Lparen: at.Lparen, Args: []ast.Expr{at.Args[0]}, Rparen: at.Rparen}
@@ -357,7 +361,8 @@ func (u *copyUnit) mapRange(x *ast.RangeStmt) *ast.RangeStmt {
 	return &n
 }
 
-// mapStmts copies statements at the start of list that have to do with maps. It
+// mapStmts copies statements at the start of list that have to do with maps, or
+// that copy a slice. It
 // returns how many there are, or 0.
 func (u *copyUnit) mapStmts(list []ast.Stmt) ([]ast.Stmt, int) {
 	if !u.c.generic {
@@ -371,6 +376,9 @@ func (u *copyUnit) mapStmts(list []ast.Stmt) ([]ast.Stmt, int) {
 	}
 	if out := u.sortsKeys(list); out != nil {
 		return []ast.Stmt{out}, 1
+	}
+	if out := u.copiesList(list); out != nil {
+		return []ast.Stmt{out}, 2
 	}
 	return nil, 0
 }
@@ -532,7 +540,7 @@ func (u *copyUnit) sortsKeys(list []ast.Stmt) ast.Stmt {
 		return nil
 	}
 	sort, ok := ast.Unparen(next.X).(*ast.CallExpr)
-	if !ok || sorters[sorterOf(staticFunction(info, callee(sort)))].order != "sort" || !samePath(info, sort.Args[0], set.Lhs[0]) {
+	if !ok || sorters[sorterOf(staticFunction(info, callee(sort)))].order != "sort" || !samePath(info, sort.Args[0], set.Lhs[0]) || isFloatList(u.typ(o.Type(), x.Pos())) {
 		return nil
 	}
 	out := &ast.CallExpr{Fun: u.expr(add.Fun), Lparen: add.Lparen, Args: []ast.Expr{u.expr(add.Args[0]), u.helper(name, add, x.X)}, Ellipsis: add.Args[1].Pos(), Rparen: add.Rparen}

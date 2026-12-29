@@ -5,13 +5,6 @@ import "slices"
 // Concat makes a list of its arguments, and strings have no such list yet.
 func Concat(a, b []string) []string { return slices.Concat(a, b) }
 
-// Turned changes the elements of a list of strings.
-func Turned(xs []string) []string {
-	c := slices.Clone(xs)
-	slices.Reverse(c)
-	return c
-}
-
 // Bare compares with nil, which is no empty list in Go.
 func Bare[T any](xs []T) bool { return xs == nil }
 

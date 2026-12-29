@@ -1,5 +1,7 @@
 # Milestone 44 — strings.Compare
 
+**Since milestone 127,** Vergo assumes the documented result of `strings.Compare` and reports that by name. The regression test below now compares this model with Go. The rest of this page describes the state of milestone 44.
+
 **Blocked at assembly.** On linux/386 and linux/amd64, both go1.26.12 and go1.27.5 select the same two Go wrappers. The [regression test](../../internal/core/compare44_test.go) loads the installed `strings.Compare` directly and requires rejection along the following call path.
 
 1. `strings/compare.go:16` returns `bytealg.CompareString(a, b)`.

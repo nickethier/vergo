@@ -219,3 +219,13 @@ func Weighed(xs []int) int {
 	}
 	return sum
 }
+
+// Swapped changes a struct that holds a function.
+func Swapped(x int) int {
+	f := times(2)
+	f.Of = nil
+	if f.Of == nil {
+		return x
+	}
+	return f.Of(x)
+}
