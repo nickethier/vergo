@@ -1835,3 +1835,57 @@ for _, <-int> := range <[]int> { <&[]time.Time> = append(<2>, moment(<1>)) }
 for <-time.Time> := <time.Time>; <1>.Before(moment(4)); <1> = <1>.AddDate(0, 0, 1) { <&int>++ }
 if <-int>, <-bool> := slices.BinarySearchFunc(<[]time.Time>, <time.Time>, time.Time.Compare); !<2> { <&int> += <1> }
 switch <time.Time>.Weekday() { case time.Saturday, time.Sunday: ...; default: <&int>++ }
+
+# Structs that options fill, texts of bytes that copies fill, and maps of pointers.
+== queries
+ask => atMost(<int>)
+ask => until(<string>)
+ask => all()
+ask => visits(<int>, <int>)
+ask => func(q *query) { q.N += <int> }
+ask => func(q *query) { q.From = append(q.From, <string>...) }
+ask => func(q *query) { q.To = q.From }
+query => asked(<string>)
+query => asked(<string>, <ask>)
+query => asked(<string>, <ask>, <ask>)
+query => query{From: <[]byte>, N: <int>}
+*query => newQuery(<string>)
+*query => newQuery(<string>, <ask>)
+*query => newQuery(<string>, <ask>, <ask>)
+*query => &query{From: <[]byte>, Next: &visitor{<int>, <int>}}
+query -> string(@.From) + "|" + string(@.To)
+query -> @.N + @.next()*7
+query -> count(@.To == nil) + 2*count(@.From == nil)
+*query -> string(@.From) + "|" + string(@.To)
+*query -> @.N + @.next()*7
+*query -> count(@.To == nil) + 2*count(@.Next == nil)
+[]byte => edge(<[]byte>)
+[]byte => edge(nil)
+[]byte => between(<string>, <[]byte>)
+[]byte => <&query>.To
+[]byte => lastKey
+int => <&query>.next()
+int => <&*query>.N
+int => smallest(map[string]*visitor{"a": {<int>, 1}, <string>: {<int>, 2}})
+<+query> := <query>
+<+*query> := <*query>
+<+query> := query{N: <int>}; <1>.with(<ask>, <ask>); <&int> += <1>.N
+<+*query> := findQuery(<string>, <int>); if <1> != nil { <&int> = <1>.N; ... }
+<+*query> := findQuery(<string>, <int>&7); <&string> = string(<1>.From)
+<&*query>.with(<ask>)
+<&query>.with(<ask>)
+<&*query>.N += <int>
+<&*query>.To = edge(<1>.From)
+<&query>.To = <[]byte>
+<&query>.To = append([]byte(nil), <1>.From...)
+<+string> := <string>; <+[]byte> := make([]byte, len(<1>)); copy(<2>, <1>)
+<+string> := <string>; <+[]byte> := make([]byte, len(<1>)+1); copy(<2>, <1>); <2>[len(<1>)] = 65
+<+string> := <string>; <+[]byte> := make([]byte, len(<1>)+2); copy(<2>, <1>); copy(<2>[len(<1>):], "ab")
+<+string>, <+[]byte> := <string>, <[]byte>; <+[]byte> := make([]byte, len(<1>)+len(<2>)); copy(<3>, <1>); copy(<3>[len(<1>):], <2>)
+<+string>, <+[]byte> := <string>, <[]byte>; <+[]byte> := make([]byte, len(<1>)+len(<2>)); <+int> := copy(<3>, <1>); <4> += copy(<3>[<4>:], <2>)
+<+[]int> := <[]int>; <+[]int> := make([]int, len(<1>)); copy(<2>, <1>); if len(<2>) > 0 { <2>[0] = <int> }
+<+[]int> := <[]int>; if <bool> { <-[]int> := <1>; <1> = make([]int, len(<2>)); copy(<1>, <2>) }; if len(<1>) > 1 { <1>[1]++ }
+{ m := map[string]*visitor{}; for <-int>, <-string> := range <[]string> { m[<2>] = &visitor{<1>, <int>} }; <&int> += smallest(m)&15 + len(m) }
+{ m := map[string]*visitor{}; for _, <-string> := range <[]string> { if m[<1>] == nil { m[<1>] = &visitor{} } }; <&int> += len(m) }
+{ m := map[string]int{"a": <int>, <string>: <int>}; most := <int>; for _, <-int> := range m { most = max(most, <1>) }; <&int> += most }
+{ m := map[string]int{"a": <int>, <string>: <int>}; least, n := <int>, 0; for _, <-int> := range m { n++; if <1> < least { least = <1> } }; <&int> += least*5 + n }
