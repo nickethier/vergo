@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -178,4 +179,29 @@ func (u *copyUnit) lendsLocal(v *functionValue, e *ast.CallExpr) bool {
 		}
 		return false
 	})
+}
+
+// A copy with the code of its options often has that code several times, for
+// example because one function applies all options to see what one of them set.
+// The model of a path that has already compared t with 0 does not compare it
+// again. Without this, a few options with conditions of their own make a model
+// that is too large to prove anything about.
+
+// repeats reports whether l looks for conditions that a path has already tested.
+// The values of a condition cannot change if the model has no memory.
+func (l *lowering) repeats() bool {
+	return l.graph != nil && l.graph.inlined && l.joins == nil && l.store == nil && l.fold == nil && !l.p.Writable && !l.p.hasMemory()
+}
+
+// taken returns the side of a branch that the path has to take, if it knows it.
+func (l *lowering) taken(cond *Expr) (yes, known bool) {
+	if !l.repeats() {
+		return false, false
+	}
+	for _, f := range l.facts {
+		if reflect.DeepEqual(f.flag, cond) {
+			return f.nonNil, true
+		}
+	}
+	return false, false
 }

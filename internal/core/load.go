@@ -157,7 +157,7 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, zones: g.zones, program: g.program, errors: g.errors, askedNil: g.askedNil, nilLists: g.nilLists, unknown: g.unknown, loggers: g.loggers, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, zones: g.zones, program: g.program, errors: g.errors, askedNil: g.askedNil, nilLists: g.nilLists, unknown: g.unknown, loggers: g.loggers, linked: g.linked, older: g.older, newer: g.newer, inlined: g.inlined, active: map[*ssa.Function]bool{}}
 }
 
 // root leaves out what code stores in skipped fields only in a function that has
@@ -278,14 +278,14 @@ func (g *graph) lowerCopy(f, other *ssa.Function, about elementCalls, generic bo
 	if about.large {
 		if small, _, err := g.specialized(f, generic, more, args, true); small != nil && err == nil {
 			h := g.fresh()
-			h.rule, h.copied = g.rule, true
+			h.rule, h.copied, h.inlined = g.rule, true, more.flat
 			if p, err := h.direct(small); err == nil {
 				return p, nil
 			}
 		}
 	}
 	h := g.fresh()
-	h.rule, h.copied = g.rule, true
+	h.rule, h.copied, h.inlined = g.rule, true, more.flat
 	return h.direct(other)
 }
 
@@ -576,6 +576,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 
 type graph struct {
 	copied      bool          // the root is a copy made by specialized
+	inlined     bool          // the copy has the code of functions that change a local struct, see repeats
 	owned       bool          // the root is in a package made by ownedRoot
 	zones       bool          // locations have a model, see time_zones.go
 	unknown     *ssa.Function // the root, if calls to unknown code have a model
@@ -2619,6 +2620,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				return l.walkSegment(b, b.Succs[i], env, checks, stores)
 			}
+			if yes, ok := l.taken(cond); ok {
+				l.decided = true
+				i := 0
+				if !yes {
+					i = 1
+				}
+				return l.walkSegment(b, b.Succs[i], env, checks, stores)
+			}
 			if there, ok := l.presence(env, v.Cond); ok {
 				l.decided = true
 				i := 0
@@ -2636,6 +2645,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				if l.nils != nil {
 					l.facts = learnItems(l.facts, cond, edge == 0)
+				}
+				if l.repeats() {
+					l.facts = append(slices.Clip(l.facts), errorFact{cond, edge == 0})
 				}
 				return l.walk(b, b.Succs[edge], path, nil)
 			})
