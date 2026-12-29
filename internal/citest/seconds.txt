@@ -558,5 +558,5 @@ vergo TestWholeNumberRules 130
 vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207
-vergo TestWrongReaderSummaryRules 220
+vergo TestWrongReaderSummaryRules 240
 vergo TestZoneRules 200

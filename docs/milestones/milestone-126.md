@@ -101,7 +101,7 @@ Compiled Go is compared with both.
 | Stream | A reader from outside |
 | Reverse | A function that changes a slice of its caller, on its own |
 
-`binary.Write` has no model yet either. Vergo runs a rule about a parser [step by step](milestone-123.md), and it knows the lengths of lists that are put together from bytes and that a number survives being written as bytes and read again. It goes past a loop, such as one that calculates a checksum, with any result of it. Before that, a [library for readers](../../cmd/vergo/rule_readers.lean) finds out for each function that gets a reader how far it moves the position, how long its results are, and what it does to an error that a struct keeps. It does the same for each pass of a loop. The code after a call then uses only these facts.
+`binary.Write` has no model yet either. Vergo runs a rule about a parser [step by step](milestone-123.md), and it knows the lengths of lists that are put together from bytes and that a number survives being written as bytes and read again. It goes past a loop, such as one that calculates a checksum, with any result of it. Before that, a [library for readers](../../cmd/vergo/rule_readers.lean) finds out for each function that gets a reader how far it moves the position, how long its results are, and what it does to an error that a struct keeps. It does the same for each pass of a loop, and for a struct of the package itself that holds a list and a position. The code after a call then uses only these facts.
 
 ## Effect on the benchmarks
 
