@@ -148,6 +148,7 @@ partial def run (r : Rules) (calls : Calls) (g : MVarId) (steps : Nat) : TacticM
     | .split _ c =>
       if c.containsFVar f.fvarId! then throwError "the condition needs fuel"
       return split g c
+    | .search .. => throwError "a text to take apart"
     | .finish g' =>
       let g ← outsideOf g' fun now => do
         let .lam _ _ b _ := now | throwError "no code"
