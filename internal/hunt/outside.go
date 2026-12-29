@@ -274,6 +274,9 @@ func (c call) answers(p *core.Program) func(core.Answer) core.Value {
 		if strings.HasSuffix(a.Call, "·type") {
 			return core.Value{} // No type of the driver has the methods of another interface.
 		}
+		if a.Call == "Context.Value" {
+			return core.Value{} // The driver's context has no values.
+		}
 		var parts []core.Value
 		for _, x := range c.Answers[a.Call] {
 			if slices.ContainsFunc(x.In, func(f string) bool { return skipped[f] }) {

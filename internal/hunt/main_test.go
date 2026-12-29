@@ -208,7 +208,7 @@ func TestWrappers(t *testing.T) {
 		names = append(names, m.function.Name)
 	}
 	slices.Sort(names)
-	want := []string{"HuntFunc_raise", "HuntFunc_widest", "Hunt_gauge_add", "Hunt_gauge_reset", "Hunt_name_short"}
+	want := []string{"HuntFunc_next", "HuntFunc_raise", "HuntFunc_widest", "Hunt_gauge_add", "Hunt_gauge_reset", "Hunt_name_short"}
 	if got := slices.Compact(names); !slices.Equal(got, want) {
 		t.Errorf("compared %v, want %v", got, want)
 	}

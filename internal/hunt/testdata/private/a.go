@@ -2,6 +2,7 @@
 package private
 
 import (
+	"context"
 	"errors"
 	"time"
 )
@@ -33,6 +34,8 @@ func widest(gs ...gauge) (w int) {
 }
 
 func raise(a *int, by int) { *a += by }
+
+func next(_ context.Context, x int) int { return x + 1 }
 
 // The hunt cannot write down these.
 func later(t time.Time) time.Time { return t.Add(1) }
