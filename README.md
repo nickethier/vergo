@@ -161,7 +161,7 @@ Many services need both: prove the decision, and test the story around it. [Rule
 On GitHub, the [Vergo action](docs/github-action.md) checks the rules on every pull request. It says which rules hold, which broke and with what input, which are not proved yet, and which rules the pull request itself changed. With `quint: true` it also [tests your code against your models](docs/github-action.md#test-against-quint-models).
 
 ```yaml
-      - uses: nickethier/vergo@v0.4.1
+      - uses: nickethier/vergo@v0.5.0
         with:
           quint: true # only if you have models
 ```
