@@ -61,7 +61,9 @@ func takeCLI(t *testing.T, mutate bool) string {
 		args = append(args, "-overlay", name)
 	}
 	start := time.Now()
-	if out, err := exec.CommandContext(t.Context(), "go", append(args, ".")...).CombinedOutput(); err != nil {
+	cmd := exec.CommandContext(t.Context(), "go", append(args, ".")...)
+	cmd.Env = append(os.Environ(), "GOWORK=") // the command needs the library in pkg
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	t.Logf("CLI build (mutant=%t): %s", mutate, time.Since(start))
