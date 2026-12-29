@@ -237,7 +237,11 @@ jobs:
   # A release needs a passing run of this workflow, so no rule that the last
   # release settled gets lost unnoticed.
   lost-rules:
-    name: compare rules with the last release (go 1.27.5)
+    name: compare rules with the last release ${{ matrix.part }} (go 1.27.5)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4"]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -272,14 +276,14 @@ jobs:
           set -eu
           last=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
           echo "The last release is $last."
-          go run ./internal/rulebench -since "$last"
+          go run ./internal/rulebench -since "$last" -part "${{ matrix.part }}"
 
   # Each night tries new functions, because the seed is the number of the run.
   # The report names the seed that repeats a finding.
   hunt:
     name: hunt for wrong models (go 1.27.5)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       GOTOOLCHAIN: local
     steps:

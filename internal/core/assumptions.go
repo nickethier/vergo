@@ -172,6 +172,8 @@ func trustedCode(assumption string) string {
 		return PaddedText + " A separate proof supports this" + numberProof
 	case strings.HasSuffix(assumption, ErrorText):
 		return ErrorText
+	case strings.HasSuffix(assumption, DigestText):
+		return "T" + DigestText[1:] + " Vergo did not translate the code, which is assembly on most platforms."
 	case strings.HasSuffix(assumption, numErrorTrust):
 		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, and a test shows that the rest of that method only joins texts."
 	}
