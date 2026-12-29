@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 const modelUsage = `vergo model <sim|verify> -spec FILE -invariant INV

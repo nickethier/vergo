@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nickethier/vergo/internal/conformance"
-	"github.com/nickethier/vergo/internal/itf"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // A witness is existential evidence at the safety bound. Step zero is a

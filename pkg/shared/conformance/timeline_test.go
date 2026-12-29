@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/itf"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 func TestTimelineChanges(t *testing.T) {

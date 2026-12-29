@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/itf"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 func writeFile(t *testing.T, path, contents string, mode os.FileMode) string {

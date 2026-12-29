@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/itf"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 const huntCampaign = `package counter

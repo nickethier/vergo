@@ -5,7 +5,7 @@ import (
 	"errors"
 	"math/bits"
 
-	"github.com/nickethier/vergo/pkg/internal/conformance"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 var errGraphBudget = errors.New("exhaustive mode allows at most 64 events and 4096 explicit dependencies")

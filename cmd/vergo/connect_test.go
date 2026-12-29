@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/itf"
+	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func TestConnectNames(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func kitRunner(t *testing.T) *quint.Runner {

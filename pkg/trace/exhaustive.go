@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nickethier/vergo/pkg/internal/conformance"
-	"github.com/nickethier/vergo/pkg/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 var errEventBudget = errors.New("exhaustive monitor event literals exceed 1 MiB")

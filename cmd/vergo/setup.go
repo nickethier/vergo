@@ -21,7 +21,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/lean"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/internal/quint/release"
 	"github.com/nickethier/vergo/skills"
 )

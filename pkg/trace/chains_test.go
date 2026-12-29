@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nickethier/vergo/pkg/internal/conformance"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 // For k independent chains of length n, (k*n)! / (n!)^k schedules

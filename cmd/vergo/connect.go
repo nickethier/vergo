@@ -25,7 +25,7 @@ import (
 	"unicode"
 
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 //go:embed connect_test.go.tmpl

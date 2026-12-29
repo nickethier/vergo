@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 
 	"github.com/nickethier/vergo/examples/distributed/concurrent/workqueue"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
 	"math/big"

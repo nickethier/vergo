@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 )
 

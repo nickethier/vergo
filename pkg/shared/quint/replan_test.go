@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/itf"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 const instanceModel = `// Ünïcode 🙂 before the module moves byte offsets.

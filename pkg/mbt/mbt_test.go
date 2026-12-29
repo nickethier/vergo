@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/pkg/internal/conformance"
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
 )

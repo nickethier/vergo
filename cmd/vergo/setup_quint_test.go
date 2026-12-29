@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/install"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/internal/quint/release"
 )
 

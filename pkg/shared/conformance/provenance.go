@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nickethier/vergo/internal/itf"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // EnvTarget identifies the manifest entry selected by verify. Plain go test

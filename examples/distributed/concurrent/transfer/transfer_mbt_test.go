@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/examples/distributed/concurrent/transfer"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
 )
