@@ -42,6 +42,8 @@ type errorQuestions struct {
 	as     []types.Type  // looked for with errors.As
 	leaves int           // how many of the types, which come first, wrap nothing
 	texts  bool          // The model has the message of an error, see error_texts.go.
+	root   *ssa.Function // the function under proof, or nil if it calls itself
+	made   []*ssa.Call   // calls that make an error which root compares, see error_equality.go
 }
 
 // ErrorAnswer describes what an error record says about one question.
@@ -471,8 +473,9 @@ func (q *errorQuestions) ask(g *graph, inst ssa.Instruction, hold func(types.Typ
 		if !isError(v.X.Type()) || !isError(v.Y.Type()) || nilConstant(v.X) || nilConstant(v.Y) {
 			return false
 		}
-		if variable(v.Y) == nil {
-			variable(v.X)
+		if variable(v.Y) == nil && variable(v.X) == nil {
+			q.askEqual(g, v.X, hold)
+			q.askEqual(g, v.Y, hold)
 		}
 		return true
 	case *ssa.TypeAssert:
@@ -1090,6 +1093,9 @@ func (l *lowering) errorStep(b *ssa.BasicBlock, j int, env bindings, checks *[]*
 			return n, true, err
 		}
 	}
+	if n, err := l.splitEqual(b, j, env, *checks, stores); n != nil || err != nil {
+		return n, true, err
+	}
 	if v, ok := b.Instrs[j].(*ssa.MakeInterface); ok && isError(v.Type()) && structPointer(v.X.Type()) != nil && wraps(v.X.Type()) && newStruct(v.X) {
 		// A call has made this struct, so the pointer is not nil, but only one of
 		// two paths can say so.
@@ -1163,7 +1169,17 @@ func (l *lowering) errorInstruction(env bindings, inst ssa.Instruction, checks *
 			x, to = v.Y, l.errorVariable(v.X)
 		}
 		if to == nil {
-			return true, l.fail(v, "comparison of two errors, of which neither is a known package variable")
+			var equal *Expr
+			if _, x, y := l.comparedErrors(env, v); x != nil {
+				equal = l.equalErrors(x, y)
+			}
+			if equal == nil {
+				return true, l.fail(v, unknownErrors)
+			}
+			if env[v] = equal; v.Op == token.NEQ {
+				env[v] = negate(equal)
+			}
+			return true, nil
 		}
 		e := l.value(env, x)
 		if e == nil {

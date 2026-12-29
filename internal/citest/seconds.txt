@@ -405,6 +405,7 @@ vergo TestDiscoverySelection 31
 vergo TestDomainCLI 5
 vergo TestDurationRules 330
 vergo TestEqualFoldRules 558
+vergo TestErrorEqualityRules 65
 vergo TestErrorRules 81
 vergo TestEscapeRules 75
 vergo TestExportStandaloneRegression 22

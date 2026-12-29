@@ -118,12 +118,14 @@ func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
 	case standardCall(c, "errors", "New") && l.messageInput(env, c.Call.Args[0]):
 		l.p.Erased |= erasedNew
 		env[c] = l.newError(l.value(env, c.Call.Args[0]))
+		l.markMade(c, env[c])
 	case errorConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]):
 		// errorfPart has already accepted the other arguments.
 		l.p.Erased |= erasedErrorf
 		if env[c] == nil { // errorStep has done it if the error can wrap another.
 			env[c] = l.newError(nil)
 		}
+		l.markMade(c, env[c])
 	case textConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]) && l.messageOnly(c):
 		l.p.Erased |= erasedSprintf
 	case writesLog(c.Call.StaticCallee()) && !logMethod(c.Call.StaticCallee()):

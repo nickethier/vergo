@@ -811,7 +811,7 @@ If such an error comes from outside the checked code, `errors.Is`, `errors.As` a
 
 Vergo rejects:
 
-- A comparison of two errors if neither is a package variable. Two constants of one integer type can be compared.
+- A comparison of two errors of which neither is known: a package variable, nil, a number, string or Boolean of your own error type, or an error that the rule makes with `errors.New` or `fmt.Errorf`. Two unknown errors can both hold a slice, and then `==` panics. So `err == findErr` with an input `findErr` is rejected. Give the code an error that the rule makes, such as `boom := errors.New("boom")`, and write `err == boom`. The comparison has to be in the rule itself.
 - `errors.As` with an interface, `errors.Join` and `errors.Unwrap`.
 - A read of an error inside a value that the code looks for, as in `step.Err` after `errors.As(err, &step)`.
 

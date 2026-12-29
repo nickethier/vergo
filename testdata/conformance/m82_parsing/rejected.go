@@ -64,7 +64,8 @@ func Same(n int) bool {
 
 var errFixed = errors.New("fixed")
 
-// Computed compares an error that could be the number zero.
+// Computed compares an error that could be the number zero. Vergo models it by its
+// type and value now.
 func Computed(n int) bool {
 	_, err := computed(n)
 	return err == Late
