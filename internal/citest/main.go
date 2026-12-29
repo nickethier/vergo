@@ -3,7 +3,7 @@
 //	go run ./internal/citest -shard 1/3 -record ran.txt   # run the first of three shards
 //	go run ./internal/citest -check ran-1.txt ran-2.txt   # require every test exactly once
 //	go run ./internal/citest -tags stdlib -only-tagged    # run the tests that only the tag adds
-//	go run ./internal/citest -race ./pkg/... ./specs      # run some packages with the race detector
+//	go run ./internal/citest -race ./internal/quint ./specs # run some packages with the race detector
 //	go run ./internal/citest -C pkg                       # run the tests of the module in pkg
 //	go run ./internal/citest -lean-results DIR -exec CMD  # run a command that uses Lean
 //

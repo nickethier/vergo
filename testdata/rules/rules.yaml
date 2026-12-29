@@ -3,6 +3,7 @@
 # Vergo. False explains why a rule does not hold for every input: the benchmark
 # fails if Vergo proves one of these, or finds a failing input for any other rule.
 # Lost explains why a rule that the last release settled is meant to stay open.
+# Arm64 explains why Vergo refuses a rule on that processor only.
 rules:
   - {name: RuleAddUsageNoOverflow, topic: examples of real code}
   - {name: RuleAddUsedExact, topic: shifts and bit masks}
@@ -364,7 +365,7 @@ rules:
   - {name: RuleSafePaysAll, topic: objects with a lock or a map, false: the cash can be negative}
   - {name: RuleSafePaysExactly, topic: objects with a lock or a map}
   - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
-  - {name: RuleSalePriceNotNegative, topic: floating-point numbers}
+  - {name: RuleSalePriceNotNegative, topic: floating-point numbers, arm64: Go can join the product and the subtraction into one rounding there}
   - {name: RuleSaleThenRefund, topic: structs in fields}
   - {name: RuleSameLinesLength, topic: slices and loops}
   - {name: RuleSameLinesSymmetric, topic: slices and loops}

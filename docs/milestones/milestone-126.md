@@ -82,11 +82,11 @@ Compiled Go is compared with both.
 | Stream | A reader from outside |
 | Reverse | A function that changes a slice of its caller, on its own |
 
-`binary.Write` has no model yet either. A rule about a parser with many reads one after the other is often accepted but not proved within the time limit.
+`binary.Write` has no model yet either. Vergo runs a rule about a parser [step by step](milestone-123.md), and it knows the lengths of lists that are put together from bytes and that a number survives being written as bytes and read again. This does not reach through a loop whose number of passes comes from the message. A long parser with such a loop is often accepted but not proved within the time limit.
 
 ## Effect on the benchmarks
 
-The [rules benchmark](../rule-coverage.md) gains eleven rules about [manifests](../../testdata/rules/shop/manifests.go). Vergo accepts all of them and proves six. It finds a failing input for the one that is false on purpose. The other four need more time than the limit allows, or a fact about lengths that the prover does not find.
+The [rules benchmark](../rule-coverage.md) gains eleven rules about [manifests](../../testdata/rules/shop/manifests.go). Vergo accepts all of them and proves seven. It finds a failing input for the one that is false on purpose. The other three need more time than the limit allows, or a fact about lengths that the prover does not find.
 
 ## Checks
 
@@ -95,5 +95,6 @@ With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 ```sh
 go test -count=1 ./internal/core -run TestParser
 go test -count=1 ./cmd/vergo -run 'TestConformance/m126'
+go test -count=1 ./cmd/vergo -run TestMessageStepRules
 go test -count=1 ./internal/hunt -run 'TestPackages/(parsers|cursors|aliases)'
 ```

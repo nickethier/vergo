@@ -188,3 +188,69 @@ func RuleFalseCopies(n int) bool { return NewLabel(Copies(n)).copies == n }
 func TestStepRules(t *testing.T) {
 	proveRules(t, stepSource, stepTests, 7)
 }
+
+const messageSource = `package pay
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"io"
+)
+
+var errShort = errors.New("short")
+
+type Frame struct {
+	Kind uint8
+	Last bool
+	Size uint16
+}
+
+func ReadFrame(data []byte) (f Frame, err error) {
+	r := bytes.NewReader(data)
+	var head [4]byte
+	if _, err := io.ReadFull(r, head[:]); err != nil {
+		return f, errShort
+	}
+	if head[0] == 0 {
+		return f, errors.New("no kind")
+	}
+	return Frame{head[0], head[1] != 0, binary.BigEndian.Uint16(head[2:])}, nil
+}
+
+func Pack(mark byte, n uint32) []byte {
+	b := make([]byte, 5)
+	b[0] = mark
+	binary.BigEndian.PutUint32(b[1:], n)
+	return b
+}
+`
+
+const messageTests = `package pay
+
+import "encoding/binary"
+
+func RuleFrameFields(kind, size uint8, last bool, body []byte) bool {
+	flag := byte(0)
+	if last {
+		flag = 1
+	}
+	f, err := ReadFrame(append([]byte{kind, flag, 0, size}, body...))
+	if kind == 0 {
+		return err != nil
+	}
+	return err == nil && f == Frame{kind, last, uint16(size)}
+}
+
+func RulePackReadsBack(mark byte, n uint32) bool {
+	b := Pack(mark, n)
+	return b[0] == mark && binary.BigEndian.Uint32(b[1:]) == n
+}
+
+func RuleFalseEmpty(data []byte) bool { _, err := ReadFrame(data); return err == nil || len(data) == 0 }
+`
+
+// These rules need the facts about lists of bytes.
+func TestMessageStepRules(t *testing.T) {
+	proveRules(t, messageSource, messageTests, 3)
+}
