@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,16 +27,21 @@ var insidePass = regexp.MustCompile(`(?m)^def step .*:=\n(.*)$`)
 // callsLoop finds a call of a function with a loop, which gets the fuel of its caller.
 var callsLoop = regexp.MustCompile(`implementation [^()]* (budget|fuel)\)`)
 
+// cutsInside reports whether a pass of some loop in a model cuts a list, which
+// panics if the numbers there do not fit.
+func cutsInside(model string) bool {
+	return slices.ContainsFunc(insidePass.FindAllStringSubmatch(model, -1), func(pass []string) bool {
+		return strings.Contains(pass[1], ".panic") && strings.Contains(pass[1], ".take (")
+	})
+}
+
 // worksInside reports whether a pass of some loop in a model cuts a list or
 // runs another loop. Whether this panics or ends depends on what is true before
 // every pass.
 func worksInside(model string) bool {
-	for _, pass := range insidePass.FindAllStringSubmatch(model, -1) {
-		if strings.Contains(pass[1], ".panic") && strings.Contains(pass[1], ".take (") || callsLoop.MatchString(pass[1]) {
-			return true
-		}
-	}
-	return false
+	return cutsInside(model) || slices.ContainsFunc(insidePass.FindAllStringSubmatch(model, -1), func(pass []string) bool {
+		return callsLoop.MatchString(pass[1])
+	})
 }
 
 // withInside adds an attempt to a proof about loops, before loop_rule. That one

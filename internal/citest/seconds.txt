@@ -421,6 +421,7 @@ vergo TestGroupRules 649
 vergo TestGrowthRules 43
 vergo TestHashRules 90
 vergo TestHeapCLIDivergence 5
+vergo TestInsideRules 200
 vergo TestInspectMBT 10
 vergo TestInterfaceRules 112
 vergo TestJoinRules 154
