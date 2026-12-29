@@ -93,14 +93,10 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 		}
 		emitted[key] = true
 		for _, f := range r.Fields {
-			t := f.Type
-			if elem, ok := listElem(t); ok {
-				t = elem
-			} else if _, elem, ok := mapType(t); ok {
-				t = elem
-			}
-			if _, ok := schemas[t]; ok && !pointsTo(t, key) {
-				emit(t)
+			for _, t := range typesIn(f.Type) {
+				if _, ok := schemas[t]; ok && !pointsTo(t, key) {
+					emit(t)
+				}
 			}
 		}
 		spec := table[key]
@@ -127,6 +123,18 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 		emit(key)
 	}
 	return table, b.String()
+}
+
+// typesIn returns the types that the Lean type of a field names: the field's
+// own, or those in its list or map at any depth, as in map[int]map[string]T.
+func typesIn(t string) []string {
+	if elem, ok := listElem(t); ok {
+		return typesIn(elem)
+	}
+	if key, elem, ok := mapType(t); ok {
+		return append(typesIn(key), typesIn(elem)...)
+	}
+	return []string{t}
 }
 
 // Only the two historical transfer contracts require these exact labels.

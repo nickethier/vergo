@@ -55,6 +55,12 @@ func (s *summary) report() string {
 		line("\nFunctions with it: %d, from -seed %s.\n", len(fs), strings.Join(seeds[:min(5, len(seeds))], ", "))
 		line("```go\n%s```", f.program())
 	}
+	if len(s.unread) != 0 {
+		line("\n## Models that did not run in Lean\n")
+	}
+	for _, text := range s.unread {
+		line("- %s", text)
+	}
 	for _, err := range s.errs {
 		line("\n## Error of the tool\n\n```\n%s\n```", err)
 	}

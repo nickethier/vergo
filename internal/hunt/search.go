@@ -18,6 +18,7 @@ type summary struct {
 	calls               map[string]int // compared, by evaluator
 	unfinished          int
 	notInLean           int            // models that Lean did not finish
+	unread              []string       // why, for the first ones
 	families            map[string]int // accepted functions that use each one
 	combined            int            // accepted functions that use two or more
 	findings            []*finding
@@ -127,6 +128,9 @@ func (s *summary) count(m *model) {
 	s.unfinished += m.endless
 	if m.leanError != "" {
 		s.notInLean++
+		if len(s.unread) < 5 {
+			s.unread = append(s.unread, fmt.Sprintf("seed %d, %s/%s %s: %s", s.seeds[len(s.seeds)-1], m.platform, m.route, m.function.Name, m.leanError))
+		}
 	}
 }
 

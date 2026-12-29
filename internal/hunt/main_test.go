@@ -149,12 +149,21 @@ func TestLean(t *testing.T) {
 		t.Skip("lean is not on PATH")
 	}
 	h := hunt{inputs: 6, leanInputs: 2, jobs: 2, seed: 1}
-	ms, err := h.compareSources([]string{function1("for i := range 3 {\nx += i * y\n}\nreturn x, at(xs, 1), s")}, "amd64", comparison{routes: routes, leanOneOf: 1})
+	// The second one needs the types of the values in maps in a struct first.
+	held := `type held struct {
+	All map[string][]point
+	In  map[int]map[string]struct{}
+}
+` + rename(function1("h := held{map[string][]point{s: {{x, 1}}}, map[int]map[string]struct{}{y: {s: {}}}}\nreturn h.All[s][0].A, len(h.In[x]), s"), "F1")
+	ms, err := h.compareSources([]string{function1("for i := range 3 {\nx += i * y\n}\nreturn x, at(xs, 1), s"), held}, "amd64", comparison{routes: routes, leanOneOf: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(ms) != 4 {
+		t.Errorf("compared %d models, want 4", len(ms))
+	}
 	for _, m := range ms {
-		if m.equal["lean"] != 2 || len(m.wrong) != 0 {
+		if m.equal["lean"] != 2 || len(m.wrong) != 0 || m.leanError != "" {
 			t.Errorf("%s: %d equal calls in Lean, %v wrong %s", m.route, m.equal["lean"], m.wrong, m.leanError)
 		}
 	}
@@ -163,7 +172,7 @@ func TestLean(t *testing.T) {
 // These packages have the code of wrong models that Vergo had, and functions that
 // probes for wrong models tried without finding one. Lean runs them every night.
 func TestPackages(t *testing.T) {
-	for _, name := range []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "errortexts", "nillists", "results", "mixed", "services", "skipped", "programs", "writes", "rows", "filters", "grown", "pointers", "inputs", "bytes", "parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks"} {
+	for _, name := range []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "errortexts", "nillists", "results", "mixed", "services", "skipped", "programs", "writes", "rows", "filters", "grown", "pointers", "inputs", "bytes", "parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks", "combined"} {
 		t.Run(name, func(t *testing.T) {
 			ms, err := (hunt{inputs: 12, jobs: 1, seed: 1}).compare(filepath.Join("testdata", name))
 			if err != nil {
