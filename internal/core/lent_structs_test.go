@@ -37,7 +37,6 @@ func TestLentStructs(t *testing.T) {
 func TestLentStructUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Shared":    "unsupported local storage or address use",
-		"Second":    "unsupported local storage or address use",
 		"Kept":      "unsupported receiver use: last = c",
 		"Unordered": "Go does not order a field read",
 	} {

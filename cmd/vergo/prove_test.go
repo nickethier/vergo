@@ -344,17 +344,25 @@ func proveRules(t *testing.T, source, tests string, n int) {
 }
 
 // Lean's kernel cannot follow every proof that a tactic finds about the sign bit
-// of a floating-point number. That is no error in Vergo.
+// of a floating-point number. That is no error in Vergo. RuleFalseSize is true,
+// but stays unproved for this reason.
 func TestKernelLimit(t *testing.T) {
 	proveRules(t, `package pay
 
 func Refund(x float64) []float64          { return []float64{x, -x} }
 func Flip(x float64) (float64, float64) { return -x, x }
+func Size(x float64) float64 {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
 `, `package pay
 
 func RuleRefund(x float64) bool    { return x != x || Refund(x)[1] == -x && Refund(x)[0] == x }
-func RuleFalseFlip(x float64) bool { a, b := Flip(x); return x != x || a == -b }
-`, 2)
+func RuleFlip(x float64) bool      { a, b := Flip(x); return x != x || a == -b }
+func RuleFalseSize(x float64) bool { return x != x || Size(-x) == Size(x) }
+`, 3)
 }
 
 func TestVerifyRulesWithoutLean(t *testing.T) {

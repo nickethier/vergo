@@ -214,7 +214,7 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	}
 	if res.Mismatch == nil {
 		if req.Budget > 0 {
-			return r, errors.New("cannot shrink a passing execution")
+			return r, errors.New("the code matched the model in all of these steps, so there is nothing to shorten. If they failed before and the code is the same, the failure also depends on something else, such as the order in which goroutines run, or a clock outside the test. Run vergo replay on the file a few times")
 		}
 		r.Status = "passed"
 		return r, nil

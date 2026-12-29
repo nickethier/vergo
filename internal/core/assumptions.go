@@ -23,14 +23,16 @@ const (
 
 // What a function does with Go code that Vergo trusts instead of translating.
 const (
-	textSearchTrust = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
-	searchTrust     = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
-	cloneTrust      = " calls maps.Clone, whose code is part of Go's runtime. Vergo did not translate it. It assumes that it returns a new map with the same entries, or nil for nil."
-	readAllTrust    = " calls io.ReadAll on a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns all bytes that the reader has left, and no error."
-	printingTrust   = " prints a value whose type Vergo does not know. It assumes that the String, Error, GoString or Format method of such a value returns and changes nothing."
-	errorfTrust     = " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
-	sprintfTrust    = " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
-	numErrorTrust   = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+	textSearchTrust  = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
+	searchTrust      = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
+	cloneTrust       = " calls maps.Clone, whose code is part of Go's runtime. Vergo did not translate it. It assumes that it returns a new map with the same entries, or nil for nil."
+	readAllTrust     = " calls io.ReadAll on a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns all bytes that the reader has left, and no error."
+	readLimitedTrust = " calls io.ReadAll on an io.LimitedReader, such as the result of io.LimitReader, that reads from a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns as many bytes as the limit allows, or all that the reader has left, and no error."
+	readStructTrust  = " calls binary.Read for a struct. Vergo did not translate its code, which finds the fields when the program runs. It assumes that it reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing."
+	printingTrust    = " prints a value whose type Vergo does not know. It assumes that the String, Error, GoString or Format method of such a value returns and changes nothing."
+	errorfTrust      = " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+	sprintfTrust     = " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+	numErrorTrust    = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
 )
 
 // RuleAssumptions collects what the proofs of Go rules assume, for people. It
@@ -144,6 +146,10 @@ func trustedCode(assumption string) string {
 		return "maps.Clone returns a new map with the same entries, or nil for nil. Vergo did not translate it, because its code is part of Go's runtime."
 	case strings.HasSuffix(assumption, readAllTrust):
 		return "io.ReadAll on a bytes.Reader or a strings.Reader returns all bytes that the reader has left, and no error. Vergo did not translate its code. Separate proofs support this. They are about Go's own code with a few small changes."
+	case strings.HasSuffix(assumption, readLimitedTrust):
+		return "io.ReadAll on an io.LimitedReader that reads from a bytes.Reader or a strings.Reader returns as many bytes as the limit allows, or all that the reader has left, and no error. Vergo did not translate its code."
+	case strings.HasSuffix(assumption, readStructTrust):
+		return "binary.Read for a struct reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing. Vergo did not translate its code."
 	case strings.HasSuffix(assumption, printingTrust):
 		return "Printing a value from code that Vergo did not see is harmless: the String, Error, GoString or Format method of the value returns and changes nothing."
 	case strings.HasSuffix(assumption, FormattedText):
@@ -389,6 +395,12 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.Erased&erasedReadAll != 0 {
 		out["erased."+path+".io.ReadAll"] = path + readAllTrust
+	}
+	if p.Erased&erasedReadLimited != 0 {
+		out["erased."+path+".io.LimitedReader"] = path + readLimitedTrust
+	}
+	if p.Erased&erasedReadStruct != 0 {
+		out["erased."+path+".binary.Read"] = path + readStructTrust
 	}
 	if p.Erased&erasedPrinting != 0 {
 		out["erased."+path+".printing"] = path + printingTrust

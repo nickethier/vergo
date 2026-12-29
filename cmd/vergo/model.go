@@ -136,6 +136,9 @@ func runModel(args []string, w io.Writer) error {
 			} else {
 				failure = result.Failure
 				status, checkErr = checkModelGoals(ctx, runner, opts, result, goals, receipt, domain)
+				if status == "simulated" && result.Longest == 0 {
+					status, checkErr = "vacuous_spec", errors.New(quint.NoSteps)
+				}
 			}
 		} else {
 			result, err := runner.VerifyBMC(ctx, quint.BMCOpts{Spec: *spec, Main: *module, Invariant: *invariant, MaxSteps: steps})

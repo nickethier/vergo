@@ -60,9 +60,7 @@ func TestReaderRestart(t *testing.T) {
 func TestReaderUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Copied":   "unsupported local storage or address use",
-		"Exactly":  "io.ReadFull",
 		"File":     "io.ReadAll",
-		"Kept":     "unsupported local storage or address use",
 		"Shared":   "unsupported local storage or address use",
 		"TypeName": "fmt.Sprintf with a verb other than %s, %d and %v",
 		"Wrapped":  "a format that Vergo cannot read",

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,8 +28,8 @@ var timeNamespaces = map[string]string{
 var calledBySub = map[string]int{"Time.Add": 3, "Time.Equal": 4, "Time.Before": 5}
 
 // Rules replace the functions of package time by the short definitions in
-// Times.lean. This proves, for every valid time, that the source of the selected Go
-// release computes the same. A release that changes one of these functions fails
+// Times.lean. This proves, for every valid time (and for the comparisons, every time),
+// that the source of the selected Go release computes the same. A release that changes one of these functions fails
 // here, and rules then use the model of its source.
 func TestTimeSource(t *testing.T) {
 	requireLeanForVerify(t)
@@ -82,7 +83,9 @@ func TestTimeSource(t *testing.T) {
 				lean, holds = structure, "Valid"
 			}
 			binders = append(binders, fmt.Sprintf("(%s : %s)", x, lean))
-			valid = append(valid, fmt.Sprintf("Vergo.Time.%s %s → ", holds, x))
+			if !slices.Contains([]string{"before", "after", "equal", "compare"}, short) {
+				valid = append(valid, fmt.Sprintf("Vergo.Time.%s %s → ", holds, x))
+			}
 			args = append(args, x)
 		}
 		claims = append(claims, fmt.Sprintf("(∀ %s, %s%s.implementation %s = Vergo.Time.%s %[4]s)",
@@ -116,6 +119,7 @@ const timeSource = `package pay
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -157,6 +161,27 @@ func Ended(times []time.Time, now time.Time) int {
 }
 
 func Seconds(t time.Time) int64 { return t.Unix() }
+
+type Log struct {
+	Name string
+	At   []time.Time
+}
+
+func (l Log) Newest() (newest time.Time) {
+	for i, t := range l.At {
+		if i == 0 || newest.Before(t) {
+			newest = t
+		}
+	}
+	return newest
+}
+
+func Ordered(times []time.Time) bool { return slices.IsSortedFunc(times, time.Time.Compare) }
+
+func Known(times []time.Time, t time.Time) bool {
+	_, ok := slices.BinarySearchFunc(times, t, time.Time.Compare)
+	return ok
+}
 
 func FromSeconds(s int64) time.Time { return time.Unix(s, 0) }
 
@@ -220,9 +245,24 @@ func RuleZeroStaysZero(t time.Time) bool { return t.IsZero() == t.UTC().IsZero()
 
 func RuleEndedFits(times []time.Time, now time.Time) bool { return Ended(times, now) <= len(times) }
 
+func RuleOrderedNeighbours(times []time.Time, i int) bool {
+	return !Ordered(times) || i < 1 || i >= len(times) || !times[i].Before(times[i-1])
+}
+
+// Not true for times of which only some have a monotonic reading.
+func RuleFalseOrderedAll(times []time.Time, i, j int) bool {
+	return !Ordered(times) || i < 0 || j <= i || j >= len(times) || !times[j].Before(times[i])
+}
+
+func RuleKnownNeedsTimes(times []time.Time, t time.Time) bool { return !Known(times, t) || len(times) > 0 }
+
+func RuleNewestOfNone(l Log) bool { return len(l.At) > 0 || l.Newest().IsZero() }
+
+func RuleFalseNewest(l Log, i int) bool { return i < 0 || i >= len(l.At) || !l.At[i].After(l.Newest()) }
+
 func RuleMilliseconds(t time.Time) bool {
 	return Seconds(t) < longAgo || Seconds(t) > farAhead || t.UnixMilli()/1000 == t.Unix()
 }
 `
 
-func TestTimeRules(t *testing.T) { proveRules(t, timeSource, timeTests, 15) }
+func TestTimeRules(t *testing.T) { proveRules(t, timeSource, timeTests, 20) }

@@ -176,6 +176,14 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 	refused(`no variable "size". It has free, users`, append(args, "-invariant", "safe", "-omit", "size")...)
 	refused("leaves no variable", append(args, "-invariant", "safe", "-omit", "users,free")...)
 	writeModuleFile(t, root, "empty/empty.qnt", "module empty { var x: int\n action step = x' = 1 }")
+	writeModuleFile(t, root, "empty/stuck.qnt", `module stuck {
+  var sent: int
+  action init = sent' = 0
+  action send = sent' = sent + 1
+  action drop(i) = all { i < sent, sent' = sent }
+  action step = { nondet id = 0.to(sent - 1).oneOf() any { send, drop(id) } }
+}`)
+	refused("no random run of the model took a step", "-spec", "empty/stuck.qnt", "-invariant", "true")
 	refused("the model needs an action named init", "-spec", "empty/empty.qnt", "-invariant", "true")
 	if _, err := os.Stat("pool/testdata"); err == nil {
 		t.Fatal("a refused command made a directory")
@@ -211,7 +219,7 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 	writeModuleFile(t, root, out.Test, code)
 	// The model can never grow the pool, and the generated gate says so.
 	r = checkReport(t, moduleJSON(t, "verification_failed", "verify"))
-	if c := findCheck(t, r, "pool2-go"); !strings.Contains(c.Error, `"grow" happened in 0 of 50 sequences`) {
+	if c := findCheck(t, r, "pool2-go"); !strings.Contains(c.Error, `"grow" happened in 0 of 500 sequences`) {
 		t.Fatal(c.Error)
 	}
 	// Without the gate the result still names the step.

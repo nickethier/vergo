@@ -54,7 +54,7 @@ Start with the [distributed systems overview](distributed.md). The [Quint testin
 | `vergo replay -target ID FILE` | Replay a trace against the Go code |
 | `vergo hunt -target ID` | [Search longer](quint-testing.md#search-for-longer) for bugs that `verify` misses |
 | `vergo shrink` | Find fewer steps that fail in the same way |
-| `vergo regress` | Keep reviewed traces as regression tests |
+| `vergo regress` | Keep reviewed traces as regression tests, and update them after a change of the model |
 | `vergo temporal` | Look into temporal properties with TLC |
 
 ### Work on one function without vergo.yaml

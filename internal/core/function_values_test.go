@@ -18,7 +18,7 @@ func TestFunctionValues(t *testing.T) {
 		"Limit": 8, "Order": 8, "Shared": 8, "Late": 8, "Default": 8, "Listed": 40, "Valid": 40,
 		"Copied": 24, "Twice": 18, "Weighted": 18, "Rebound": 8, "Filled": 8, "Sum": 3, "Highest": 3, "Nested": 3, "Passes": 3,
 		"Counted": 8, "Hidden": 16, "Collected": 15, "Sentence": 25, "Again": 8, "Stepped": 15,
-		"Has": 15, "Above": 15, "Find": 15, "Pick": 15, "Shifted": 15,
+		"Has": 15, "Above": 15, "Even": 15, "Find": 15, "Pick": 15, "Shifted": 15,
 		"Wrapped": 24, "Clamped": 24, "Discarded": 15, "Searched": 8, "Numbers": 8, "Kept": 8,
 	})
 }
