@@ -564,12 +564,8 @@ func (a *handedArg) base() *handedPlace {
 // replace gives the elements of base from lo to hi new values.
 func (u *handedUnit) replace(base *handedPlace, name, lo, hi string, pos token.Pos) {
 	text := name
-	if lo != "" || hi != "" {
-		list := u.h.text(base.form)
-		text = list + "(nil)"
-		if lo != "" {
-			text = "append(" + text + ", " + base.text + "[:" + lo + "]...)"
-		}
+	if lo != "" || hi != "" || u.h.nils {
+		text = u.h.noneOf(u.h.text(base.form), base.text, lo)
 		text = "append(" + text + ", " + name + "...)"
 		if hi != "" {
 			text = "append(" + text + ", " + base.text + "[" + hi + ":]...)"
@@ -588,7 +584,7 @@ func (u *handedUnit) writable(base *handedPlace, text string) string {
 	if base.text != base.slot.text || !u.stores[base.slot.obj] {
 		return text
 	}
-	return "append(" + u.h.text(base.form) + "(nil), " + text + "...)"
+	return u.h.copyOf(u.h.text(base.form), text)
 }
 
 // filledAt notes that the elements of base have changed.
@@ -760,11 +756,9 @@ func (u *handedUnit) copyCall(x *ast.CallExpr) held {
 	if !u.isFresh(base) {
 		u.fail(x.Pos(), "copy into a slice whose memory something else can share")
 	}
-	list := u.h.text(base.form)
-	text := list + "(nil)"
+	text := u.h.noneOf(u.h.text(base.form), base.text, lo)
 	end := n
 	if lo != "" {
-		text = "append(" + text + ", " + base.text + "[:" + lo + "]...)"
 		end = lo + "+" + n
 	}
 	text = "append(" + text + ", " + from + "[:" + n + "]...)"

@@ -697,7 +697,7 @@ func TestVerifyVariableRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, text, err := verifyRules(root, []string{"-run", "^RulePrice$"}, nil)
-	const want = "These package variables keep the values from their declarations: example.org/shop.errUnknown, example.org/shop.plans."
+	const want = "These package variables keep the values that they get when the program starts: example.org/shop.errUnknown, example.org/shop.plans."
 	if err != nil || !strings.Contains(text, want) {
 		t.Errorf("got %v %s", err, text)
 	}
@@ -780,7 +780,7 @@ func RuleIsNil(env map[string]string) bool            { return env != nil || mod
 `
 
 func TestVerifyMapRules(t *testing.T) {
-	if proveShopRules(t, mapSource, mapRules, 14, "RuleIsNil") {
+	if proveShopRules(t, mapSource, mapRules, 14, "") {
 		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
 	}
 }

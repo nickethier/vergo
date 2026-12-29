@@ -70,10 +70,13 @@ func (l *lowering) checkElementOrder() error {
 			elem := r.slice.Type().Underlying().(*types.Slice).Elem()
 			w := known[elem]
 			if w == nil {
-				w = &elementChanges{elementMemory: l.errors.memoryOf(elem), done: map[*ssa.Function]bool{}}
+				w = &elementChanges{elementMemory: l.errors.memoryOf(elem), done: map[*ssa.Function]bool{}, messages: l.messageMethods()}
 				known[elem] = w
 			}
 			if w.changes(c, r.slice) {
+				if c.Call.IsInvoke() && isError(c.Call.Value.Type()) && !l.errorTexts() && !l.messageOnly(c) {
+					return l.fail(c, noMessage) // A model with messages knows more, see messageMethods.
+				}
 				return l.fail(c, unorderedElement)
 			}
 		}
@@ -166,8 +169,9 @@ func sliceElement(addr ssa.Value) *ssa.IndexAddr {
 // elementChanges finds the calls that can change elements of one type.
 type elementChanges struct {
 	*elementMemory
-	done   map[*ssa.Function]bool
-	writes *elementWrites
+	done     map[*ssa.Function]bool
+	writes   *elementWrites
+	messages []*ssa.Function // the Error methods that a call through type error can run, see messageMethods
 }
 
 // elementMemory finds the values that may lead to the same elements of one type.
@@ -225,7 +229,14 @@ func (w *elementChanges) writesArgument(c *ssa.Call) bool {
 		}
 		return false
 	}
+	if w.messages != nil && c.Call.IsInvoke() && isError(c.Call.Value.Type()) {
+		return slices.ContainsFunc(w.messages, w.writesFunction)
+	}
 	f := c.Call.StaticCallee()
+	return f == nil || w.writesFunction(f)
+}
+
+func (w *elementChanges) writesFunction(f *ssa.Function) bool {
 	if f == nil {
 		return true
 	}

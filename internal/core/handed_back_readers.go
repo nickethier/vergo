@@ -336,7 +336,7 @@ func (u *handedUnit) knownCall(x *ast.CallExpr, fn *types.Func) ([]held, bool) {
 		u.h.lent = u.h.lent || !u.h.copies
 		value := part
 		if u.h.copies {
-			value = "append([]byte(nil), " + part + "...)"
+			value = u.h.copyOf("[]byte", part)
 		}
 		return []held{{text: u.temp(value), form: list, fresh: true, nonNil: true}, {text: "nil", form: errorType, null: true}}, true
 	case "ReadFull":
@@ -359,7 +359,7 @@ func (u *handedUnit) knownCall(x *ast.CallExpr, fn *types.Func) ([]held, bool) {
 			onError := fmt.Sprintf("%s = append(append([]byte(nil), %s...), %s[%s:]...)\n", part, part, p.text, n)
 			onDone := ""
 			if u.h.copies {
-				onDone = fmt.Sprintf("%s = append([]byte(nil), %s...)\n", part, part)
+				onDone = part + " = " + u.h.copyOf("[]byte", part) + "\n"
 			}
 			u.write(x, p.base().slot, err, onError+fill, onDone+fill)
 		}
@@ -403,7 +403,7 @@ func (u *handedUnit) binaryRead(x *ast.CallExpr, fn *types.Func, r *handedArg, f
 		if p.at != nil || p.window != nil {
 			value := part
 			if u.h.copies {
-				value = "append([]byte(nil), " + part + "...)"
+				value = u.h.copyOf("[]byte", part)
 			}
 			// With an error, binary.Read changes nothing.
 			onDone := u.aside(func() { u.fill(&p, u.temp(value)) })

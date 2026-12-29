@@ -29,7 +29,7 @@ func Missing(s string) string { return fmt.Sprintf("%s%s", []any{s}...) }
 // Chosen gets its format from the caller.
 func Chosen(format string, n int) string { return fmt.Sprintf(format, n) }
 
-// Failed writes the message of an error.
+// Failed writes the message of an error, which Vergo models since milestone 130.
 func Failed(n int) string {
 	_, err := Both(n)
 	return fmt.Sprintf("failed: %v", err)

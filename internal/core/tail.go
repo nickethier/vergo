@@ -117,6 +117,9 @@ func (l *lowering) tailNext(c *ssa.Call, env bindings, checks []*Expr) (*Node, e
 		if e == nil {
 			return nil, l.fail(c, "unsupported recursive argument")
 		}
+		if e = l.withNil(env, arg, e, l.p.Inputs[i]); e == nil {
+			return nil, l.fail(c, nilUnknown)
+		}
 		n.Values = append(n.Values, e)
 	}
 	if target := c.Call.StaticCallee(); target != l.f {

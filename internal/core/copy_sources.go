@@ -27,6 +27,9 @@ type sourceTable struct {
 	builder   *bool                          // see knowsBuilder
 	sorts     *types.Package                 // see sorts.go
 	readers   map[*types.Package]*types.Func // see readFunction
+	changed   map[string]string              // see changedBy
+	messages  *bool                          // see knowsErrors
+	keepsNil  map[token.Pos]bool             // calls append(nil, x...) in copies that return nil only if x is nil
 	sets      map[string]*types.Func         // see setFunction
 	hands     map[*types.Func]bool           // see handsOver
 	looks     map[types.Object]bool          // see looksAt
@@ -48,7 +51,7 @@ type packageSource struct {
 }
 
 func newSourceTable(ps []*packages.Package, cfg packages.Config) *sourceTable {
-	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]copyReason{}, sealed: map[sealedMethod]sealedInterface{}, steps: map[*ssa.Function][]interfaceStep{}, config: cfg, foreign: map[string]string{}}
+	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]copyReason{}, sealed: map[sealedMethod]sealedInterface{}, steps: map[*ssa.Function][]interfaceStep{}, config: cfg, foreign: map[string]string{}, keepsNil: map[token.Pos]bool{}}
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Types != nil && p.TypesInfo != nil && len(p.Syntax) != 0 {
 			t.packages[p.Types] = &packageSource{info: p.TypesInfo, syntax: p.Syntax}

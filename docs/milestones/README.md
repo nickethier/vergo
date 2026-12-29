@@ -86,5 +86,8 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 126 | [Support binary readers and parsers](milestone-126.md) |
 | 127 | [Close small library gaps](milestone-127.md) |
 | 128 | [Lists of times](milestone-128.md) |
+| 129 | [Dates in UTC](milestone-129.md) |
 | 131 | [Slices that fit in a computer](milestone-131.md) |
+| 132 | [Insert into a list and remove doubles](milestone-132.md) |
+| 133 | [Dates in other time zones](milestone-133.md) |
 | 134 | [Functions with many steps in a row](milestone-134.md) |

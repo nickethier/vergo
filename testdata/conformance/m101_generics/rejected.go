@@ -5,7 +5,8 @@ import "slices"
 // Concat makes a list of its arguments, and strings have no such list yet.
 func Concat(a, b []string) []string { return slices.Concat(a, b) }
 
-// Bare compares with nil, which is no empty list in Go.
+// Bare compares with nil, which is no empty list in Go. Vergo tells them apart since
+// milestone 130.
 func Bare[T any](xs []T) bool { return xs == nil }
 
 func Absent(xs []string) bool { return Bare(xs) }

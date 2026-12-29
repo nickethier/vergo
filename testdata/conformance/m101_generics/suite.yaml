@@ -3,15 +3,9 @@ name: m101_generics
 features: [func.generic, func.method, type.map, type.struct]
 packages:
   - path: example.org/vergo/conformance/m101
-    candidates: [Stack.Len, Stack.Pop, Stack.Push, List.First, Option.OrElse, Pair.Swap, Set.Has, Alike, Between, Copied, Found, Highest, Kept, Least, Middle, Named, None, Opened, Place, Popped, Some, Swapped, Total, Turned, Wrapped, Written, Page.Write, entries, words, Keep]
+    candidates: [Bare, Absent, Stack.Len, Stack.Pop, Stack.Push, List.First, Option.OrElse, Pair.Swap, Set.Has, Alike, Between, Copied, Found, Highest, Kept, Least, Middle, Named, None, Opened, Place, Popped, Some, Swapped, Total, Turned, Wrapped, Written, Page.Write, entries, words, Keep]
     blockers:
       - selector: Tree.Depth
-        code: unsupported_operation
-        feature: type.slice
-      - selector: Absent
-        code: unsupported_callee
-        feature: func.call
-      - selector: Bare
         code: unsupported_operation
         feature: type.slice
       - selector: Concat

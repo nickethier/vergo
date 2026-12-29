@@ -201,6 +201,8 @@ Vergo follows a loop that ends after at most 64 passes by itself, such as `for i
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
+Code that sleeps or waits for a timer, such as a retry with a pause, does not count as slow. Both commands try such a rule with a clock that jumps ahead as soon as all goroutines of the rule wait. A rule that waits for something that never happens is `broken`. `vergo try -save` writes no Go test for a rule that waits, because the test would wait for real.
+
 A loop can also change a list, one element after the other, in a method or in a function that fills a new slice. These rules are proved:
 
 ```go
@@ -626,7 +628,8 @@ A length can wrap around too, but only for a slice that no computer can hold. So
 - A rule can use `path.Clean`, `path.Join` and their relatives, also from `path/filepath` ([details](milestones/milestone-108.md#paths)). About `time.ParseDuration`, Vergo knows that it never panics, that the duration is 0 if there is an error, and what a constant such as `"1h30m"` stands for ([details](milestones/milestone-108.md#durations)).
 - A rule can use `url.Parse`, `url.QueryEscape`, `url.PathEscape` and the functions that undo them ([details](milestones/milestone-111.md)). About `url.Parse`, Vergo knows that it never panics, that it returns either a URL or an error, and what a constant address stands for. It does not know what is in the URL of an unknown text.
 - A rule can get [interfaces and functions whose code Vergo does not know](modules.md#calls-to-code-that-vergo-does-not-know), as in `func RuleFetch(s Store, id int) bool`, and your code can call `time.Now()`, `os.Getenv` and `os.LookupEnv`. A proof holds whatever these calls return. It cannot use that two calls return the same, or that a clock only goes forward. A rule that passes its own type for such an interface is `blocked`, unless Vergo can follow the call to that type.
-- A rule can take an error, and use `errors.Is`, `errors.As` and `err == ErrNotFound` ([details](modules.md#look-at-an-error)). The proof covers errors that your code has never seen. A rule about the message of an error is `blocked`.
+- A rule can take an error, and use `errors.Is`, `errors.As` and `err == ErrNotFound` ([details](modules.md#look-at-an-error)). The proof covers errors that your code has never seen. It can also say what [the message of an error](modules.md#read-the-message-of-an-error) is.
+- A rule and your code can compare a slice or a map with nil, as in `if change.Tags != nil`, where nil means something else than an empty list ([details](modules.md#nil-and-empty)).
 - A rule that calls a function that Vergo cannot model is `blocked`. `vergo try` still tests it.
 - A rule can be about a function that [writes a text letter by letter](milestones/milestone-134.md), such as the code of an id: its length, how it starts, or which letters it never has.
 - A rule can say that a key such as `kind + "/" + id` [gives the same parts](milestones/milestone-135.md) when `strings.Cut` or `strings.IndexByte` takes it apart. Say in the rule that `kind` has no slash, because the rule is false without it.

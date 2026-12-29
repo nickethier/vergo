@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/types"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // Go converts between strings and characters with functions of its runtime,
@@ -43,6 +45,13 @@ func chars(rs []rune) string {
 	return string(b)
 }
 `
+
+const runeFile = "text.go" // No file of a program has a name without a directory.
+
+// runeStand reports whether f is the function runes. Its result is never nil in Go.
+func runeStand(f *ssa.Function) bool {
+	return f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "text" && f.Name() == "runes" && f.Prog.Fset.Position(f.Pos()).Filename == runeFile
+}
 
 var runeSlice = types.NewSlice(types.Typ[types.Int32])
 
@@ -92,6 +101,7 @@ func (u *copyUnit) runeCall(x *ast.CallExpr) ast.Expr {
 	u.c.info.Types[none] = u.c.template("r == nil").operand
 	own := u.c.builtin("append(r, r...)", x.Pos(), none, out)
 	own.Ellipsis = x.Pos()
+	u.c.table.keepsNil[own.Lparen] = true
 	return own
 }
 
@@ -123,7 +133,7 @@ func (src *packageSource) storesElements(decl *ast.FuncDecl, x *ast.CallExpr) bo
 // runeFunctions adds the package of runeSource to the copies.
 func (c *copier) runeFunctions() *types.Scope {
 	if c.runes == nil {
-		file, err := parser.ParseFile(c.fset, "text.go", runeSource, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(c.fset, runeFile, runeSource, parser.SkipObjectResolution)
 		if err != nil {
 			panic(err) // The source is a constant.
 		}

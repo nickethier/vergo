@@ -28,7 +28,6 @@ func TestErrorValuesRejections(t *testing.T) {
 		"Passed":    strings.ReplaceAll(harmless, "%s", "parsing.counting"),
 		"Computed":  "comparison of two errors",
 		"Kept":      "unsupported local storage or address use",
-		"Text":      "message of an error, which is not modeled",
 		"Is":        "errors.Is with a target that is no known package variable",
 	} {
 		if _, err := core.Load(parsingFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

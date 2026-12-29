@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -253,6 +254,9 @@ type answerPart struct {
 // not know. See internal/core/variants.go.
 const otherKind = 255
 
+// outsideMessage is the message of the errors that the methods return.
+const outsideMessage = "failed"
+
 // answers gives the evaluator what the methods returned in Go. A model that looks
 // into errors asks for more parts of each of them, and one that skips fields of a
 // struct does not ask for these.
@@ -277,6 +281,8 @@ func (c call) answers(p *core.Program) func(core.Answer) core.Value {
 			}
 			if detailed && x.Error {
 				parts = append(parts, flat(outside(records, r, x.Value.Word != 0))...)
+			} else if len(x.In) != 0 && nilField(records, x.In[len(x.In)-1]) {
+				parts = append(parts, core.Value{Word: x.Value.Word}, x.Value)
 			} else {
 				parts = append(parts, x.Value)
 			}
@@ -288,11 +294,35 @@ func (c call) answers(p *core.Program) func(core.Answer) core.Value {
 	}
 }
 
-// modeled drops the fields that a model skips from the structs in a list.
+// nilField reports whether the model says of a field of a struct whether it is nil.
+// The field is written as in answerPart.
+func nilField(records map[string]core.Record, in string) bool {
+	id, index, _ := strings.Cut(in, " ")
+	i, err := strconv.Atoi(index)
+	r := records["record:"+id]
+	n := i
+	for _, f := range r.Skipped {
+		if f.Index < i {
+			n--
+		}
+	}
+	return err == nil && n < len(r.Fields) && nilPair(records, r.Fields[n].Type)
+}
+
+func nilPair(records map[string]core.Record, t string) bool {
+	_, ok := (&core.Program{Records: records}).NilPair(t)
+	return ok
+}
+
+// modeled gives the structs in a list the form that a model has for them, without
+// the fields that it skips.
 func modeled(records map[string]core.Record, t string, v core.Value) core.Value {
+	if nilPair(records, t) {
+		return core.Value{Fields: []core.Value{{Word: v.Word}, modeled(records, records[t].Fields[1].Type, v)}}
+	}
 	out := v
 	if elem, ok := strings.CutPrefix(t, "[]"); ok {
-		out.Fields = nil
+		out.Word, out.Fields = 0, nil // Word says whether the list is nil.
 		for _, x := range v.Fields {
 			out.Fields = append(out.Fields, modeled(records, elem, x))
 		}
@@ -341,6 +371,11 @@ func outside(records map[string]core.Record, r core.Record, set bool) core.Value
 	v := empty(records, r)
 	if set {
 		v.Fields[0].Word = otherKind
+		for i := range outsideMessage {
+			if r.Message != 0 {
+				v.Fields[r.Message].Slice = append(v.Fields[r.Message].Slice, uint64(outsideMessage[i]))
+			}
+		}
 	}
 	return v
 }

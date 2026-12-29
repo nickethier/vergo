@@ -37,6 +37,7 @@ type textPart struct {
 	arg     ssa.Value
 	padding string // a key of paddings, or empty
 	width   int
+	verb    byte // for an error
 }
 
 // textParts returns the parts of the text that a call of fmt.Sprintf makes, or
@@ -74,11 +75,20 @@ func (l *lowering) textParts(c *ssa.Call) (parts []textPart, problem string) {
 				return nil, "fmt.Sprintf with a width for a verb other than %d, or above 100"
 			}
 		}
-		if after == "" || !strings.ContainsRune("sdv", rune(after[0])) {
+		wraps := errorConstructor(c.Call.StaticCallee()) && strings.HasPrefix(after, "w") && len(args) != 0 && args[0] != nil && isError(args[0].Type())
+		if after == "" || !strings.ContainsRune("sdv", rune(after[0])) && !wraps {
 			return nil, "fmt.Sprintf with a verb other than %s, %d and %v"
 		}
 		if len(args) == 0 {
 			return nil, "fmt.Sprintf whose verbs do not match its arguments"
+		}
+		if args[0] != nil && isError(args[0].Type()) && l.errorTexts() && after[0] != 'd' && next.width == 0 {
+			next.arg, next.verb = args[0], after[0]
+			parts, args, rest = append(parts, next), args[1:], after[1:]
+			continue
+		}
+		if args[0] != nil && isError(args[0].Type()) {
+			return nil, "fmt.Sprintf that writes the " + noMessage
 		}
 		if args[0] == nil {
 			return nil, "fmt.Sprintf that writes an interface, such as an error"
@@ -114,8 +124,8 @@ func (l *lowering) verbProblem(verb byte, t types.Type) string {
 	return ""
 }
 
-// textArguments returns the arguments of a call of fmt.Sprintf in order. An
-// argument is nil if it is an interface before the call.
+// textArguments returns the arguments of a call of fmt.Sprintf or fmt.Errorf in
+// order. An argument is nil if it is an interface other than error before the call.
 func textArguments(c *ssa.Call) ([]ssa.Value, bool) {
 	if nilConstant(c.Call.Args[1]) {
 		return nil, true
@@ -134,8 +144,11 @@ func textArguments(c *ssa.Call) ([]ssa.Value, bool) {
 		if !ok {
 			return nil, false
 		}
-		if box, ok := (*cell.Referrers())[0].(*ssa.Store).Val.(*ssa.MakeInterface); ok {
-			args[at.Int64()] = box.X
+		switch v := (*cell.Referrers())[0].(*ssa.Store).Val.(type) {
+		case *ssa.MakeInterface:
+			args[at.Int64()] = v.X
+		case *ssa.ChangeInterface:
+			args[at.Int64()] = v.X // an error, see errorfParts
 		}
 	}
 	return args, true
@@ -173,14 +186,30 @@ func (l *lowering) formattedText(env bindings, inst ssa.Instruction) (bool, erro
 	if inst != ssa.Instruction(c) {
 		return true, nil
 	}
+	text, err := l.joinedParts(env, c, parts)
+	if err != nil {
+		return false, err
+	}
+	env[c] = text
+	l.p.Erased |= erasedFormat
+	return true, nil
+}
+
+// joinedParts is the text that parts make.
+func (l *lowering) joinedParts(env bindings, c *ssa.Call, parts []textPart) (*Expr, error) {
 	var text *Expr
 	for _, p := range parts {
 		e := &Expr{Op: "const", Type: "string", Value: hex.EncodeToString([]byte(p.literal))}
 		if p.arg != nil {
 			if e = l.value(env, p.arg); e == nil {
-				return false, l.fail(c, "unresolved argument")
+				return nil, l.fail(c, "unresolved argument")
 			}
-			if e.Type != "string" {
+			if p.verb != 0 {
+				if e = l.errorText(e, p.verb); e == nil {
+					return nil, l.errorFail(c, formatter(c)+" that writes an error whose message is not modeled")
+				}
+				l.p.Erased |= erasedErrorText
+			} else if e.Type != "string" {
 				e = &Expr{Op: decimalText, Type: "string", Args: []*Expr{e}}
 				if p.width != 0 {
 					e.Op, e.Value, e.ID = paddedText, p.padding, p.width
@@ -197,9 +226,7 @@ func (l *lowering) formattedText(env bindings, inst ssa.Instruction) (bool, erro
 	if text == nil {
 		text = &Expr{Op: "const", Type: "string"}
 	}
-	env[c] = text
-	l.p.Erased |= erasedFormat
-	return true, nil
+	return text, nil
 }
 
 // numberText is the Lean function from an integer to its text.

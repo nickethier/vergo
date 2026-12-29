@@ -136,7 +136,6 @@ func TestCollectionFieldUses(t *testing.T) {
 		"Buffer.SetPart": shared,
 		"Label.Fill":     shared,
 		"Buffer.Poke":    "store to a slice that may share an array",
-		"Buffer.IsNil":   "comparison of a slice with nil",
 		"Buffer.Room":    "cap(",
 		"Buffer.Push":    "share an array",
 		"Buffer.Overlap": "unsupported local storage or address use",

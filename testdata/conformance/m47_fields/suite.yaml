@@ -3,7 +3,7 @@ name: m47_fields
 features: [type.struct, type.string, type.array, type.slice, func.method]
 packages:
   - path: example.org/vergo/conformance/m47
-    candidates: [Buffer.Widen, Label.Write, Lexer.Mark, Lexer.Next, Lexer.Reset, Lexer.Top, Lexer.empty, Buffer.Copied, Label.Retag, Label.Same, Buffer.Trim]
+    candidates: [Buffer.IsNil, Buffer.Widen, Label.Write, Lexer.Mark, Lexer.Next, Lexer.Reset, Lexer.Top, Lexer.empty, Buffer.Copied, Label.Retag, Label.Same, Buffer.Trim]
     blockers:
       - selector: Buffer.Attach
         code: unsupported_operation
@@ -11,9 +11,6 @@ packages:
       - selector: Buffer.Clear
         code: unsupported_operation
         feature: type.struct
-      - selector: Buffer.IsNil
-        code: unsupported_operation
-        feature: type.slice
       - selector: Buffer.Poke
         code: unsupported_extraction
         feature: type.slice

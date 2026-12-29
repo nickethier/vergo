@@ -167,6 +167,9 @@ type interfaceStep struct {
 	error       bool // The function gets a value with an error in it.
 	outside     bool // A call that may lead to unknown code returns one.
 	writes      bool // The function stores to a map, or to memory that it did not make.
+	// The code turns a value of this type into an error, which matters only if the
+	// model has its message.
+	boxed types.Type
 }
 
 // interfaceSteps lists what the body of f says about interfaces, in the order of
@@ -253,6 +256,8 @@ func findInterfaceSteps(f *ssa.Function) (steps []interfaceStep) {
 			case *ssa.MakeInterface:
 				if !isError(v.Type()) && !panicOnly(v) && !variadicPlumbing(v) {
 					hold(v.Type(), v.X.Type())
+				} else if isError(v.Type()) {
+					step(interfaceStep{boxed: v.X.Type()})
 				}
 				continue
 			case *ssa.TypeAssert:
@@ -288,9 +293,9 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 	src := g.errors.sources
 	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}, code: g.code()}
 	if answers {
-		s.errors = &errorQuestions{}
+		s.errors = &errorQuestions{texts: g.texts}
 	}
-	asked := false
+	asked := g.texts // Another model has failed because a function needs a message.
 	seen := map[*ssa.Function]bool{}
 	work := variantWork
 	interfaces := map[string]types.Type{}
@@ -327,6 +332,10 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 			case step.question != nil:
 				if answers && s.errors.ask(g, step.question, func(t types.Type) { hold(errorRecord, types.Universe.Lookup("error").Type(), types.Unalias(t)) }) {
 					asked = true
+				}
+			case step.boxed != nil:
+				if answers && g.texts {
+					hold(errorRecord, types.Universe.Lookup("error").Type(), types.Unalias(step.boxed))
 				}
 			case step.key != "":
 				hold(step.key, step.iface, step.held)
@@ -577,7 +586,12 @@ func kindFact(e *Expr) (kind *Expr, n string, ok bool) {
 		return nil, "", false
 	}
 	kind, c := e.Args[0], e.Args[1]
-	return kind, c.Value, kind.Op == "field" && kind.ID == variantKind && kind.Type == "uint8" && c.Op == "const" && c.Type == "uint8"
+	return kind, c.Value, (kind.Op == "field" && kind.ID == variantKind || isAnswer(kind) || codeKind(kind)) && kind.Type == "uint8" && c.Op == "const" && c.Type == "uint8"
+}
+
+// codeKind reports whether e is the Kind of an error that codeError has made.
+func codeKind(e *Expr) bool {
+	return e.Op == "lookup" && len(e.Args) == 4 && e.Args[1].Op == "const" && e.Args[2].Op == "const" && e.Args[3].Op == "const"
 }
 
 // knownKind reports whether a path knows if the Kind of an interface with
@@ -766,6 +780,15 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		} else if x.Type == errorRecord && v.Call.Method.Name() == "Error" && l.messageOnly(v) {
 			n, err := l.messageStep(b, j, v, x, known, env, checks, stores)
 			return n, true, err
+		} else if x.Type == errorRecord && v.Call.Method.Name() == "Error" && l.errorTexts() {
+			// textStep has split the path by Kind. The method of a listed type runs.
+			if kind, _ := l.heldType(l.resolve(v.Call.Value.Type()), x); kind == 0 {
+				env[v] = l.errorText(x, 'v')
+				if env[v] == nil {
+					return nil, true, l.errorFail(v, noMessage)
+				}
+				return nil, true, nil
+			}
 		}
 		if l.p.Records[x.Type].Sealed {
 			n, err := l.sealedStep(b, j, v, x, env, checks, stores)
@@ -777,7 +800,7 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		}
 		if kind, _ := l.heldType(l.resolve(v.Call.Value.Type()), x); kind == 0 {
 			if x.Type == errorRecord {
-				return nil, true, l.fail(v, "message of an error, which is not modeled")
+				return nil, true, l.fail(v, noMessage)
 			}
 			if other := l.variants.foreign[variantKey(l.resolve(v.Call.Value.Type()))]; other != "" {
 				return nil, true, l.fail(v, "method call on an interface that another package adds a type to, "+other)

@@ -24,8 +24,8 @@ features:
     rejected:
       - {probe: ArrayOfBool, stage: signature, code: unsupported_argument}
   - id: type.slice
-    note: Slices of integers, strings, Booleans, floating-point numbers or structs. A function can read them, make them and return them. It can write elements in a slice that it made, while nothing else holds that slice, and in a slice of integers that it takes as an argument.
-    accepted: [SliceIndex, SliceOfString, SliceOfBool, SliceOfStruct, SliceOfStringResult, SliceMake, SliceLiteral, SliceMakeStore, SliceUnsignedIndex]
+    note: Slices of integers, strings, Booleans, floating-point numbers or structs. A function can read them, make them and return them. It can write elements in a slice that it made, while nothing else holds that slice, and in a slice of integers that it takes as an argument. It can compare one with nil.
+    accepted: [SliceIndex, SliceNil, SliceOfString, SliceOfBool, SliceOfStruct, SliceOfStringResult, SliceMake, SliceLiteral, SliceMakeStore, SliceUnsignedIndex]
     rejected:
       - {probe: SliceOfSlice, stage: signature, code: unsupported_argument}
       - {probe: SliceOfStringStore, stage: extraction, code: unsupported_extraction}
@@ -42,11 +42,10 @@ features:
       - {probe: PointerEscape, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: PointerSlice, stage: signature, code: unsupported_argument}
   - id: type.map
-    note: Maps that a function makes, fills and returns, and map parameters that it only reads. Keys are numbers, Booleans or strings, and elements are those or structs. A comparison of a parameter with nil and a change to it are rejected.
-    accepted: [MapBoolKeyed, MapLocal, MapLookup, MapPassed, MapResult]
+    note: Maps that a function makes, fills and returns, and map parameters that it only reads. Keys are numbers, Booleans or strings, and elements are those or structs. A map can be compared with nil. A change to a parameter is rejected.
+    accepted: [MapBoolKeyed, MapLocal, MapLookup, MapNil, MapPassed, MapResult]
     rejected:
       - {probe: MapStore, stage: extraction, code: unsupported_operation}
-      - {probe: MapNil, stage: extraction, code: unsupported_operation}
   - id: type.interface
     note: Type assertions and type switches to concrete types, comparisons with nil, and interfaces in parameters, results, fields and slices. The model lists the types that the code mentions and treats every other type as one unknown. Comparisons of two interfaces need values of known types. Assertions to another interface are rejected.
     accepted: [ClosedInterface, InterfaceEqual, TypeAssertion, InterfaceNil, VariadicAny]
@@ -54,14 +53,13 @@ features:
       - {probe: InterfaceSame, stage: extraction, code: unsupported_operation}
       - {probe: TypeSwitch, stage: extraction, code: unsupported_operation}
   - id: type.error
-    note: An error can be a parameter, a result, a field or an element. Code can compare it with nil or with an error variable, ask `errors.Is` and `errors.As`, and assert a concrete type. Errors come from nil, `errors.New`, `fmt.Errorf`, a value with an `Error` method, a caller or a package variable that only its declaration sets. The message is not modeled.
-    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel, ErrorFlag, ErrorIs, ErrorAs, ErrorVariableEqual, ErrorType, ErrorField]
+    note: An error can be a parameter, a result, a field or an element. Code can compare it with nil or with an error variable, ask `errors.Is` and `errors.As`, and assert a concrete type. Errors come from nil, `errors.New`, `fmt.Errorf`, a value with an `Error` method, a caller or a package variable that only its declaration sets. The message is modeled for errors that `errors.New` or `fmt.Errorf` makes, for types of the checked code and for a caller's errors.
+    accepted: [ErrorMessage, ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel, ErrorFlag, ErrorIs, ErrorAs, ErrorVariableEqual, ErrorType, ErrorField]
     rejected:
       - {probe: ErrorVariable, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorReplace, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorFormatMethod, stage: extraction, code: unsupported_operation}
       - {probe: ErrorEqual, stage: extraction, code: unsupported_operation}
-      - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}
   - id: type.chan
     rejected:
       - {probe: ChanParam, stage: signature, code: unsupported_argument}

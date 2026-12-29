@@ -88,7 +88,10 @@ type Failure struct {
 	Unrepeatable bool `json:"unrepeatable,omitempty"`
 	// Outside reports that an input is code that vergo try made up, which the
 	// values describe in words.
-	Outside bool              `json:"outside,omitempty"`
+	Outside bool `json:"outside,omitempty"`
+	// Waits reports that the code sleeps or waits for a timer. The rule ran with
+	// a clock that skips such times.
+	Waits   bool              `json:"waits,omitempty"`
 	imports map[string]string // import path to package name
 	clock   bool              // an input is a time relative to the current one
 	pkg     string
@@ -137,12 +140,15 @@ func Run(ctx context.Context, root string, rules []core.Rule, constants *core.Co
 		if err := os.WriteFile(filepath.Join(tmp, "config.json"), data, 0600); err != nil {
 			return 0, "", err
 		}
-		// Searching and simplifying each get the budget once.
-		ctx, cancel := context.WithTimeout(ctx, time.Duration(n)*(2*opts.Budget+2*callLimit)+time.Minute)
+		// Searching and simplifying each get the budget once. The search can start
+		// again once, for code that waits.
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(n)*(3*opts.Budget+2*callLimit)+time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, exe)
 		cmd.Dir = filepath.Join(root, filepath.Dir(filepath.FromSlash(rules[0].Location.File)))
-		cmd.Env = append(os.Environ(), "VERGO_TRY_CONFIG="+filepath.Join(tmp, "config.json"))
+		// An old go.mod can select timers that do not work with testing/synctest.
+		debug := strings.TrimPrefix(os.Getenv("GODEBUG")+",asynctimerchan=0", ",")
+		cmd.Env = append(os.Environ(), "VERGO_TRY_CONFIG="+filepath.Join(tmp, "config.json"), "GODEBUG="+debug)
 		cmd.WaitDelay = time.Second
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -224,7 +230,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			Early                        []int
 			Inputs, Zeroed               []string
 			Imports                      map[string]string
-			Unrepeatable, Hung           bool
+			Unrepeatable, Hung, Waits    bool
 			Clock, Outside               bool
 			Same                         []int
 		}
@@ -249,7 +255,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			}
 		}
 		if row.Status == Broken {
-			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, Outside: row.Outside, clock: row.Clock, imports: row.Imports, pkg: rules[i].PackageName}
+			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, Outside: row.Outside, Waits: row.Waits, clock: row.Clock, imports: row.Imports, pkg: rules[i].PackageName}
 			for j, value := range row.Inputs {
 				in := Input{Name: rules[i].Inputs[j], Value: value}
 				if j < len(row.Same) && row.Same[j] > 0 {
