@@ -41,7 +41,7 @@ func printsUnknown(c *ssa.Call) bool {
 	if parts, _ := errorfParts(c); parts == nil {
 		return true // The list can be longer than the format.
 	}
-	for _, ref := range *c.Call.Args[1].(*ssa.Slice).X.Referrers() {
+	for _, ref := range *c.Call.Args[printedList(c.Call.StaticCallee())].(*ssa.Slice).X.Referrers() {
 		if cell, ok := ref.(*ssa.IndexAddr); ok && unknownBox((*cell.Referrers())[0].(*ssa.Store).Val) && !printsType(c, cell) {
 			return true
 		}
@@ -61,6 +61,9 @@ func printsType(c *ssa.Call, cell *ssa.IndexAddr) bool {
 // formatVerbs returns the verb for each argument of c in order. It fails for a
 // format that is not a constant or that names its arguments in another way.
 func formatVerbs(c *ssa.Call) (verbs []byte, ok bool) {
+	if f := c.Call.StaticCallee(); writesLog(f) && f.Name() != "Printf" {
+		return nil, false // It has no format.
+	}
 	format, isConst := c.Call.Args[0].(*ssa.Const)
 	if !isConst || format.Value == nil || format.Value.Kind() != constant.String {
 		return nil, false

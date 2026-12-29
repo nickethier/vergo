@@ -66,8 +66,10 @@ type provedRule struct {
 	Failure *try.Failure `json:"failure,omitempty"`
 	// Reason says why there is no proof. Tried counts the inputs that ran
 	// without finding a failure.
-	Reason      *ruleReason    `json:"reason,omitempty"`
-	Tried       int            `json:"tried,omitempty"`
+	Reason *ruleReason `json:"reason,omitempty"`
+	Tried  int         `json:"tried,omitempty"`
+	// Early counts those that ended at an early return true.
+	Early       int            `json:"early_returns,omitempty"`
 	Warnings    []checkWarning `json:"warnings,omitempty"`
 	Assumptions []string       `json:"assumptions,omitempty"`
 	// Variables are the package variables that the proof reads as constants.
@@ -90,7 +92,7 @@ type ruleReason struct {
 // contain no dots or slashes.
 func namesPackages(args []string) bool {
 	return slices.ContainsFunc(args, func(s string) bool {
-		return s == "." || strings.Contains(s, "/") || strings.Contains(s, "...") || slices.ContainsFunc([]string{"-run", "--run", "-timeout", "--timeout"}, func(flag string) bool { return strings.HasPrefix(s, flag) })
+		return s == "." || strings.Contains(s, "/") || strings.Contains(s, "...") || slices.ContainsFunc([]string{"-run", "--run", "-timeout", "--timeout", "-assumptions", "--assumptions"}, func(flag string) bool { return strings.HasPrefix(s, flag) })
 	})
 }
 
@@ -108,6 +110,7 @@ func activePlatform() (string, error) {
 func verifyRules(root string, args []string, live io.Writer) (any, string, error) {
 	f := flag.NewFlagSet("verify", flag.ContinueOnError)
 	limit := f.Duration("timeout", ruleTimeLimit, "time that Lean spends on each rule")
+	every := f.Bool("assumptions", false, "print every assumption in full")
 	run, patterns, err := parseRuleArgs(f, args)
 	if err != nil {
 		return nil, "", err
@@ -188,8 +191,8 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 				finish()
 				continue
 			}
-			if result.Status == try.Passed {
-				r.Tried = result.Tried
+			if result.Status == try.Passed || result.Status == try.BarelyTested {
+				r.Tried, r.Early = result.Tried, result.Early
 				if result.Message != "" {
 					r.Warnings = append(r.Warnings, checkWarning{"rule_memory", result.Message})
 				}
@@ -276,7 +279,11 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 	if counts[ruleProved] != 0 {
 		fmt.Fprintln(&out, "Proved means the rule holds for every input, according to Vergo's model of the code.")
 	}
-	for _, a := range assumptions.Lines() {
+	lines := assumptions.Lines
+	if *every {
+		lines = assumptions.Full
+	}
+	for _, a := range lines() {
 		fmt.Fprintf(&out, "Assumes: %s\n", a)
 	}
 	switch {
@@ -308,7 +315,7 @@ func (r *provedRule) text(tried try.Result) string {
 		}
 		fmt.Fprintf(out, "  %-8s %s\n           %s: %s\n", status, r.Name, scanLocation(at), r.Reason.Message)
 		if r.Tried != 0 {
-			fmt.Fprintf(out, "           No failing input in %d tries.\n", r.Tried)
+			fmt.Fprintf(out, "           %s\n", try.NoFailure(r.Tried, r.Early))
 		}
 	}
 	for _, w := range r.Warnings {
@@ -616,6 +623,11 @@ var floatDefinitions = []string{
 	"Vergo.Float.isNaN", "Vergo.Float.lt", "Vergo.Float.le", "Vergo.Float.eq", "Vergo.Float.rank",
 }
 
+// floatOrders are the builtin min and max on floating-point values.
+var floatOrders = []string{"Vergo.Float64.min", "Vergo.Float64.max", "Vergo.Float32.min", "Vergo.Float32.max"}
+
+func ordersFloats(model string) bool { return strings.Contains(model, "Vergo.Float64\ndef min ") }
+
 // floatNumbers are what a proof uses to calculate with those bits.
 var floatNumbers = []string{"BitVec.ofNat_eq_ofNat", "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte"}
 
@@ -893,7 +905,14 @@ func changesMaps(model string) bool {
 // changes, such as the settings of a user over the default ones.
 func changedMaps(model, contract, settle string) string {
 	result := caseResult(model, contract) + ", decide_eq_true_eq"
-	return `  | attempt (
+	inner := ""
+	if strings.Contains(model, "× (GoRecords.«HeldMap") {
+		inner = `  | attempt (
+      (try simp only [` + result + `])
+      (repeat' first | open_inner_maps | split_if) <;> (try simp only [` + result + `] at *) <;> ` + settle + `)
+`
+	}
+	return inner + `  | attempt (
       (try simp only [` + result + `])
       open_maps
       (try union_sizes)
@@ -1041,6 +1060,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if imports != "" && usesTimes(model) {
 		lemmas += timeFacts(model)
+	}
+	if ordersFloats(model) {
+		names = append(names, floatOrders...)
 	}
 	switch {
 	case calculatesFloats(model):

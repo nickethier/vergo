@@ -157,7 +157,7 @@ func (l *lowering) findFollowed(x ssa.Value) *ssa.UnOp {
 		return nil
 	}
 	writes, _ := l.replacements(x)
-	if !slices.ContainsFunc(writes, func(w ssa.Instruction) bool { return inLoop(w.Block()) }) {
+	if !slices.ContainsFunc(writes, func(w ssa.Instruction) bool { return canRepeat(w.Block()) }) {
 		return nil
 	}
 	// Any other use of x, also as the operand of a later pass.
@@ -202,7 +202,7 @@ func (l *lowering) bindElements(env bindings, live []*ssa.IndexAddr) (checks []*
 	return checks, nil
 }
 
-func inLoop(b *ssa.BasicBlock) bool {
+func canRepeat(b *ssa.BasicBlock) bool {
 	seen := map[*ssa.BasicBlock]bool{}
 	pending := slices.Clone(b.Succs)
 	for len(pending) != 0 {

@@ -27,6 +27,7 @@ type sourceTable struct {
 	builder   *bool                          // see knowsBuilder
 	sorts     *types.Package                 // see sorts.go
 	readers   map[*types.Package]*types.Func // see readFunction
+	sets      map[string]*types.Func         // see setFunction
 	hands     map[*types.Func]bool           // see handsOver
 	looks     map[types.Object]bool          // see looksAt
 	changes   map[types.Object]bool          // see changesPointer
@@ -43,6 +44,7 @@ type packageSource struct {
 	expressions map[*ast.SelectorExpr]*ast.FuncLit
 	// temporary is set for a package that ownedRoot made for one root.
 	temporary bool
+	choice    *functionChoice // for a function that has no source, see function_tables.go
 }
 
 func newSourceTable(ps []*packages.Package, cfg packages.Config) *sourceTable {
@@ -70,6 +72,11 @@ func (t *sourceTable) declaration(f *types.Func) (*packageSource, *ast.FuncDecl)
 	if src == nil {
 		return nil, nil
 	}
+	src.prepare()
+	return src, src.decls[f.Origin()]
+}
+
+func (src *packageSource) prepare() {
 	if src.decls == nil {
 		src.decls, src.files, src.writes = map[*types.Func]*ast.FuncDecl{}, map[*ast.FuncDecl]*ast.File{}, map[ast.Node]*variableUses{}
 		for _, file := range src.syntax {
@@ -82,14 +89,13 @@ func (t *sourceTable) declaration(f *types.Func) (*packageSource, *ast.FuncDecl)
 			}
 		}
 	}
-	return src, src.decls[f.Origin()]
 }
 
 // copyReason says why a copy of a function can help.
 type copyReason struct {
 	functions bool // It makes a function value or calls a function that takes one.
 	parts     bool // It passes a pointer to a field, see struct_parts.go.
-	texts     bool // It writes to a strings.Builder or converts characters, see text_builders.go and text_runes.go.
+	texts     bool // It writes to a strings.Builder, converts characters or calls a function of library_stands.go, see text_builders.go and text_runes.go.
 	locks     bool // It takes a lock, see locks.go.
 	reserves  bool // It moves a slice to larger memory, see reserved_capacity.go.
 	reveals   bool // It passes a pointer to a struct as an interface, see revealed.go.
@@ -148,7 +154,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			lends = lends || lendsAddress(src.info, x)
 			reveals = reveals || revealsArgument(src.info, x) || revealsConversion(src.info, x)
 			texts = texts || runeFunction(src.info, x) != ""
-			generic = generic || choosesText(src.info, x)
+			generic = generic || choosesText(src.info, x) || builtinName(src.info, x) == "copy"
 			switch i := fun.(type) {
 			case *ast.IndexExpr:
 				fun = i.X
@@ -165,7 +171,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				generic = generic || copiedGeneric(g) || sorterOf(g) != ""
 				_, isLock, _ := lockMethod(g)
 				locks = locks || isLock
-				texts = texts || writesBuilder(g) || len(builderArguments(src.info, x)) != 0
+				texts = texts || libraryCopy(g) || searchesSet(src.info, x) || writesBuilder(g) || len(builderArguments(src.info, x)) != 0
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
 					found, parts, texts, locks, reserves, reveals, lends, writes, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, lends || r.lends, writes || r.writes, generic || r.generic
@@ -181,8 +187,12 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				called[x.Sel] = true
 			}
 		case *ast.Ident:
-			if _, ok := src.info.Uses[x].(*types.Func); ok {
+			switch o := src.info.Uses[x].(type) {
+			case *types.Func:
 				found = found || !called[x]
+			case *types.Var:
+				// A table of functions, see function_tables.go.
+				found = found || !o.IsField() && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && holdsTable(o.Type())
 			}
 		}
 		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !generic

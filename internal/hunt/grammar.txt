@@ -162,6 +162,11 @@ int => strings.Count(<string>, "a")
 int => int(<string>[0])
 bool => strings.HasPrefix(<string>, <string>)
 bool => strings.Contains(<string>, "b")
+bool => strings.ContainsAny(<string>, "bc/")
+int => strings.Compare(<string>, <string>)
+int => strings.IndexAny(<string>, "b\xffé")
+int => strings.LastIndexAny(<string>, "ab")
+int => strings.IndexAny(<string>, <string>)
 bool => <string> < <string>
 []string => strings.Split(<string>, ",")
 <+string>, <+string>, <+bool> := strings.Cut(<string>, ",")
@@ -566,6 +571,11 @@ slices.SortFunc(<&[]point>, func(p, q point) int { return cmp.Compare(p.A, q.A) 
 <+[]point> := []point{{<int>, 1}, {<int>, 2}, {1, 3}}
 <+[]point> := <&[]point>
 <+int>, <+bool> := slices.BinarySearch([]int{1, 4, 8}, <int>)
+int => sort.SearchInts([]int{1, 4, 8}, <int>)
+slices.Reverse(<&[]int>)
+slices.Reverse(<&[]point>)
+<+[]int> := slices.Compact(slices.Clone(<[]int>))
+<+[]int> := []int{<int>, <int>, 3, 3}; sort.Ints(<1>); <&int> += len(slices.Compact(<1>))
 int => slices.Index(<[]int>, <int>)
 bool => slices.Contains(<[]int>, <int>)
 bool => slices.Equal(<[]int>, <[]int>)
@@ -613,6 +623,11 @@ float64 => <float64> + 0.1
 float64 => <float64> / float64(<int>)
 float64 => -<float64>
 float64 => math.Sqrt(<float64>)
+float64 => min(<float64>, <float64>)
+float64 => max(<float64>, 2.5)
+float64 => slices.Max([]float64{<float64>, 1, <float64>})
+<+[]float64> := []float64{<float64>, <float64>, 2}; slices.Sort(<1>); <&int> += count(<1>[0] < <1>[2]) + count(math.IsNaN(<1>[1]))
+<+[]float64> := []float64{<float64>, 0.5, <float64>}; sort.Float64s(<1>); <&int> += count(<1>[1] == <1>[2])
 float64 => math.Abs(<float64>)
 float32 => float32(<int>)
 float32 => float32(<float64>)
@@ -683,6 +698,7 @@ int => len([]rune(<string>))
 bool => utf8.ValidString(<string>)
 bool => <rune> >= 'a'
 bool => unicode.IsDigit(<rune>)
+bool => unicode.In(<rune>, unicode.Hiragana, unicode.Katakana)
 rune -> int(@)
 rune -> string(@)
 []rune -> len(@)
@@ -1460,3 +1476,71 @@ var <+[4]byte> [4]byte
 <+[]byte> := append(<&[4]byte>[:0], <string>...)
 <+[]byte> := strconv.AppendInt(<&[4]byte>[:0], int64(<int>), 10)
 [4]byte -> string(@[:])
+
+== registries
+op => ops[<string>]
+op => verdicts[1].then
+func(op) op => capped(<int>)
+func(op) op => twice
+func(op) op => func(<-op> op) op { return func(<-int> int) int { return <1>(<2>) + <int> } }
+[]op => []op{ops["a"], <op>, half2}
+*registry => newRegistry(<op>)
+[]op -> runs(2, @)
+*registry -> @.N
+*registry -> @.call("a", 5) + @.N
+<+[]op> := []op{<op>}; if <bool> { <1> = append(<1>, <op>) }
+<+[]op> := []op{<op>}; if <bool> { <-int> := <int>; <1> = append(<1>, <op>, func(<-int> int) int { <2> += <3>; return <2> }) }
+<+[]op> := []op{}; if <bool> { <1> = append(<1>, <op>) } else { <1> = append(<1>, <op>, <op>) }; <&int> = runs(<int>, <1>) + len(<1>)
+<+[]op> := []op{<op>}; if <bool> { <1> = append(<1>, <op>) }; <+int> := <int>; for <#int> := len(<1>) - 1; <3> >= 0; <3>-- { <2> = <1>[<3>](<2>) }
+<+[]op> := []op{<op>}; if <bool> { <1> = append(<1>, <op>) }; for <-int>, <-op> := range <1> { if <2> > 0 && <bool> { break }; <&int> = <3>(<4>) }
+<+[]op> := []op{<op>}; <1> = append(<1>, <op>); <+[]op> := append(<1>, <op>); if <bool> { <1> = append(<1>, <op>) }
+<+op> := <op>; if <bool> { <1> = <op> }; <&int> = <1>(<int>)
+<+op> := ops[<string>]; if <1> == nil { <1> = <op> }; <&int> = <1>(<int>)
+<+op>, <+bool> := ops[<string>]; if <2> { <&int> = <1>(<int>) }
+<&int> = ops[<string>](<int>)
+for _, <-verdict> := range verdicts { if !<1>.holds(<&int>) { continue }; <2> = <1>.then(<2>); if <1>.last { break } }
+for _, <-verdict> := range verdicts { if <1>.holds(<int>) { <&string> = <1>.name; ... } }
+<+map[string]op> := map[string]op{"a": <op>}; <1>[<string>] = <op>; if <-op> := <1>[<string>]; <2> != nil { <&int> = <2>(<int>) }
+<+*registry> := newRegistry(<op>); <1>.on("a", <op>); <1>.on(<string>, <op>); <&int> = <1>.call(<string>, <int>)
+<+*registry> := newRegistry(<op>).around(<func(op) op>); if <bool> { <1>.around(<func(op) op>).N += <int> }; <1>.on(<string>, <op>); <&int> += <1>.call(<string>, 3)
+<&*registry>.on(<string>, <op>)
+if <bool> { <&*registry>.on(<string>, <op>) }
+<&*registry>.around(<func(op) op>).around(<func(op) op>)
+<&*registry>.N += <int>
+<&*registry>.other = <op>
+<&int> = <&*registry>.call(<string>, <int>)
+
+== indexes
+*index => newIndex()
+map[string][]int => map[string][]int{"a": <[]int>}
+map[string][]int => map[string][]int{"a": <[]int>, <string>: {<int>}}
+row => row{<string>, <[]int>, <point>}
+*index -> @.N
+*index -> len(@.lists) + len(@.inner)*10 + len(@.sets)*100
+*index -> @.last("a")
+*index -> @.inner["a"]["b"]
+*index -> @.rows["a"].P.A
+row -> @.P.A + len(@.Xs)
+<+*index> := newIndex(); <1>.add("a", <int>); <1>.put("a", <string>, <int>); <&int> += <1>.last(<string>)
+<+*index> := newIndex(); for <-int> := range <&int> & 3 { <1>.put("a", <string>, <2>) }
+<+*index> := newIndex(); for _, <-string> := range <[]string> { <1>.lists[<2>] = append(<1>.lists[<2>], <int>); ... }
+<+*index> := newIndex(); <1>.lists = <map[string][]int>; <&int> = <1>.last(<string>)
+<+*index> := &index{lists: <map[string][]int>}; if <bool> { <1>.inner = map[string]map[string]int{"a": {"b": <int>}} }; <1>.put("a", <string>, <int>)
+<+*index> := &index{inner: map[string]map[string]int{"a": nil, "b": {}}}; <1>.inner[<string>]["b"] = <int>
+<&*index>.add(<string>, <int>)
+<&*index>.put(<string>, <string>, <int>)
+<&*index>.drop(<string>, <string>)
+if <&*index>.drop(<string>, "b") { <&int>++ } else { <1>.put("a", "b", <int>) }
+<&int> = <&*index>.mark(<int>, <string>)
+if <-int>, <-bool> := <&*index>.get(<string>, "b"); <2> { <&int> = <1> } else { ... }
+<+row> := <&*index>.row(<string>, <int>); <1>.P.A = <int>
+<&*index>.rows[<string>] = <row>
+<&*index>.inner[<string>] = map[string]int{<string>: <int>}
+if <-map[string]int> := <&*index>.inner[<string>]; <1> != nil { <1>["b"] = <int>; <2>.N += len(<1>) }
+<&*index>.lists[<string>] = <[]int>
+<&*index>.lists[<string>] = nil
+delete(<&*index>.lists, <string>)
+delete(<&*index>.inner, <string>)
+clear(<&*index>.inner)
+<&int> += len(<&*index>.lists[<string>])
+if <bool> { <&*index>.add("a", <int>); ... } else { <1>.add("a", 3) }

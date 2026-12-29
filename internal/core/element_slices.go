@@ -45,8 +45,8 @@ type elementLists struct {
 	changed bool
 }
 
-// growth is an append to a slice in an element of a list.
-type growth struct {
+// listGrowth is an append to a slice in an element of a list.
+type listGrowth struct {
 	key   string
 	path  string          // the field with the slice, or anyField
 	names map[string]bool // that of the append, and what the slice and its list come from
@@ -75,7 +75,7 @@ func (t *listTrace) names() map[string]bool {
 
 // lost reports whether what has these names comes from the same slices as g, but
 // not from the result of g.
-func (g growth) lost(names map[string]bool) bool {
+func (g listGrowth) lost(names map[string]bool) bool {
 	if names[g.key] {
 		return false
 	}
@@ -87,7 +87,7 @@ func (g growth) lost(names map[string]bool) bool {
 	return false
 }
 
-func (g growth) meets(path string) bool {
+func (g listGrowth) meets(path string) bool {
 	return g.path == path || g.path == anyField || path == anyField
 }
 
@@ -231,7 +231,7 @@ func (l *elementLists) follow(e *Expr, kept bool, t *listTrace) error {
 			return nil
 		}
 		for in := range s.separate[at] {
-			if s.grown[in] {
+			if s.raised[in] {
 				t.contains[growthKey(base, in)] = true
 			}
 			if err := l.follow(o.p.part(base.Args[in.index], in.path), kept, t); err != nil {
@@ -416,7 +416,7 @@ func (o *ownership) checkElementAppends() error {
 
 // path follows each path from n. The appends before n are in past. The first
 // visits, without check, only find which slots are separate.
-func (l *elementLists) path(n *Node, past []growth, check bool) error {
+func (l *elementLists) path(n *Node, past []listGrowth, check bool) error {
 	if n == nil {
 		return nil
 	}
@@ -450,7 +450,7 @@ func (l *elementLists) path(n *Node, past []growth, check bool) error {
 }
 
 // visit finds the appends in e.
-func (l *elementLists) visit(e *Expr, past *[]growth, check bool) error {
+func (l *elementLists) visit(e *Expr, past *[]listGrowth, check bool) error {
 	o := l.o
 	if err := o.charge(); err != nil {
 		return err
@@ -473,7 +473,7 @@ func (l *elementLists) visit(e *Expr, past *[]growth, check bool) error {
 				return err
 			}
 		}
-		for in := range s.grown {
+		for in := range s.raised {
 			list := o.p.part(e.Args[in.index], in.path)
 			if err := l.add(list, anyField, nil, growthKey(e, in), past, check); err != nil {
 				return err
@@ -484,7 +484,7 @@ func (l *elementLists) visit(e *Expr, past *[]growth, check bool) error {
 }
 
 // grow adds an append to base, if base comes from an element of a list.
-func (l *elementLists) grow(base *Expr, key string, past *[]growth, check bool) error {
+func (l *elementLists) grow(base *Expr, key string, past *[]listGrowth, check bool) error {
 	list, path, made := l.o.fromElement(base)
 	if list == nil {
 		return nil
@@ -493,7 +493,7 @@ func (l *elementLists) grow(base *Expr, key string, past *[]growth, check bool) 
 }
 
 // add adds an append to the slice at path in an element of list. That slice has the results of the appends in made.
-func (l *elementLists) add(list *Expr, path string, made map[string]bool, key string, past *[]growth, check bool) error {
+func (l *elementLists) add(list *Expr, path string, made map[string]bool, key string, past *[]listGrowth, check bool) error {
 	for _, g := range *past {
 		if g.key == key {
 			return nil
@@ -509,18 +509,18 @@ func (l *elementLists) add(list *Expr, path string, made map[string]bool, key st
 		if !t.separate {
 			return errElementAppend
 		}
-		if slices.ContainsFunc(*past, func(g growth) bool { return g.meets(path) && g.lost(names) }) {
+		if slices.ContainsFunc(*past, func(g listGrowth) bool { return g.meets(path) && g.lost(names) }) {
 			return errElementLost
 		}
-		maps.Copy(l.o.grown, t.inputs)
+		maps.Copy(l.o.raised, t.inputs)
 	}
 	names[key] = true
-	*past = append(*past, growth{key, path, names, t})
+	*past = append(*past, listGrowth{key, path, names, t})
 	return nil
 }
 
 // next checks what the next visit gets.
-func (l *elementLists) next(n *Node, past []growth, check bool) error {
+func (l *elementLists) next(n *Node, past []listGrowth, check bool) error {
 	for _, g := range past {
 		if l.inLoop {
 			if check && len(g.in.direct) != 0 {
@@ -556,7 +556,7 @@ func (l *elementLists) next(n *Node, past []growth, check bool) error {
 }
 
 // returned finds which results are separate.
-func (l *elementLists) returned(n *Node, past []growth) error {
+func (l *elementLists) returned(n *Node, past []listGrowth) error {
 	traces, err := l.traces(n.Values, past, false)
 	if err != nil {
 		return err
@@ -573,7 +573,7 @@ func (l *elementLists) returned(n *Node, past []growth) error {
 
 // traces describes the lists in values. One is separate only if it has the
 // results of all appends to its elements, and no other one shares them.
-func (l *elementLists) traces(values []*Expr, past []growth, kept bool) (map[place]*listTrace, error) {
+func (l *elementLists) traces(values []*Expr, past []listGrowth, kept bool) (map[place]*listTrace, error) {
 	out, held := map[place]*listTrace{}, map[string]int{}
 	for i, v := range values {
 		for _, path := range l.o.p.nestedPlaces(v.Type) {
@@ -592,7 +592,7 @@ func (l *elementLists) traces(values []*Expr, past []growth, kept bool) (map[pla
 		for name := range names {
 			t.separate = t.separate && held[name] == 1
 		}
-		t.separate = t.separate && !slices.ContainsFunc(past, func(g growth) bool { return g.lost(names) })
+		t.separate = t.separate && !slices.ContainsFunc(past, func(g listGrowth) bool { return g.lost(names) })
 	}
 	return out, nil
 }

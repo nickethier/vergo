@@ -27,6 +27,7 @@ core TestBuiltSlices 249
 core TestCallFrames 78
 core TestChangingObjectBoundary 17
 core TestChangingObjects 200
+core TestCharacterClasses 20
 core TestChoosePivotNativeReplay 32
 core TestChoosePivotSignedOverflow386 5
 core TestClosureOracle 7
@@ -46,6 +47,7 @@ core TestDispatchOracle 11
 core TestDurations 596
 core TestDurationsAgainstGo 72
 core TestElementOrder 21
+core TestEnvironment 13
 core TestEqualErrorVariables 25
 core TestErrorAnswerBoundary 20
 core TestErrorAnswerUses 27
@@ -63,6 +65,7 @@ core TestFloatArithmeticOracle 109
 core TestFloatBitsBesideArithmetic 11
 core TestFloatMutations 9
 core TestFloatOracle 87
+core TestFloatOrder 15
 core TestFloatToIntegerOracle 125
 core TestForgedDecimal 6
 core TestFormattedPanics 30
@@ -94,6 +97,7 @@ core TestLeanScans 12
 core TestLeanSearch 9
 core TestLentStructUses 7
 core TestLentStructs 80
+core TestLibrary 90
 core TestLinkedOracle 85
 core TestListOracle 63
 core TestLocalByteArrays 112
@@ -134,6 +138,7 @@ core TestNoAppendBesideResult 5
 core TestNumberBases 230
 core TestNumberTexts 280
 core TestOpaqueBoundaries 5
+core TestOpaqueMaps 10
 core TestOpenInterfaceBoundary 16
 core TestOpenInterfaceUses 10
 core TestOpenInterfaces 133
@@ -174,6 +179,7 @@ core TestScanning 61
 core TestSealedInterfaces 90
 core TestSearchCallbackOracle 35
 core TestSearches 114
+core TestSetSearches 15
 core TestSharedJoins 19
 core TestSharedRuneMutation 8
 core TestShortPaths 122
@@ -249,7 +255,7 @@ core TestWindowLoops 20
 core TestWriterFailureSite 5
 core TestWriterOracle 13
 hunt TestLean 8
-hunt TestPackages 165
+hunt TestPackages 230
 hunt TestShrink 12
 rulebench TestPinsMatchRules 8
 try TestCrash 9
@@ -301,6 +307,9 @@ vergo TestConformance/m119_readers 87
 vergo TestConformance/m11_composition 218
 vergo TestConformance/m124_places 170
 vergo TestConformance/m126_parsers 95
+vergo TestConformance/m127_functions 80
+vergo TestConformance/m127_library 200
+vergo TestConformance/m127_maps 60
 vergo TestConformance/m12_conditional_mutation 143
 vergo TestConformance/m13_control_flow 138
 vergo TestConformance/m14_typed_collections 134

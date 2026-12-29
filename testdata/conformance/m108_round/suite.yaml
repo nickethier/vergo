@@ -3,14 +3,11 @@ name: m108_round
 features: [type.float, expr.float_arith, func.call]
 packages:
   - path: example.org/vergo/conformance/m108/round
-    candidates: [Ceil, Even, Floor, Narrow, Pages, Passed, Percent, Price, Round, Steps, Trunc]
+    candidates: [Ceil, Either, Even, Floor, Narrow, Pages, Passed, Percent, Price, Round, Steps, Trunc]
     blockers:
       - selector: Bits
         code: unsupported_extraction
         feature: expr.float_arith
-      - selector: Either
-        code: unsupported_operation
-        feature: func.closure
       - selector: EvenHalf
         code: unsupported_extraction
         feature: expr.float_arith

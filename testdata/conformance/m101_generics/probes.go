@@ -200,3 +200,10 @@ func Total[T ~int | ~uint8](xs []T) T {
 
 // Wrapped adds bytes, which wrap around at 256.
 func Wrapped(s string) uint8 { return Total([]byte(s)) }
+
+// Turned changes the elements of its own list of strings.
+func Turned(xs []string) []string {
+	c := slices.Clone(xs)
+	slices.Reverse(c)
+	return c
+}

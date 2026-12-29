@@ -4,7 +4,7 @@
 
 This page shows how much of ordinary Go code `vergo scan` accepts, and estimates what each compiler improvement would add. It scans 32 popular modules, pinned in [modules.yaml](../testdata/modules/modules.yaml), on linux/amd64 with go1.27.5 and cgo off.
 
-**Scan accepts 1458 of 5459 functions (26.7%).** Half of the rejected functions have at least 4 different kinds of blocker, and 643 have only one, so few functions are one fix away.
+**Scan accepts 1459 of 5459 functions (26.7%).** Half of the rejected functions have at least 4 different kinds of blocker, and 643 have only one, so few functions are one fix away.
 
 ## What each piece of work would unlock
 
@@ -25,16 +25,16 @@ Each row adds the fix, or pair of fixes, that unlocks the most functions per fix
 
 | Step | Add | New functions | Accepted in total |
 |---:|---|---:|---:|
-| 1 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 275 | 1733 (31.7%) |
-| 2 | Calls into other modules or the standard library (`call.external`) | 141 | 1874 (34.3%) |
+| 1 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 275 | 1734 (31.8%) |
+| 2 | Calls into other modules or the standard library (`call.external`) | 140 | 1874 (34.3%) |
 | 3 | Package-level variables (`decl.global`); Pointers (`type.pointer`) | 231 | 2105 (38.6%) |
 | 4 | Slices (`type.slice`) | 218 | 2323 (42.6%) |
 | 5 | append and copy (`builtin.append_copy`); Interfaces (`type.interface`) | 364 | 2687 (49.2%) |
 | 6 | Interface method calls (`func.interface_call`) | 217 | 2904 (53.2%) |
 | 7 | Pointer receivers passed to other functions (`receiver.shape`); Maps (`type.map`) | 454 | 3358 (61.5%) |
-| 8 | error (`type.error`) | 166 | 3524 (64.6%) |
-| 9 | Direct calls and multiple results (`func.call`) | 122 | 3646 (66.8%) |
-| 10 | Slice expressions, including s[a:b:c] (`expr.slice`); Recursion (`func.recursion`) | 246 | 3892 (71.3%) |
+| 8 | error (`type.error`) | 165 | 3523 (64.5%) |
+| 9 | Direct calls and multiple results (`func.call`) | 124 | 3647 (66.8%) |
+| 10 | Slice expressions, including s[a:b:c] (`expr.slice`); Recursion (`func.recursion`) | 245 | 3892 (71.3%) |
 | 11 | defer (`stmt.defer`); Generic receivers and types (`type.generic`) | 257 | 4149 (76.0%) |
 | 12 | Structs (`type.struct`) | 127 | 4276 (78.3%) |
 
@@ -45,13 +45,13 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | Blocker | ID | Functions | Only blocker | Modules | Only blocker besides errors |
 |---|---|---:|---:|---:|---:|
 | Function values and closures | `func.closure` | 1902 | 122 | 14 | 122 |
-| Calls into other modules or the standard library | `call.external` | 2175 | 117 | 20 | 120 |
-| Direct calls and multiple results | `func.call` | 133 | 77 | 17 | 83 |
-| Pointers | `type.pointer` | 2164 | 66 | 9 | 77 |
+| Calls into other modules or the standard library | `call.external` | 2173 | 116 | 20 | 119 |
+| Direct calls and multiple results | `func.call` | 135 | 78 | 17 | 84 |
+| Pointers | `type.pointer` | 2162 | 66 | 9 | 77 |
 | Callback parameters | `func.callback` | 728 | 45 | 4 | 45 |
 | Package-level variables | `decl.global` | 1483 | 43 | 8 | 43 |
 | Slices | `type.slice` | 1657 | 28 | 7 | 30 |
-| append and copy | `builtin.append_copy` | 1204 | 25 | 7 | 25 |
+| append and copy | `builtin.append_copy` | 1202 | 25 | 7 | 25 |
 | Generic functions | `func.generic` | 277 | 23 | 1 | 23 |
 | Interface method calls | `func.interface_call` | 1137 | 18 | 8 | 18 |
 | Maps | `type.map` | 1144 | 17 | 10 | 19 |
@@ -70,7 +70,7 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | range over maps | `stmt.range_map` | 145 | 1 | 1 | 1 |
 | string | `type.string` | 1 | 1 | 1 | 1 |
 | Pointer receivers passed to other functions | `receiver.shape` | 570 | 0 | 0 | 0 |
-| Slice expressions, including s[a:b:c] | `expr.slice` | 423 | 0 | 0 | 0 |
+| Slice expressions, including s[a:b:c] | `expr.slice` | 422 | 0 | 0 | 0 |
 | defer | `stmt.defer` | 417 | 0 | 0 | 0 |
 | Generic receivers and types | `type.generic` | 325 | 0 | 0 | 0 |
 | Composite literals | `expr.composite_literal` | 117 | 0 | 0 | 0 |
@@ -107,7 +107,7 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | [github.com/go-chi/chi/v5](https://pkg.go.dev/github.com/go-chi/chi/v5@v5.5.0) | v5.5.0 | HTTP routing and middleware | 189 | 24 | 12.7% |
 | [github.com/google/btree](https://pkg.go.dev/github.com/google/btree@v1.1.3) | v1.1.3 | ordered trees | 74 | 9 | 12.2% |
 | [github.com/samber/lo](https://pkg.go.dev/github.com/samber/lo@v1.53.0) | v1.53.0 | generic helpers | 674 | 236 | 35.0% |
-| [github.com/cespare/xxhash/v2](https://pkg.go.dev/github.com/cespare/xxhash/v2@v2.3.0) | v2.3.0 | hashing | 32 | 20 | 62.5% |
+| [github.com/cespare/xxhash/v2](https://pkg.go.dev/github.com/cespare/xxhash/v2@v2.3.0) | v2.3.0 | hashing | 32 | 21 | 65.6% |
 | [github.com/pkg/errors](https://pkg.go.dev/github.com/pkg/errors@v0.9.1) | v0.9.1 | error wrapping | 32 | 8 | 25.0% |
 | [github.com/BurntSushi/toml](https://pkg.go.dev/github.com/BurntSushi/toml@v1.6.0) | v1.6.0 | TOML | 271 | 57 | 21.0% |
 | [github.com/sirupsen/logrus](https://pkg.go.dev/github.com/sirupsen/logrus@v1.10.2) | v1.10.2 | logging | 243 | 29 | 11.9% |
@@ -126,7 +126,7 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 ## How far to trust these numbers
 
 - **Accepted** counts come from the compiler. An accepted function was extracted and rendered. It has no proof.
-- **Everything else is an estimate and probably high.** The compiler stops at its first blocker, so the rest come from an audit in [blockers.go](../internal/core/blockers.go) that checks each part of a function on its own. Vergo accepts many constructs only in certain combinations, which the audit cannot see. Where the compiler gets as far as the body and the audit finds nothing wrong, the compiler accepts 1458 of 1578 functions (92.4%). Expect no more than that share of the estimates to hold, and less for functions that need several fixes.
+- **Everything else is an estimate and probably high.** The compiler stops at its first blocker, so the rest come from an audit in [blockers.go](../internal/core/blockers.go) that checks each part of a function on its own. Vergo accepts many constructs only in certain combinations, which the audit cannot see. Where the compiler gets as far as the body and the audit finds nothing wrong, the compiler accepts 1459 of 1580 functions (92.3%). Expect no more than that share of the estimates to hold, and less for functions that need several fixes.
 - **The sample is hand-picked** and large modules weigh more. Check how many modules a count comes from before relying on it. The gain from function values is mostly generic helpers in one module.
 - 26 of the functions are `init` functions or blank declarations, which can never be selected.
 

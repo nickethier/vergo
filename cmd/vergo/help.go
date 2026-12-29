@@ -14,13 +14,13 @@ const everydayHelp = `Vergo checks that your Go code follows a rule for every in
 See it work
   vergo demo                       watch Vergo find a bug in a small example
 
-Rules written in Go
+Rules written in Go. Only proofs need Lean.
   vergo rules                      list the RuleXxx functions in your _test.go files
-  vergo try                        look for inputs that break them (no Lean needed)
+  vergo try                        look for inputs that break them
   vergo verify ./...               prove them for every input
                                    select rules by name with -run REGEXP
 
-Go code tested against a Quint model, for services and protocols
+Go code tested against a Quint model, for services and protocols. Needs no Lean.
   vergo setup -quint               install Quint
   vergo init-quint                 create a small model and a service with a bug
   vergo connect -spec FILE -invariant NAME

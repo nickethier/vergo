@@ -101,6 +101,17 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
 
 `.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the modules in `testdata/action`: one whose rules hold, one with a broken rule and one whose code differs from its Quint model. It runs when the action or something it depends on changes. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
 
+## macOS
+
+`.github/workflows/macos.yml` runs every Sunday on a Mac with Apple silicon and on one with Intel. Before a release, start it by hand with **Run workflow**. It runs on a pull request only if the workflow or the Lean install changes.
+
+- [`try-macos.sh`](../.github/workflows/try-macos.sh) runs the newest released archive, then `vergo setup`, `vergo demo` and `vergo verify` from the checkout.
+- `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform, all of them on Apple silicon and a part on Intel. Each rule gets up to 15 minutes instead of 5, because GitHub's Intel Macs are slow. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
+
+GitHub sometimes has too few Macs. A job that it cancels with "not acquired by Runner" never started, so start it again.
+
+Vergo's own test suite needs Linux. On a Mac, the tests that compare models with compiled Go fail with `exec format error` or `unsupported GOOS/GOARCH pair darwin/386`, because they run Linux programs.
+
 ## Coverage pages
 
 Four pages are generated. The **Vergo Coverage** workflow (`.github/workflows/coverage.yml`) refreshes them on main after a merge and commits the result. Pull requests leave them alone, so that they do not conflict with each other.

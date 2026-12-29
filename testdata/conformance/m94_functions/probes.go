@@ -450,3 +450,15 @@ func Kept(x int) int {
 	j := job{run: offset(1), at: x}
 	return j.run(j.at)
 }
+
+// Chosen decides which function to call.
+func Chosen(up bool, x int) int {
+	f := offset(1)
+	if up {
+		f = offset(2)
+	}
+	return f(x)
+}
+
+// Absent calls a nil function, which panics.
+func Absent(x int) int { return apply(nil, x) }

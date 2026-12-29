@@ -231,6 +231,54 @@ theorem if_value {c : Prop} [Decidable c] {a b v : Bool} : ((if c then a else b)
 theorem compare_low {c d : Prop} [Decidable c] [Decidable d] : ((if c then (-1 : Int) else if d then 1 else 0) < 0) = c := by
   by_cases h : c <;> by_cases k : d <;> simp [h, k]
 
+/-! ### slices.Reverse -/
+
+theorem reversed_places {α : Type} (xs : List α) (d : α) :
+    Each 0 (xs.length : Int) fun j => (xs.reverse[j]?).getD d = (xs[xs.length - 1 - j]?).getD d := by
+  intro j _ low
+  rw [List.getElem?_reverse (by omega)]
+
+theorem at_same {α : Type} (l : List α) (d : α) {i j : Nat} (h : i = j) : (l[i]?).getD d = (l[j]?).getD d := by rw [h]
+
+theorem each_at {n : Int} {Q : Nat → Prop} (h : Each 0 n Q) (j : Nat) : ¬ (j : Int) < n ∨ Q j := by
+  by_cases low : (j : Int) < n
+  · exact .inr (h j (by omega) low)
+  · exact .inl low
+
+theorem reversed_order {α : Type} {r : α → α → Prop} {xs : List α} (h : xs.Pairwise r) :
+    xs.reverse.Pairwise fun a b => r b a := List.pairwise_reverse.mpr h
+
+/-! ### slices.Compact
+
+These get what Compact.lean proves, which is in the model. -/
+
+theorem shorter {α : Type} {xs ys : List α} (h : ys.Sublist xs) : ys.length ≤ xs.length := h.length_le
+
+theorem next_differ {α : Type} (ys : List α) (d : α) (h : ∀ (i : Nat) (h : i + 1 < ys.length), ys[i]'(by omega) ≠ ys[i + 1]) :
+    Each 0 ((ys.length : Int) - 1) fun j => (ys[j]?).getD d ≠ (ys[j + 1]?).getD d := by
+  intro j _ low
+  have low : j + 1 < ys.length := by omega
+  rw [getD_get low, getD_get (show j < ys.length by omega)]; exact h j low
+
+theorem contains_same {α : Type} [BEq α] [LawfulBEq α] {xs ys : List α} (h : ∀ a, a ∈ ys ↔ a ∈ xs) (a : α) : ys.contains a = xs.contains a := by
+  rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, h]
+
+theorem not_empty {α : Type} {xs ys : List α} (h : ∀ a, a ∈ ys ↔ a ∈ xs) : ys.length = 0 ↔ xs.length = 0 := by
+  rw [List.length_eq_zero_iff, List.length_eq_zero_iff, List.eq_nil_iff_forall_not_mem, List.eq_nil_iff_forall_not_mem]
+  simp only [h]
+
+/-! What Float.lean says about a number: where it is in the order, and whether it
+is a NaN. Without a name, the law of an order has many more cases. -/
+def place64 (n : Nat) : Int := if n < 9223372036854775808 then (n : Int) else ((9223372036854775808 : Nat) : Int) - (n : Int)
+def place32 (n : Nat) : Int := if n < 2147483648 then (n : Int) else ((2147483648 : Nat) : Int) - (n : Int)
+def none64 (n : Nat) : Prop := 9218868437227405312 < n % 9223372036854775808
+def none32 (n : Nat) : Prop := 2139095040 < n % 2147483648
+theorem place64_name (n : Nat) :
+    (if n < 9223372036854775808 then (n : Int) else ((9223372036854775808 : Nat) : Int) - (n : Int)) = place64 n := rfl
+theorem place32_name (n : Nat) : (if n < 2147483648 then (n : Int) else ((2147483648 : Nat) : Int) - (n : Int)) = place32 n := rfl
+theorem none64_name (n : Nat) : (9218868437227405312 < n % 9223372036854775808) = none64 n := rfl
+theorem none32_name (n : Nat) : (2139095040 < n % 2147483648) = none32 n := rfl
+
 /-! ### Search -/
 
 /-- Close a goal about finitely many strings or numbers after the splits. -/
@@ -246,6 +294,7 @@ macro "order_close" : tactic => `(tactic| first
 /-- Prove a law of a comparison, such as that it is an order. The values are
 what the model compares, so splitting every condition leaves simple goals. -/
 macro "order_law" : tactic => `(tactic| (
+  (try simp only [place64_name, place32_name, none64_name, none32_name])
   (try simp only [ne_eq, eq_self, not_true_eq_false, decide_false, Bool.false_eq_true, if_false, compare_then, compare_low])
   intros
   (try simp only [decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_eq_true', Bool.not_eq_false', Bool.and_eq_true, Bool.or_eq_true,
@@ -286,6 +335,13 @@ structure Sorted where
   original : Expr
 
 def sorted? (e : Expr) : Option Sorted := do
+  -- Two functions that do not sort also move elements. They have no order of their own.
+  match e.getAppFnArgs with
+  | (``List.reverse, #[type, original]) =>
+    if e.hasLooseBVars then none else return { list := e, kind := "reverse", type, args := #[], order := type, original }
+  | (`Vergo.compact, #[type, _, original]) =>
+    if e.hasLooseBVars then none else return { list := e, kind := "compact", type, args := #[], order := type, original }
+  | _ => pure ()
   let .const (.str `Vergo.Sort kind) _ := e.getAppFn | none
   let args := e.getAppArgs
   let size := if kind == "sort" then 3 else if kind == "unstable" || kind == "stable" then 4 else 0
@@ -294,7 +350,8 @@ def sorted? (e : Expr) : Option Sorted := do
 
 def theoremOf (name : String) (args : Array Expr) : MetaM Expr := mkAppM (.str `Vergo.Sort name) args
 
-def permOf (s : Sorted) : MetaM Expr := theoremOf (s.kind ++ "_perm") (s.args.extract 1 s.args.size |>.push s.original)
+def permOf (s : Sorted) : MetaM Expr :=
+  if s.kind == "reverse" then mkAppM ``List.reverse_perm #[s.original] else theoremOf (s.kind ++ "_perm") (s.args.extract 1 s.args.size |>.push s.original)
 
 /-- `∀ a b ..., p a b ...` for `n` elements. -/
 def forElements (type : Expr) (n : Nat) (p : Array Expr → MetaM Expr) : MetaM Expr := do
@@ -373,7 +430,7 @@ def callee? (e : Expr) : Option Name := match e.getAppFn with
 partial def usesSort (n : Name) : MetaM Bool := do
   let some value := ((← getEnv).find? n).bind (·.value?) | return false
   for c in value.getUsedConstants do
-    if (`Vergo.Sort).isPrefixOf c then return true
+    if (`Vergo.Sort).isPrefixOf c || c == ``List.reverse || c == `Vergo.compact then return true
     if let .str _ "implementation" := c then if ← usesSort c then return true
   return false
 
@@ -430,10 +487,26 @@ def plainOrder (h : Expr) : TacticM Expr := do
   let inside ← withLocalDeclD `r (← inferType order) fun r => do mkLambdaFVars #[r] (← mkAppOptM ``List.Pairwise #[α, r, l])
   mkExpectedTypeHint (← mkEqMP (← mkCongrArg inside (← r.getProof)) h) (← mkAppOptM ``List.Pairwise #[α, r.expr, l])
 
+/-- What is known about the result of slices.Compact: it has the same members,
+and no two equal ones next to each other. In an ordered list that means no two
+equal ones at all. -/
+def aboutCompact (s : Sorted) : TacticM (Array Expr) := do
+  let same ← mkAppM `Vergo.compact_mem #[s.original]
+  let plain (h : Expr) := do mkExpectedTypeHint h (← Core.betaReduce (← instantiateMVars (← inferType h)))
+  let mut out := #[← mkAppM ``shorter #[← mkAppM `Vergo.compact_sublist #[s.original]], ← plain same, ← plain (← mkAppM ``not_empty #[same])]
+  if let some zero := zeroOf? s.type then
+    out := out.push (← plain (← mkAppM ``next_differ #[s.list, zero, ← mkAppM `Vergo.compact_next #[s.original]]))
+  for (h, r, l) in ← ordered do
+    if l == s.original then
+      if let some anti := ← untied? s.type r then
+        out := out.push (← plain (← mkAppM `Vergo.compact_strict #[h, anti]))
+  return out
+
 /-- What is known about a sorted list: it has the elements of the original, and
 it is in order if the comparison is an order. If the original was in that order
 before and no elements are tied, nothing has changed. -/
-def about (s : Sorted) : TacticM (Array Expr) := do
+partial def about (s : Sorted) : TacticM (Array Expr) := do
+  if s.kind == "compact" then return ← aboutCompact s
   let perm ← permOf s
   let mut out := #[perm, ← mkAppM ``same_length #[perm]]
   for d in (← getLCtx).decls.toArray.reduceOption do
@@ -449,6 +522,15 @@ def about (s : Sorted) : TacticM (Array Expr) := do
       for lemm in [``key_places, ``key_found] do
         let h ← mkAppOptM lemm #[none, none, none, none, m, none, perm, zero]
         out := out.push (← mkExpectedTypeHint h (← Core.betaReduce (← instantiateMVars (← inferType h))))
+  if s.kind == "reverse" then
+    if let some zero := zeroOf? s.type then
+      let h ← mkAppM ``reversed_places #[s.original, zero]
+      out := out.push (← mkExpectedTypeHint h (← Core.betaReduce (← instantiateMVars (← inferType h))))
+    for (h, _, l) in ← ordered do
+      if l == s.original then
+        let h ← mkAppM ``reversed_order #[h]
+        out := out.push (← mkExpectedTypeHint h (← Core.betaReduce (← instantiateMVars (← inferType h))))
+    return out
   let some h ← inOrder? s | return out
   let h' ← plainOrder h
   out := out.push h'
@@ -540,7 +622,33 @@ def orderedParts (lists : Array (Expr × Expr × Expr)) : TacticM (Array (Expr �
 /-- Say which of the elements that the goal reads are in order. -/
 elab "sort_facts" : tactic => do
   let lists ← withMainContext ordered
-  if lists.isEmpty then throwError "no sorted list"
+  let places ← withMainContext (known ``Each 3)
+  if lists.isEmpty && places.isEmpty then throwError "no sorted list"
+  -- What holds at each place of a list that is reversed or without repetitions.
+  let terms ← allTerms
+  for d in places do
+    let .lam _ _ q _ := d.type.getArg! 2 | continue
+    let some (l, _) := (q.find? fun e => e.isAppOfArity ``GetElem?.getElem? 7 && e.getArg! 6 == .bvar 0).map fun e => (e.getArg! 5, e) | continue
+    if l.hasLooseBVars then continue
+    let at_ := reads terms l
+    unless at_.size ≤ 6 do continue
+    for (_, i, _) in at_ do
+      learn do
+        let fact ← mkAppM ``each_at #[d.toExpr, i]
+        mkExpectedTypeHint fact (← Core.betaReduce (← instantiateMVars (← inferType fact)))
+  -- Reads of a list at one place, with that place written in two ways.
+  if !places.isEmpty then
+    let terms ← allTerms
+    let lists := terms.foldl (init := #[]) fun ls e =>
+      if e.isAppOfArity ``GetElem?.getElem? 7 && !(e.getArg! 5).hasLooseBVars && !ls.contains (e.getArg! 5) then ls.push (e.getArg! 5) else ls
+    for l in lists do
+      let at_ := reads terms l
+      unless 1 < at_.size && at_.size ≤ 6 do continue
+      for k in [:at_.size] do
+        for m in [:k] do
+          let ((_, i, d), (_, j, _)) := (at_[m]!, at_[k]!)
+          if let some same ← linear? (← withMainContext <| mkEq i j) then
+            learn (mkAppM ``at_same #[l, d, same])
   for (h, _, l) in ← orderedParts lists do
     let places := reads (← allTerms) l
     unless 1 < places.size && places.size ≤ 6 do continue
@@ -611,7 +719,14 @@ macro "sort_quick" : tactic => `(tactic| (
 /-- Replace statements about the members of a sorted list by ones about the original. -/
 elab "sort_members" : tactic => do
   let perms ← withMainContext (known ``List.Perm 3)
-  if perms.isEmpty then throwError "no sorted list"
+  let sames ← withMainContext do return (← getLCtx).decls.toArray.reduceOption.filter fun d =>
+    match d.type with
+    | .forallE _ _ (.app (.app (.const ``Iff _) a) b) _ => a.isAppOf ``Membership.mem && b.isAppOf ``Membership.mem
+    | _ => false
+  if perms.isEmpty && sames.isEmpty then throwError "no sorted list"
+  for d in sames do
+    let h ← withMainContext <| Term.exprToSyntax d.toExpr
+    evalTactic (← `(tactic| try simp only [contains_same $h, $h:term] at *))
   for d in perms do
     let h ← withMainContext <| Term.exprToSyntax d.toExpr
     evalTactic (← `(tactic| try simp only [same_members $h, same_count $h, same_countP $h, same_contains $h] at *))

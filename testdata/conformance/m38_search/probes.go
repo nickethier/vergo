@@ -22,3 +22,6 @@ func Partial(xs []byte, n byte) int {
 }
 
 func Twice(xs []byte) int { return slicesIndex(xs, nonzero) + slicesIndex(xs, nonzero) }
+
+// Nil calls a nil function, which panics.
+func Nil(xs []byte) int { return slicesIndex(xs, nil) }

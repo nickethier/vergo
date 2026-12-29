@@ -34,7 +34,7 @@ type regressionReport struct {
 
 func regressModule(root string, args []string) (any, string, error) {
 	usage := moduleError("invalid_arguments", errors.New(moduleHelp["regress"]))
-	if len(args) == 0 || !slices.Contains([]string{"add", "check", "list"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"add", "check", "list", "update"}, args[0]) {
 		return nil, "", usage
 	}
 	op := args[0]
@@ -66,12 +66,15 @@ func regressModule(root string, args []string) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	r, err := runMBTDriver(root, cfg, conformance.ReplayRequest{Test: name, Inspect: true})
+	r, err := runMBTDriver(root, cfg, conformance.ReplayRequest{Test: name, Inspect: true, Campaign: op == "update"})
 	if err != nil {
 		return nil, "", err
 	}
 	if r.Status != "inspected" || r.RegressionsDir == "" {
 		return nil, "", errors.New("selected test must call mbt.Run with RegressionsDir")
+	}
+	if op == "update" {
+		return updateRegressions(root, cfg, name, dir, r)
 	}
 	base, err := os.OpenRoot(root)
 	if err != nil {
@@ -139,6 +142,9 @@ func regressModule(root string, args []string) (any, string, error) {
 			}
 			seen[sum] = path
 			binding, err := conformance.CheckBinding(tr, r)
+			if errors.As(err, new(*conformance.StaleTrace)) {
+				return nil, "", fmt.Errorf("%s: %w. %s", path, err, staleAdvice(*target, name))
+			}
 			if err != nil {
 				return nil, "", fmt.Errorf("%s: %w", path, err)
 			}

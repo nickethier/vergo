@@ -1,0 +1,4 @@
+backwards: {challenges: [other-end]}
+steps: {challenges: [adds-zero]}
+ordered: {challenges: [drops-number]}
+handles: {challenges: [any-topic]}

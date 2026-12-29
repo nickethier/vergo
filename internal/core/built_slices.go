@@ -291,8 +291,8 @@ func isPointer(v ssa.Value) bool {
 }
 
 // makes reports whether x is a call of make, a slice literal, a copy with
-// append([]T(nil), xs...), the bytes of a text or the result of a function that
-// makes it.
+// append([]T(nil), xs...) or append([]T{}, xs...), the bytes of a text or the
+// result of a function that makes it.
 func (l *lowering) makes(x ssa.Value) bool {
 	switch v := x.(type) {
 	case *ssa.MakeSlice:
@@ -302,7 +302,7 @@ func (l *lowering) makes(x ssa.Value) bool {
 		return ok && l.literalPart(a)
 	case *ssa.Call: // append([]int(nil), xs...) copies xs.
 		b, ok := v.Call.Value.(*ssa.Builtin)
-		return ok && b.Name() == "append" && nilConstant(v.Call.Args[0]) || !ok && l.returnsNew(v, v.Type())
+		return ok && b.Name() == "append" && (nilConstant(v.Call.Args[0]) || emptyLiteral(v.Call.Args[0])) || !ok && l.returnsNew(v, v.Type())
 	case *ssa.Convert:
 		return l.typ(v.X.Type()) == "string" && l.typ(v.Type()) == "[]uint8"
 	case *ssa.Extract:
@@ -317,6 +317,20 @@ func (l *lowering) makes(x ssa.Value) bool {
 func (l *lowering) returnsNew(c *ssa.Call, t types.Type) bool {
 	s, ok := l.resolve(t).Underlying().(*types.Slice)
 	return ok && l.errors.memoryOf(s.Elem()).returnsOwn(c.Call.StaticCallee())
+}
+
+// emptyLiteral reports whether x is []T{}, which has no room for an element.
+func emptyLiteral(x ssa.Value) bool {
+	s, ok := x.(*ssa.Slice)
+	if !ok {
+		return false
+	}
+	a, ok := s.X.(*ssa.Alloc)
+	if !ok {
+		return false
+	}
+	array, ok := a.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Array)
+	return ok && array.Len() == 0
 }
 
 // exclusive reports whether every store to an element of x, a slice that the

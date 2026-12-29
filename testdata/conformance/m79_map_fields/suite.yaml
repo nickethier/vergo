@@ -32,9 +32,6 @@ packages:
       - selector: Tree.Leaf
         code: unsupported_operation
         feature: type.map
-      - selector: Lists.Has
-        code: unsupported_operation
-        feature: type.map
 challenges:
   - name: all-hard
     package: example.org/vergo/conformance/m79

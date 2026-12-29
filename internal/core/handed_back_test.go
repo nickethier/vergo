@@ -61,7 +61,7 @@ func TestParserResults(t *testing.T) {
 
 // Each of these would need a second name for something that a call changes.
 func TestParserAliases(t *testing.T) {
-	for _, name := range []string{"Al1", "Al4", "Al5", "Al6", "Al8", "Al10", "Al14", "Al17", "Al22"} {
+	for _, name := range []string{"Al1", "Al6", "Al8", "Al10", "Al14", "Al17", "Al22"} {
 		if _, err := core.Load("../hunt/testdata/aliases", ".", name); err == nil {
 			t.Errorf("Vergo accepts %s", name)
 		}

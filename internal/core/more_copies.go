@@ -83,19 +83,15 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 }
 
 func (g *graph) lastCopy(f *ssa.Function, more moreCopies, args []types.Type) *Program {
-	other, elements, err := g.specialized(f, true, more, args)
+	other, elements, err := g.specialized(f, true, more, args, false)
 	if other == nil || err != nil {
 		return nil
 	}
-	h := g.fresh()
-	h.rule, h.copied = g.rule, true
-	p, err := h.direct(other)
+	p, err := g.lowerCopy(f, other, elements, true, more, args)
 	if err != nil || elements.check(p, f.Prog.Fset) != nil {
 		return nil
 	}
-	if elements.locks {
-		p.Erased |= erasedLocks
-	}
+	elements.record(p)
 	if len(args) != 0 {
 		p.TypeArgs = typeNames(args)
 	}

@@ -199,6 +199,9 @@ func replay[S any](parent context.Context, result *TraceResult, tr *itf.Trace, c
 		result.bound = d.Bound()
 	}
 	for step, state = range tr.States {
+		if cfg.step != nil {
+			cfg.step.Store(int64(step))
+		}
 		if step > 0 {
 			result.Steps++
 			if err := driver.Step(ctx, state.Action, state.Picks); err != nil {
