@@ -4,6 +4,8 @@ set -eu
 vergo=$(realpath "$1")
 bbolt=$(realpath "$2")
 test "$(git -C "$bbolt" rev-parse HEAD)" = 114132b82d35d8eefcf733ddfb20cc4989bbbe95
+# CI puts the benchmark below this repository, whose go.work does not list it.
+export GOWORK=off
 trial=$(mktemp -d)
 trap 'rm -rf "$trial"' EXIT
 (
