@@ -112,7 +112,6 @@ func TestLocalStructUses(t *testing.T) {
 		"Deferred":  "unsupported local storage",
 		"Either":    "unsupported local storage",
 		"Kept":      "address of a local struct is stored",
-		"Self":      "unsupported local storage",
 		"Unordered": "Go does not order a field read",
 	} {
 		if _, err := core.Load(localsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

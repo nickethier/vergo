@@ -3,16 +3,13 @@ name: m91_formatting
 features: [func.call, stmt.panic, type.error, type.array]
 packages:
   - path: example.org/vergo/conformance/m91
-    candidates: [Itoa, Version, Decimal, Hex, Binary, Base36, Appended, Listed, Unit, Folder, Sentence, Unquoted, Region, Limit, half, Half, Code, Quotient, Check, Padded, Framed, Beyond, endless.String, same, grow]
+    candidates: [Itoa, Version, Decimal, Hex, Binary, Base36, Appended, Listed, Unit, Folder, Sentence, Unquoted, Region, Limit, half, Half, Code, Quotient, Check, Padded, Framed, Beyond, endless.String, same, grow, Quoted]
     blockers:
       - selector: fill
         code: unsupported_extraction
         feature: stmt.for
       - selector: Aligned
         code: unsupported_operation
-        feature: func.call
-      - selector: Quoted
-        code: unsupported_callee
         feature: func.call
       - selector: Accent
         code: unsupported_callee

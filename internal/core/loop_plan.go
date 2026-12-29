@@ -18,7 +18,9 @@ type loopPhase struct {
 	phis    []*ssa.Phi
 	entered bool
 	slots   []ssa.Value
-	tag     int
+	// elements are addresses that the loop follows, see followedElement.
+	elements []*ssa.IndexAddr
+	tag      int
 }
 
 type loopPlan struct {
@@ -201,7 +203,16 @@ func (l *lowering) planPhases(headers []*ssa.BasicBlock, general bool) error {
 func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]map[ssa.Value]bool, error) {
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
-	add := func(set map[ssa.Value]bool, v ssa.Value) {
+	var add func(set map[ssa.Value]bool, v ssa.Value)
+	add = func(set map[ssa.Value]bool, v ssa.Value) {
+		if a, ok := v.(*ssa.IndexAddr); ok && !set[a] && l.followedElement(a) {
+			root, _ := addressPath(heldBy(a.X))
+			add(set, root)
+			add(set, a.Index)
+		}
+		if load := l.followed(v); load != nil {
+			v, _ = addressPath(load.X)
+		}
 		if _, ok := v.(ssa.Instruction); (ok || v != nil && l.isByteArray(v)) && !l.receiverStable(v) && !l.pointerStable(v) && l.unchangedCopy(v) == nil && !l.fixed(v) && l.folded(v) == nil {
 			set[v] = true
 		}
@@ -308,6 +319,14 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	assigned := make(map[ssa.Value]int, len(values))
 	kept := make([]ssa.Value, 0, len(l.structs))
 	for _, v := range values {
+		if a, ok := v.(*ssa.IndexAddr); ok && l.followedElement(a) {
+			for i := range loops.phases {
+				if loop := &loops.phases[i]; live[loop.header][v] {
+					loop.elements = append(loop.elements, a)
+				}
+			}
+			continue
+		}
 		if l.keepStruct(v) {
 			kept = append(kept, v)
 			continue
@@ -316,6 +335,10 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 		t := l.argument(v.Type())
 		if l.isByteArray(v) {
 			t = "[]uint8"
+		} else if a, ok := v.(*ssa.Alloc); ok && t == "" && localAccesses(a, true) {
+			if array := l.argument(derefType(a.Type())); isArray(array) {
+				t = array // The loop keeps what the array holds.
+			}
 		}
 		if l.readsBytes(v) {
 			t = "string"
@@ -413,7 +436,12 @@ func (l *lowering) loopStep(args bindings) (*Node, error) {
 				env[v] = &Expr{Op: "slot", Type: l.loops.registers[j], ID: l.loops.tagBits + j}
 			}
 		}
-		tree, err := l.walk(nil, loop.header, env, nil)
+		l.bindFollowed(env)
+		checks, err := l.bindElements(env, loop.elements)
+		if err != nil {
+			return nil, err
+		}
+		tree, err := l.walk(nil, loop.header, env, checks)
 		if err != nil {
 			return nil, err
 		}
@@ -518,16 +546,22 @@ func (l *lowering) keepStruct(v ssa.Value) bool {
 	if l.structs[v] != 0 {
 		return true
 	}
-	a, ok := v.(*ssa.Alloc)
-	if !ok || l.p.Writable || l.p.WritableReceiver || l.p.ReadOnlyReceiver || l.p.hasMemory() || l.pointers || l.callback != nil || l.borrow != nil {
-		return false
-	}
-	if structPointer(a.Type()) == nil || l.typ(structPointer(a.Type())) == "" || l.checkLocalStruct(a) != nil {
+	if !l.mayKeepStruct(v) {
 		return false
 	}
 	if l.structs == nil {
 		l.structs = map[ssa.Value]int{}
 	}
-	l.structs[a] = len(l.structs) + 1
+	l.structs[v] = len(l.structs) + 1
 	return true
+}
+
+// mayKeepStruct reports whether a loop can keep the struct in v as a value. Where
+// pointers are values too, the address of the struct must not become one.
+func (l *lowering) mayKeepStruct(v ssa.Value) bool {
+	a, ok := v.(*ssa.Alloc)
+	if !ok || l.p.Writable || l.p.WritableReceiver || l.p.ReadOnlyReceiver || l.p.hasMemory() || l.pointers && !localAccesses(a, true) || l.callback != nil || l.borrow != nil {
+		return false
+	}
+	return structPointer(a.Type()) != nil && l.typ(structPointer(a.Type())) != "" && l.checkLocalStruct(a) == nil
 }

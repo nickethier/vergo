@@ -255,7 +255,7 @@ core TestWindowLoops 20
 core TestWriterFailureSite 5
 core TestWriterOracle 13
 hunt TestLean 8
-hunt TestPackages 260
+hunt TestPackages 330
 hunt TestShrink 12
 rulebench TestPinsMatchRules 8
 try TestCrash 9
@@ -306,6 +306,7 @@ vergo TestConformance/m111_url 200
 vergo TestConformance/m116_iterators 200
 vergo TestConformance/m119_readers 87
 vergo TestConformance/m11_composition 218
+vergo TestConformance/m124_places 170
 vergo TestConformance/m126_parsers 95
 vergo TestConformance/m127_functions 80
 vergo TestConformance/m127_library 200

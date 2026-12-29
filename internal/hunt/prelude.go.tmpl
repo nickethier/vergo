@@ -935,6 +935,34 @@ func digest(ss ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// Lists whose elements have lists, and filters that write over their input.
+func boxes(bs []box) int {
+	n := len(bs)
+	for _, b := range bs {
+		n = n*7 + sum(b.Xs)*3 + b.N + len(b.Xs)
+	}
+	return n
+}
+func lift(b *box, n int) { b.N = max(b.N, n); b.Xs = append(b.Xs, n) }
+func positive(xs []int) []int {
+	out := xs[:0]
+	for _, x := range xs {
+		if x > 0 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+func full(bs []box, n int) []box {
+	out := bs[:0]
+	for _, b := range bs {
+		if len(b.Xs) != 0 && b.N <= n {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // Functions in tables, in lists that grow and in structs that methods change.
 var ops = map[string]op{"a": adder(2), "ab": twice(half2), "": nil}
 

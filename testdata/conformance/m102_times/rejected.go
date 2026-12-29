@@ -12,6 +12,6 @@ func Rounded(q Query) time.Time { return q.Now.Round(q.Token.TTL) }
 // The next job is read after a function sets it.
 func (j *Job) Follow() bool { j.after(nil); return j.next == nil }
 
-// link keeps the pointer, but also reads it.
+// link keeps the pointer, but also reads it. Vergo follows it only where it knows
+// the other job.
 func (j *Job) link(next *Job) { j.next = next; j.Runs = next.Runs }
-func Linked(runs int) int     { a, b := Job{}, Job{Runs: runs}; a.link(&b); return a.Runs }

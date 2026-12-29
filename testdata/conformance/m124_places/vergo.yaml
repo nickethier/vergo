@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: grouped
+    package: example.org/vergo/conformance/m124
+    func: Grouped
+    contract: verify/Grouped.lean
+    proof: verify/GroupedProof.lean
+  - name: kept
+    package: example.org/vergo/conformance/m124
+    func: Kept
+    contract: verify/Kept.lean
+    proof: verify/KeptProof.lean
+  - name: masked
+    package: example.org/vergo/conformance/m124
+    func: Masked
+    contract: verify/Masked.lean
+    proof: verify/MaskedProof.lean
+  - name: framed
+    package: example.org/vergo/conformance/m124
+    func: Framed
+    contract: verify/Framed.lean
+    proof: verify/FramedProof.lean
+  - name: units
+    package: example.org/vergo/conformance/m124
+    func: Units
+    contract: verify/Units.lean
+    proof: verify/UnitsProof.lean

@@ -45,7 +45,7 @@ The Go 1.27 code writes eight digits in each pass of its loop, and Lean first ne
 | Probe | Use |
 |---|---|
 | Aligned | The text that `fmt.Sprintf` returns, here with a width. [Milestone 92](milestone-92.md) adds simple formats |
-| Quoted | `strconv.Quote` |
+| Quoted | `strconv.Quote`. Since [milestone 124](milestone-124.md), it works |
 | Accent, Any | A set with characters outside ASCII, or one that is an input |
 | Endless | A message that may call a `String` method without an end |
 | Alias, Through, Overlap, Kept, Escapes, Grown | A part of an array that is kept, returned, extended or passed twice |

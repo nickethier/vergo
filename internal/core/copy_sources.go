@@ -100,6 +100,8 @@ type copyReason struct {
 	reserves  bool // It moves a slice to larger memory, see reserved_capacity.go.
 	reveals   bool // It passes a pointer to a struct as an interface, see revealed.go.
 	contexts  bool // It asks a context or waits for a timer, see contexts.go.
+	lends     bool // It passes the address of a local variable, see more_copies.go.
+	writes    bool // It changes elements of a slice in a local variable, see more_copies.go.
 	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
 }
 
@@ -122,7 +124,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 	if decl == nil {
 		return copyReason{}
 	}
-	found, parts, texts, locks, reserves, reveals, contexts, generic := false, false, false, false, false, false, false, len(typeParameters(f)) != 0
+	found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic := false, false, false, false, false, false, false, len(writtenSlices(src.info, decl.Body)) != 0, false, len(typeParameters(f)) != 0
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		contexts = contexts || n != nil && asksContext(src.info, n)
@@ -130,6 +132,14 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		switch x := n.(type) {
 		case *ast.ValueSpec:
 			reveals = reveals || x.Type != nil && hidesPointer(src.info.TypeOf(x.Type)) && slices.ContainsFunc(x.Values, func(e ast.Expr) bool { return structPointer(src.info.TypeOf(e)) != nil })
+		case *ast.AssignStmt:
+			if !parts {
+				v, _, _ := src.elementPointer(decl, x)
+				parts = v != nil
+			}
+			if v, _ := src.ownPointer(decl, x); v != nil {
+				lends = true
+			}
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
 		case *ast.RangeStmt:
@@ -144,6 +154,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		case *ast.CallExpr:
 			fun := ast.Unparen(x.Fun)
 			parts = parts || lendsPart(src.info, x)
+			lends = lends || lendsAddress(src.info, x)
 			reveals = reveals || revealsArgument(src.info, x) || revealsConversion(src.info, x)
 			texts = texts || runeFunction(src.info, x) != ""
 			generic = generic || choosesText(src.info, x) || builtinName(src.info, x) == "copy"
@@ -166,9 +177,11 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				texts = texts || libraryCopy(g) || searchesSet(src.info, x) || writesBuilder(g) || len(builderArguments(src.info, x)) != 0
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
-					found, parts, texts, locks, reserves, reveals, contexts, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, contexts || r.contexts, generic || r.generic
+					found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, lends || r.lends, writes || r.writes, contexts || r.contexts, generic || r.generic
 				} else if copiesTexts(g.Pkg()) {
 					texts = texts || t.reason(g).texts
+				} else if reservesTexts(g.Pkg()) {
+					reserves = reserves || t.reason(g).reserves
 				}
 			}
 		case *ast.SelectorExpr:
@@ -185,9 +198,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !o.IsField() && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && holdsTable(o.Type())
 			}
 		}
-		return !found || !parts || !texts || !locks || !reserves || !reveals || !contexts || !generic
+		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !generic
 	})
-	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, contexts: contexts, generic: generic}
+	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, generic: generic}
 	return t.uses[f]
 }
 

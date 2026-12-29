@@ -1517,6 +1517,51 @@ int => int(sha256.Sum256(<[]byte>)[3])
 { h := sha256.New(); fmt.Fprintf(h, "%d|%s", <int>, <string>); var sum [32]byte; h.Sum(sum[:0]); <&int> += int(sum[1]) }
 for _, <-string> := range <[]string> { <&string> = digest(<1>)[:4] }
 
+== places
+[]box => []box{<box>, {N: 1}}
+[]box => []box{{Xs: []int{<int>}}, {}, {N: <int>}}
+[]box => make([]box, 2)
+[]box => slices.Clone(<[]box>)
+[]box => <&[]box>
+[]int => positive(<[]int>)
+[]int => <&[]box>[0].Xs
+[]string => strings.Split(<string>, "a")
+box => <&[]box>[<int>&1]
+int => sum(<&[]box>[<int>&1].Xs)
+[]box -> boxes(@)
+[]box -> len(@)
+<+[]box> := <[]box>
+<+[]box> := []box{<box>, <box>}
+<&[]box>[0].Xs = append(<1>[0].Xs, <int>)
+<&[]box>[1].Xs = append(<1>[1].Xs, <int>, <int>)
+<&[]box>[1].Xs = append(<1>[0].Xs, <int>)
+<&[]box>[<int>&1].Xs = append([]int(nil), <1>[0].Xs...)
+<&[]box>[<int>&1].Xs = <[]int>
+<&[]box>[<int>&1] = <1>[0]
+<&[]box>[0], <1>[1] = <1>[1], <1>[0]
+<&[]box>[<int>&1].push(<int>)
+<&[]box> = append(<1>, <box>)
+<&[]box> = append(<1>[:1], <1>[2:]...)
+<&[]box> = full(<1>, <int>)
+<&[]int> = positive(<1>)
+<+[]int> := positive(<&[]int>)
+<+[]int> := append(<&[]box>[0].Xs, <int>)
+for <-int> := range <&[]box> { <2>[<1>].Xs = append(<2>[<1>].Xs, <int>); ... }
+for <-int>, <-box> := range <&[]box> { <3>[<1>].Xs = append(<2>.Xs, <1>); ... }
+for _, <-int> := range <[]int> { <&[]box>[<1>&1].Xs = append(<2>[<1>&1].Xs, <1>); ... }
+for _, <-int> := range <[]int> { if len(<&[]box>) < 4 { <2> = append(<2>, box{N: <1>}) }; <2>[len(<2>)-1].Xs = append(<2>[len(<2>)-1].Xs, <int>); ... }
+<+[]string> := strings.Split(<string>, "b")
+<&[]string>[0] = <string>
+<+box> := box{Xs: <[]int>, N: max(<int>, 1)}
+lift(&<&[]box>[0], <int>)
+if e := &<&[]box>[<int>&1]; e.push(<int>) > <int> { e.N = <int>; <1>[1].N++; ... }
+for i := range <&[]box> { e := &<1>[i]; e.push(<int>); e.N += i; ... }
+var <+[4]byte> [4]byte
+<+[]byte> := append(new([4]byte)[:0], <string>...)
+<+[]byte> := append(<&[4]byte>[:0], <string>...)
+<+[]byte> := strconv.AppendInt(<&[4]byte>[:0], int64(<int>), 10)
+[4]byte -> string(@[:])
+
 == registries
 op => ops[<string>]
 op => verdicts[1].then

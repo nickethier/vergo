@@ -79,7 +79,10 @@ rules:
   - {name: RuleCleanKeywordShort, topic: strings}
   - {name: RuleClearEmptiesBasket, topic: functions as values}
   - {name: RuleClerkCloses, topic: tables and map helpers, false: a clerk may also sell}
+  - {name: RuleCloseAddsNote, topic: lists changed in place}
+  - {name: RuleCloseAlwaysWorks, topic: lists changed in place, false: the ledger can miss the customer}
   - {name: RuleClosedDepot, topic: errors as values}
+  - {name: RuleClosedEntryRefuses, topic: lists changed in place}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
   - {name: RuleClosureMut, topic: examples of real code}
   - {name: RuleClosureSlice, topic: examples of real code}
@@ -135,6 +138,7 @@ rules:
   - {name: RuleDownloadPathOneSlash, topic: standard library parsing}
   - {name: RuleDownloadPathRooted, topic: standard library parsing}
   - {name: RuleDrawerNeverNegative, topic: structs in fields}
+  - {name: RuleDropBelowKeepsLarge, topic: lists changed in place}
   - {name: RuleDutyKnown, topic: tables and map helpers}
   - {name: RuleEarlyPollChangesNothing, topic: times}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
@@ -197,6 +201,7 @@ rules:
   - {name: RuleHeaderVer, topic: examples of real code}
   - {name: RuleHeavyBottom, topic: iterators}
   - {name: RuleHeavyTopOnly, topic: iterators, false: only the bottom layer can have a heavy item}
+  - {name: RuleHiddenCard, topic: lists changed in place}
   - {name: RuleHiddenNeverMissing, topic: errors as values, false: HideMissing keeps an error that wraps ErrNoParcel}
   - {name: RuleHideMissing, topic: errors as values}
   - {name: RuleHighestBidIsHighest, topic: structs in loops}
@@ -250,6 +255,8 @@ rules:
   - {name: RuleLostInRange, topic: errors as values}
   - {name: RuleLostSkipsDelivered, topic: errors as values}
   - {name: RuleLotNumber, topic: shifts and bit masks}
+  - {name: RuleLoudHasNoSmallLetter, topic: lists changed in place}
+  - {name: RuleLoudLength, topic: lists changed in place}
   - {name: RuleLowMask, topic: examples of real code}
   - {name: RuleLowestPriceFirst, topic: sorting}
   - {name: RuleMailerHost, topic: functions as values}
@@ -300,6 +307,8 @@ rules:
   - {name: RuleOutboxGivesUpLate, topic: contexts and callbacks}
   - {name: RuleOutboxRetries, topic: contexts and callbacks}
   - {name: RuleOverride, topic: tables and map helpers}
+  - {name: RuleOweKeepsAmounts, topic: lists changed in place}
+  - {name: RuleOweTwiceOneEntry, topic: lists changed in place}
   - {name: RuleOwnerIsSet, topic: maps in structs}
   - {name: RuleOwnersLength, topic: generic types}
   - {name: RulePackedNames, topic: binary messages}
@@ -460,6 +469,8 @@ rules:
   - {name: RuleSettingRemoved, topic: tables and map helpers}
   - {name: RuleSettingTextOnly, topic: interfaces}
   - {name: RuleSettingsWin, topic: maps that a function builds}
+  - {name: RuleSettleCounts, topic: lists changed in place}
+  - {name: RuleSettleKeepsOpen, topic: lists changed in place}
   - {name: RuleShareBillEqual, topic: slices and loops, false: some people pay a cent more}
   - {name: RuleShareBillFair, topic: slices and loops}
   - {name: RuleSheetSize, topic: tables and map helpers}
@@ -480,6 +491,7 @@ rules:
   - {name: RuleSlipFirstLine, topic: structs in loops}
   - {name: RuleSlipKeepsLines, topic: structs in loops}
   - {name: RuleSlogValue, topic: examples of real code}
+  - {name: RuleSlotLength, topic: lists changed in place}
   - {name: RuleSmallWeight, topic: byte readers}
   - {name: RuleSortFloats, topic: examples of real code}
   - {name: RuleSortedPricesTwice, topic: sorting}
@@ -526,6 +538,7 @@ rules:
   - {name: RuleTallyOnlySold, topic: maps that a function builds}
   - {name: RuleTariffNeedsTwoPlaces, topic: tables and map helpers}
   - {name: RuleTariffPositive, topic: tables and map helpers}
+  - {name: RuleTermsHaveADay, topic: lists changed in place}
   - {name: RuleThrottleKeepsMax, topic: times}
   - {name: RuleThrottleWaits, topic: times}
   - {name: RuleTicketsDiffer, topic: functions as values}
@@ -539,6 +552,7 @@ rules:
   - {name: RuleTotalEmpty, topic: examples of real code}
   - {name: RuleTotalFee, topic: examples of real code}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
+  - {name: RuleTotalStart, topic: lists changed in place}
   - {name: RuleTrailLast, topic: slices and loops}
   - {name: RuleTransferKeepsTotal, topic: examples of real code}
   - {name: RuleTrayCountReadsBack, topic: shifts and bit masks}
@@ -548,6 +562,7 @@ rules:
   - {name: RuleTripStopsInRange, topic: structs with fields that have no model}
   - {name: RuleTurnstileAllowsNew, topic: unknown dependencies}
   - {name: RuleTurnstileNeverNegative, topic: unknown dependencies}
+  - {name: RuleTwoVisits, topic: lists changed in place}
   - {name: RuleUTF8Clip, topic: examples of real code}
   - {name: RuleUTF8ClipSuffix, topic: examples of real code}
   - {name: RuleUTF8Valid, topic: examples of real code}
@@ -571,6 +586,7 @@ rules:
   - {name: RuleVanRefusesSecondBundle, topic: structs with fields that have no model}
   - {name: RuleVanWeightNotNegative, topic: structs with fields that have no model, false: Load does not check for a negative weight}
   - {name: RuleVarNull, topic: examples of real code}
+  - {name: RuleVisitCounted, topic: lists changed in place}
   - {name: RuleVisitKeepsLatest, topic: times}
   - {name: RuleWaitCancel, topic: examples of real code}
   - {name: RuleWeightClassGrows, topic: package variables}

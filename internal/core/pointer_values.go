@@ -21,7 +21,7 @@ import (
 
 const (
 	PointerValuesAssumptionKey = "pointer_values"
-	PointerValuesAssumption    = "A pointer is modeled as two fields, NonNil and Value. Value is what the pointer points to, and means nothing when NonNil is false. Nothing that the function can reach through a pointer may change during the call. The model does not say whether two pointers are the same. Allocation succeeds."
+	PointerValuesAssumption    = "A pointer is modeled as two fields, NonNil and Value. Value is what the pointer points to, and means nothing when NonNil is false. Nothing else may change what the function can reach through a pointer during the call. The model does not say whether two pointers are the same. Allocation succeeds."
 )
 
 const (
@@ -677,7 +677,7 @@ func (b *bodyValidator) validatePointers() error {
 	if !found {
 		return nil
 	}
-	if b.p.Writable || b.p.hasMemory() || !frozen && (b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs()) {
+	if b.p.Writable || b.p.hasMemory() || !frozen && (b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs() && b.p.lendsStructs()) {
 		return fmt.Errorf("pointers and interfaces are values only where nothing is written")
 	}
 	for _, block := range b.p.Blocks {

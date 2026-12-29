@@ -46,18 +46,6 @@ type Pair struct{ A, B []int }
 func (p *Pair) join()      { p.B = p.A }
 func (p *Pair) push(n int) { p.A = append(p.A, n) }
 
-// Shared extends A, which B may share.
-func Shared(n int) Pair {
-	var p Pair
-	p.push(n)
-	p.join()
-	p.push(n)
-	return p
-}
-
-// Element extends a slice in an element of a slice.
-func Element(cs []Cart) []string { return append(cs[0].Notes, "x") }
-
 // Written changes an element that its caller can see.
 func Written(dst []int) []int {
 	dst = append(dst, 1)

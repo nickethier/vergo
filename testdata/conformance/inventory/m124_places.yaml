@@ -1,0 +1,5 @@
+grouped: {challenges: [new-list]}
+kept: {challenges: [keeps-zero]}
+masked: {challenges: [masks-last]}
+framed: {challenges: [keeps-zeros]}
+units: {challenges: [no-limit]}

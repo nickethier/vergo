@@ -50,6 +50,7 @@ type copier struct {
 	count     int
 	passes    int // counts the passes of loops that are written out
 	choosers  map[string]*types.Func
+	more      moreCopies
 	generic   bool                     // also copy generic functions, see generic_copies.go
 	templates map[string]*textTemplate // see text_builders.go
 	runes     *types.Package           // see text_runes.go
@@ -95,14 +96,14 @@ type copyError struct {
 // outlined_code.go.
 //
 // about says what the copies do with pointers to elements of a slice.
-func (g *graph) specialized(f *ssa.Function, generic, shares bool, args []types.Type, outlines bool) (out *ssa.Function, about elementCalls, err error) {
+func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args []types.Type, outlines bool) (out *ssa.Function, about elementCalls, err error) {
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || !generic && len(typeParameters(obj)) != 0 {
 		return nil, about, nil
 	}
 	table := g.errors.sources
 	src, decl := table.declaration(obj)
-	if decl == nil || !table.needsCopy(obj, generic) && !(g.unknown != nil && table.reason(obj).contexts) {
+	if decl == nil || !table.needsCopy(obj, generic) && !more.help(table.reason(obj)) && !(g.unknown != nil && table.reason(obj).contexts) {
 		return nil, about, nil
 	}
 	var unlocked map[*types.Func]bool
@@ -113,8 +114,8 @@ func (g *graph) specialized(f *ssa.Function, generic, shares bool, args []types.
 	}
 	c := &copier{
 		unlocked: unlocked, outlines: outlineSites{on: outlines},
-		unknown: g.unknown != nil, shares: shares,
-		table: table, fset: f.Prog.Fset, generic: generic,
+		unknown: g.unknown != nil, shares: more.shares,
+		table: table, fset: f.Prog.Fset, generic: generic, more: more,
 		info:     newInfo(),
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
 		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choosers: map[string]*types.Func{}, choices: map[fieldChoice]*types.Selection{},
@@ -226,6 +227,9 @@ func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func, a
 	p.names[obj.Name()]++
 	u := &copyUnit{c: c, src: src, decl: decl, node: decl, pkg: p, name: obj.Name(), subst: substitution(typeParameters(obj), args)}
 	u.start()
+	if c.more.inputs {
+		u.inputs = src.ownInputs(decl)
+	}
 	old := obj.Signature()
 	var recv *types.Var
 	if old.Recv() != nil {
@@ -564,9 +568,9 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 // copies reports whether to call a copy of f instead of f.
 func (u *copyUnit) copies(f *types.Func) bool {
 	if sameModule(u.pkg.pkg, f.Pkg()) {
-		return u.c.table.needsCopy(f, u.c.generic) || u.c.unknown && u.c.table.reason(f).contexts
+		return u.c.more.help(u.c.table.reason(f)) || u.c.table.needsCopy(f, u.c.generic) || u.c.unknown && u.c.table.reason(f).contexts
 	}
-	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts || libraryCopy(f)
+	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts || reservesTexts(f.Pkg()) && u.c.table.reason(f).reserves || libraryCopy(f)
 }
 
 // attempt makes an optional copy: the caller can call the function itself.

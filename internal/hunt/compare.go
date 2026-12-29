@@ -52,12 +52,16 @@ func (m *model) observed(p probe, by, got string) {
 }
 
 // ruleSource writes rules that say what the functions return. The expected
-// results are inputs, so that only the model decides whether they are right.
+// results are inputs, so that only the model decides whether they are right. A
+// rule holds for a pointer that is nil, like most rules that people write.
 func ruleSource(pkg string, fs []function) string {
 	var b strings.Builder
 	for _, f := range fs {
-		var params, args, results, conds []string
+		var params, args, results, conds, missing []string
 		for i, t := range f.Params {
+			if pointer(t) {
+				missing = append(missing, fmt.Sprintf("p%d == nil", i))
+			}
 			params = append(params, fmt.Sprintf("p%d %s", i, typeName(t)))
 			args = append(args, fmt.Sprintf("p%d", i))
 		}
@@ -70,7 +74,11 @@ func ruleSource(pkg string, fs []function) string {
 			conds = append(conds, c)
 		}
 		if ok {
-			fmt.Fprintf(&b, "func Rule%s(%s) bool {\n\t%s := %s(%s)\n\treturn %s\n}\n\n", f.Name, strings.Join(params, ", "), strings.Join(results, ", "), f.Name, strings.Join(args, ", "), strings.Join(conds, " && "))
+			test := ""
+			if len(missing) != 0 {
+				test = "\tif " + strings.Join(missing, " || ") + " {\n\t\treturn true\n\t}\n"
+			}
+			fmt.Fprintf(&b, "func Rule%s(%s) bool {\n%s\t%s := %s(%s)\n\treturn %s\n}\n\n", f.Name, strings.Join(params, ", "), test, strings.Join(results, ", "), f.Name, strings.Join(args, ", "), strings.Join(conds, " && "))
 		}
 	}
 	imports := ""
@@ -165,6 +173,9 @@ func loadModels(dir string, fs []function, routes ...string) ([]*model, error) {
 			return nil, err
 		}
 		for i := range fs {
+			if slices.ContainsFunc(fs[i].Params, pointer) {
+				continue // Its model says what is behind the pointer afterwards.
+			}
 			if errs[i] != nil {
 				m := add(&fs[i], "direct", nil, errs[i].Error())
 				m.file, m.line = errorLine(m.refused)
@@ -232,6 +243,9 @@ func (m *model) probes(calls []call) []probe {
 			} else {
 				p.want = "true"
 			}
+			if m.missing(c) {
+				p.want = "true"
+			}
 			values = slices.Concat(c.Args, outs)
 		} else if c.Panic == "" {
 			p.want = ""
@@ -240,6 +254,16 @@ func (m *model) probes(calls []call) []probe {
 		out = append(out, p)
 	}
 	return out
+}
+
+// missing reports whether c passes nil for a pointer.
+func (m *model) missing(c call) bool {
+	for i, t := range m.function.Params {
+		if pointer(t) && c.Args[i].Fields[0].Word == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func zero(t types.Type) core.Value {

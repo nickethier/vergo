@@ -230,7 +230,7 @@ if !Skip(&c, 2) {
 The parameter can also be an interface with methods, as in `readNumber(bytes.NewReader(data))` with `func readNumber(r io.ByteReader) (uint64, error)`. Vergo knows the type of the struct there, so it follows each method call to its Go source. It also knows the answer of a type assertion or a type switch on `r`, as in `br, ok := r.(io.ByteReader)`, and leaves out the branches that Go never takes.
 
 - The called function has to follow the same rules as a method. It cannot store the pointer, compare it with another one or take the type out of the interface.
-- The pointer has to be the first argument, and the struct cannot be passed twice in one call.
+- The pointer can be any argument if the called function is in the same module and the code around it only has the struct in a variable. In Go's own library it has to be the first one.
 
 `vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
 
@@ -346,12 +346,59 @@ The slice can be a field at any depth of a struct, as above, or a local variable
 - The index can be a variable, a field or arithmetic. An index that calls a function, as in `b.accounts[b.find(id)].Add(n)`, needs a variable first.
 - The call cannot get anything else that leads to the slice: the struct that holds it, a pointer to another element, a function or an interface.
 - An argument cannot call a function that could replace the slice, as in `b.accounts[i].Add(b.grow())`, because Go does not order the two. Put the call in a statement of its own. A call such as `b.accounts[j].Draw(n)` is fine, because it only changes elements.
-- The caller cannot keep the pointer in a variable first, as in `a := &b.accounts[i]`, and cannot defer the call.
+- The caller can keep the pointer in a variable, as in `a := &b.accounts[i]`, and call methods on `a`. While it uses `a`, nothing may give `b.accounts` another slice, also not a method that it calls. The call cannot be deferred.
 - A method cannot change an element of a slice that the function got as an argument. A method that only reads it can be called.
 - After the call, another slice that may share the memory cannot be read.
 - Elements that are pointers, slices in elements of slices, and arrays are not followed this way.
 
 [Milestone 103](milestones/milestone-103.md) has examples and proofs.
+
+## Lists that the code changes in place
+
+Code can append to a list that is inside of an element of another list:
+
+```go
+type Entry struct {
+	Customer string
+	Amounts  []int
+}
+
+type Ledger struct{ entries []Entry }
+
+func (l *Ledger) Owe(customer string, amount int) {
+	for i := range l.entries {
+		if e := &l.entries[i]; e.Customer == customer {
+			e.Amounts = append(e.Amounts, amount)
+			return
+		}
+	}
+	l.entries = append(l.entries, Entry{Customer: customer, Amounts: []int{amount}})
+}
+```
+
+It can also filter a list without new memory. The loop writes only elements that it has read:
+
+```go
+open := l.entries[:0]
+for _, e := range l.entries {
+	if len(e.Amounts) != 0 {
+		open = append(open, e)
+	}
+}
+l.entries = open
+```
+
+These work too: a write to a list that a function made, as in `parts := strings.Split(s, "."); parts[0] = "x"`, a local array as a buffer, as in `var buf [64]byte` with `append(buf[:0], s...)`, the bytes of a text, as in `b := []byte(s); b[i] = '-'`, and an array of counters that a loop changes.
+
+Two lists can share memory in Go, and then a change to one shows in the other. A model has only the elements, so Vergo checks that no such change is visible. It rejects the function otherwise:
+
+- `append to a slice that something else may reach`: two elements or variables may have the same list. Copy it first with `slices.Clone`.
+- `append to a slice in an element of a list, whose result does not go back into the list`: assign the result to the same field.
+- `use of elements that an earlier append or store may have overwritten`: the code reads a list after a filter wrote over it. Read the result of the filter, or filter into a new list.
+
+Vergo does not follow writes to an element of an inner list, as in `rows[i].vals[j] = x` or `grid[i][j] = x`, or through a list of pointers.
+
+[Milestone 124](milestones/milestone-124.md) has examples and proofs.
 
 ## Constructors
 
@@ -709,6 +756,20 @@ The proof covers nil and pointers to the same struct. A contract for an ordinary
 - Do not read a field in the same statement as a call that may change it, also through another pointer.
 
 [Milestone 54](milestones/milestone-54.md) has examples and proofs.
+
+A rule can do more with a pointer that nothing else leads to. Its struct can hold lists, and the methods can loop and replace these lists:
+
+```go
+func RulePruneKeepsNew(q *Queue, now, i int) bool {
+	if q == nil {
+		return true
+	}
+	q.Prune(now)
+	return i < 0 || i >= len(q.runs) || q.runs[i] > now
+}
+```
+
+Vergo then works on a copy of the struct, which is made after the test for nil. Start the rule with this test. The rule cannot have a second input that could lead to the same struct or a part of it, such as another `*Queue` or a `[]Queue`. The code cannot keep the pointer or change it to another one.
 
 ## Error results
 

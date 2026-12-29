@@ -432,7 +432,7 @@ func (v *validation) program(p *Program) error {
 				continue
 			}
 			if isCollection(t) && t != "[]uint64" {
-				if i == 2 && (isArray(t) || !p.genericLoop()) || i == 1 && isSlice(t) && !p.Writable && !p.readsLists() || p.Step != nil && !p.genericLoop() {
+				if i == 2 && !p.genericLoop() || i == 1 && isSlice(t) && !p.Writable && !p.readsLists() || p.Step != nil && !p.genericLoop() {
 					return fmt.Errorf("unsupported collection boundary %s", t)
 				}
 				continue
@@ -874,7 +874,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{"tuple"}
 	case "zero-array":
 		c, ok := collectionType(t)
-		if !ok || c.length < 0 || b.p.Step != nil && !b.p.localStructs() {
+		if !ok || c.length < 0 || b.p.Step != nil && !b.p.genericLoop() {
 			return fmt.Errorf("invalid zero array")
 		}
 		if err := b.charge(c.length, d); err != nil {
@@ -998,7 +998,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			break
 		}
 		c, ok := collectionType(container)
-		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0 && !b.p.WritableReceiver && !b.p.localStructs() && e.Op == "store") {
+		if !ok || b.p.Step != nil && container != "[]uint64" && !b.p.genericLoop() {
 			return fmt.Errorf("invalid collection operand %.32q", container)
 		}
 		switch e.Op {
