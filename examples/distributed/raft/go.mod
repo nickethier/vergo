@@ -2,12 +2,10 @@ module example.org/raft
 
 go 1.26.0
 
-replace github.com/nickethier/vergo => ../../..
-
 require (
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/raft v1.8.0
-	github.com/nickethier/vergo v0.0.0-00010101000000-000000000000
+	github.com/nickethier/vergo/pkg v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -20,3 +18,5 @@ require (
 	github.com/mattn/go-isatty v0.0.14 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 )
+
+replace github.com/nickethier/vergo/pkg => ../../../pkg

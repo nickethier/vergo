@@ -24,10 +24,8 @@ import (
 	"time"
 	"unicode"
 
-	"golang.org/x/mod/modfile"
-
 	"github.com/nickethier/vergo/internal/manifest"
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 //go:embed connect_test.go.tmpl
@@ -207,7 +205,8 @@ func connectModule(root string, args []string) (any, string, error) {
 	raises := ""
 	human.WriteString("\nNext, fill in each TODO in that file. Then run:\n\n")
 	if !requiresLibrary(root) {
-		note, link := linkLibrary(debug.ReadBuildInfo())
+		info, ok := debug.ReadBuildInfo()
+		note, link := linkLibrary(goMod(root), info, ok)
 		if note != "" {
 			fmt.Fprintf(&human, "  %s\n", note)
 		}
@@ -227,22 +226,15 @@ func connectModule(root string, args []string) (any, string, error) {
 	return report, human.String(), nil
 }
 
-// libraryGo is the go line of the go.mod with pkg/mbt.
-const libraryGo = "1.26.0"
+// libraryGo is the go line of pkg/go.mod.
+const libraryGo = "1.25.0"
 
 const ownModuleGuide = "https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#keep-the-test-in-a-module-of-its-own"
 
 // raisesGo warns that the test library needs a newer Go than the module. A
 // library passes that on to everyone who imports it.
 func raisesGo(root string) string {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return ""
-	}
-	mod, err := modfile.ParseLax("go.mod", data, nil)
-	if err != nil {
-		return ""
-	}
+	mod := goMod(root)
 	has := "1.16"
 	if mod.Go != nil {
 		has = mod.Go.Version
@@ -353,19 +345,6 @@ func packageName(root, dir string) (string, error) {
 		name = "model"
 	}
 	return name, nil
-}
-
-func requiresLibrary(root string) bool {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return false
-	}
-	mod, err := modfile.ParseLax("go.mod", data, nil)
-	if err != nil {
-		return false
-	}
-	return mod.Module != nil && mod.Module.Mod.Path == library ||
-		slices.ContainsFunc(mod.Require, func(r *modfile.Require) bool { return r.Mod.Path == library })
 }
 
 // writeConnection creates the test first, and removes it if vergo.yaml cannot

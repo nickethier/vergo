@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/nickethier/vergo/internal/home"
+	"github.com/nickethier/vergo/pkg/shared/home"
 )
 
 const (

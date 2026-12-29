@@ -14,7 +14,9 @@ test -z "$(ls -A "$out")" || { echo "$out is not empty" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-export CGO_ENABLED=0 GOWORK=off GOFLAGS=
+# go.work takes the library from this checkout. Its tag may not be on the module
+# proxy yet.
+export CGO_ENABLED=0 GOWORK="$PWD/go.work" GOFLAGS=
 
 # The Go command stamps the version from the tag on HEAD.
 go build -trimpath -o "$work/vergo" ./cmd/vergo

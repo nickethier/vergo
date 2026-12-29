@@ -59,6 +59,40 @@ jobs:
           # collector saves a quarter of the time.
           GOGC=400 go run ./internal/citest -timeout=15m
 
+  # Libraries import the module in pkg, so it supports an older Go release than
+  # the command, and it must stay without requirements.
+  library:
+    name: library for model tests (go 1.25.14)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      # go.work has the command too, which needs a newer Go.
+      GOWORK: "off"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.25.14"
+          cache: false
+
+      - name: Confirm local Go 1.25.14
+        run: sh .github/workflows/confirm-go.sh "1.25.14"
+
+      - name: Vet and test the module
+        working-directory: pkg
+        run: |
+          set -eu
+          go mod tidy -diff
+          test "$(go list -m all)" = github.com/nickethier/vergo/pkg
+          go vet ./...
+          go test -count=1 ./...
+
   quint:
     name: Quint ${{ matrix.quint }} (go ${{ matrix.go }})
     strategy:
@@ -114,7 +148,7 @@ jobs:
           # Each test is a process, and a process with the race detector waits a
           # second before it ends. So run more of them than there are CPUs.
           go run ./internal/citest -race -j 6 -timeout=30m \
-            ./cmd/vergo ./internal/quint ./internal/manifest ./internal/conformance \
+            ./cmd/vergo ./internal/quint/... ./internal/manifest \
             ./pkg/... ./specs ./examples/concurrent/... ./examples/distributed/...
 
       - name: Check saved replay and optional skips without Quint
@@ -129,7 +163,7 @@ jobs:
           fi
           log="$RUNNER_TEMP/quint-absent.log"
           go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestCounterMBT|TestPaymentMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestRecoveryWitness|TestRecoveryWitnessDiff|TestRecoveryBMC|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
-            ./cmd/vergo ./internal/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/counter ./examples/distributed/payment ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
+            ./cmd/vergo ./pkg/shared/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/counter ./examples/distributed/payment ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
           grep -q '^--- PASS: TestInspectMBT ' "$log"
           grep -q '^--- PASS: TestReplayTimeline ' "$log"
           grep -q '^--- PASS: TestCampaignInspection ' "$log"

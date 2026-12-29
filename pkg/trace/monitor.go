@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // CausalEvent is an observation in one node's local log. Seq must start at

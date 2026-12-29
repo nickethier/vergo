@@ -51,7 +51,7 @@ func TestReplan(t *testing.T) {
 	for _, tc := range []struct{ name, spec, main string }{
 		{"picks of every kind", "testdata/steps.qnt", ""},
 		{"instance", filepath.Join(dir, "main.qnt"), "main"},
-		{"import", "../../examples/distributed/counter/counter.qnt", "counter"},
+		{"import", "../../../examples/distributed/counter/counter.qnt", "counter"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

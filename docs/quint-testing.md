@@ -29,13 +29,26 @@ It prints the commands to run next, with the library version that matches your
 second busy poll.
 
 ```sh
-go get github.com/nickethier/vergo@VERSION
+go get github.com/nickethier/vergo/pkg@VERSION
 go mod tidy
 vergo verify
 ```
 
 If you built Vergo from a checkout, no published library matches it. The
 printed command is then `go mod edit -replace`, which links your checkout.
+
+The library, `github.com/nickethier/vergo/pkg`, is a Go module of its own. It
+needs nothing but Go 1.25, so it adds no other requirement to your `go.mod`. Up
+to v0.4.1 it was part of `github.com/nickethier/vergo`. If your `go.mod` still
+requires that, replace it. The import paths stay the same.
+
+```sh
+go get github.com/nickethier/vergo@none github.com/nickethier/vergo/pkg@VERSION
+go mod tidy
+```
+
+With both in `go.mod`, Go reports an `ambiguous import`. If a `tool` line in
+`go.mod` runs the `vergo` command, use VERSION instead of `none`.
 
 The result shows every step of the run that failed, and what each step changed
 in the model. Below them are the two values that differ.
@@ -280,10 +293,10 @@ your test sleeps, and `strftime('now')` in SQL returns the real time.
 
 ### Keep the test in a module of its own
 
-The test library needs Go 1.26. `go get` raises the `go` line of your `go.mod` to
-that, and a library passes this on to everyone who imports it. Put the model and
-its test in a nested module to avoid that. Here the library is
-`example.org/orders`.
+The test library needs Go 1.25. If your `go.mod` has an older version, `go get`
+raises its `go` line to that, and a library passes this on to everyone who
+imports it. Put the model and its test in a nested module to avoid that. Here the
+library is `example.org/orders`.
 
 ```sh
 mkdir modeltest && cd modeltest

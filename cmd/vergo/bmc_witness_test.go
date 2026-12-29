@@ -132,7 +132,7 @@ targets:
 }
 
 func TestRecoveryWitnessDiff(t *testing.T) {
-	data, err := os.ReadFile("../../internal/quint/testdata/recovery.itf.json")
+	data, err := os.ReadFile("../../pkg/shared/quint/testdata/recovery.itf.json")
 	if err != nil {
 		t.Fatal(err)
 	}

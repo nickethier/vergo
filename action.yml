@@ -79,7 +79,8 @@ runs:
           go[0-9]*) export GOTOOLCHAIN="$GO_VERSION+auto" ;;
           *) export GOTOOLCHAIN=auto ;;
         esac
-        export GOWORK=off GOFLAGS=
+        # go.work takes the library in pkg from this checkout too.
+        export GOWORK="$GITHUB_ACTION_PATH/go.work" GOFLAGS=
         mkdir -p "$BIN"
         cd "$GITHUB_ACTION_PATH"
         go build -buildvcs=false -o "$BIN/" ./cmd/vergo ./internal/action

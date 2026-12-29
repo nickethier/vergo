@@ -1,4 +1,8 @@
 // Package quint runs the Quint CLI and checks its machine-readable results.
+//
+// This package is not for use by other modules. It is here because both the
+// vergo command and the library for model tests need it, and any release can
+// change it without notice.
 package quint
 
 import (
