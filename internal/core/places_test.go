@@ -18,20 +18,24 @@ func TestPlaceRejections(t *testing.T) {
 		shared = "append to a slice that something else may reach"
 		lost   = "append to a slice in an element of a list, whose result does not go back into the list"
 		read   = "store to a slice that something else may read"
+		reach  = "store to a slice that something else may reach"
 	)
 	t.Setenv("GOWORK", "off")
 	for dir, functions := range map[string]map[string]string{
 		"../hunt/testdata/writes": {
-			"BufFork": "two appends to one slice may write the same memory", "SplitAlias": read, "WriteTwo": "store to a slice that something else may reach",
+			"BufFork": "two appends to one slice may write the same memory", "SplitAlias": read, "WriteTwo": reach,
 			"WritePicked": "store to read-only slice", "RemoveTwice": stale,
 		},
 		"../hunt/testdata/rows": {
 			"ForkElem": lost, "ForkStored": lost, "ForkVar": lost, "ForkFresh": lost, "Restore": lost, "CrossFields": lost, "CallAddvFork": lost, "TabPeekAdd": lost,
-			"Shared": shared, "SharedOut": shared, "SwapRows": shared, "LoopKeep": shared, "TabLoopCopy": "store to a slice that something else may reach", "CopyList": read, "TabCopy": stale,
+			"Shared": shared, "SharedOut": shared, "SwapRows": shared, "LoopKeep": shared, "TabLoopCopy": reach, "CopyList": read, "TabCopy": stale,
 		},
 		"../hunt/testdata/filters": {
 			"F3": stale, "F11": stale, "F23": stale, "M23": stale, "M25": stale, "M28": stale, "F25": shared, "F28": shared, "M8": shared, "M10": shared, "M24": shared,
 			"M7": lost, "M14": lost, "M5": read,
+		},
+		"../hunt/testdata/found": {
+			"CopiedPointer": reach, "CopiedValue": reach, "CopiedBack": reach, "CopiedCounted": reach,
 		},
 	} {
 		t.Run(dir[strings.LastIndex(dir, "/")+1:], func(t *testing.T) {
