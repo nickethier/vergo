@@ -54,7 +54,17 @@ func (u *copyUnit) copiesList(list []ast.Stmt) ast.Stmt {
 	fun := u.c.info.Types[own.Fun]
 	fun.Type = types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewParam(0, nil, "", t), types.NewParam(0, nil, "", t)), types.NewTuple(types.NewParam(0, nil, "", t)), true)
 	u.c.info.Types[own.Fun] = fun
-	return &ast.AssignStmt{Lhs: []ast.Expr{u.expr(id)}, TokPos: set.TokPos, Tok: set.Tok, Rhs: []ast.Expr{own}}
+	return u.setNew(id, set, own)
+}
+
+// setNew is the statement from with the value to for the variable that id names.
+// The variable can be a field here, see shared_state.go, which cannot stand on
+// the left of :=.
+func (u *copyUnit) setNew(id *ast.Ident, from *ast.AssignStmt, to ast.Expr) ast.Stmt {
+	if o := u.src.info.ObjectOf(id); u.states[o].state != nil {
+		return u.store(o, to, from.TokPos)
+	}
+	return &ast.AssignStmt{Lhs: []ast.Expr{u.expr(id)}, TokPos: from.TokPos, Tok: from.Tok, Rhs: []ast.Expr{to}}
 }
 
 // characterTables are the lists of tables in package unicode, which the package

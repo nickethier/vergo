@@ -85,8 +85,8 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleFirstWeightReadsFour` | binary messages | proved |  |
 | `RuleHeaderFields` | binary messages | proved |  |
 | `RuleHeaderShort` | binary messages | proved |  |
-| `RuleManifestLeavesLittle` | binary messages | unproved | Lean was still looking for a proof when the limit of 5m was over. The rule may still be true. A longer -timeout allows more time. |
-| `RuleManifestNoteSize` | binary messages | unproved | Lean was still looking for a proof when the limit of 5m was over. The rule may still be true. A longer -timeout allows more time. |
+| `RuleManifestLeavesLittle` | binary messages | unproved | Lean was still looking for a proof when it had used all the steps that Vergo allows. The rule may still be true. More time would not help. |
+| `RuleManifestNoteSize` | binary messages | unproved | Lean was still looking for a proof when it had used all the steps that Vergo allows. The rule may still be true. More time would not help. |
 | `RuleNoteFillsLimit` | binary messages | broken | a file can end before the limit |
 | `RuleNoteWithinLimit` | binary messages | proved |  |
 | `RulePackedNames` | binary messages | proved |  |

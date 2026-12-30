@@ -28,15 +28,15 @@ Each row adds the fix, or pair of fixes, that unlocks the most functions per fix
 | 1 | Function values and closures (`func.closure`) | 133 | 1741 (31.9%) |
 | 2 | Callback parameters (`func.callback`) | 128 | 1869 (34.2%) |
 | 3 | Calls into other modules or the standard library (`call.external`); Pointers (`type.pointer`) | 249 | 2118 (38.8%) |
-| 4 | Package-level variables (`decl.global`); Slices (`type.slice`) | 334 | 2452 (44.9%) |
-| 5 | append and copy (`builtin.append_copy`); Interfaces (`type.interface`) | 341 | 2793 (51.2%) |
-| 6 | Interface method calls (`func.interface_call`) | 182 | 2975 (54.5%) |
-| 7 | Pointer receivers passed to other functions (`receiver.shape`); Maps (`type.map`) | 438 | 3413 (62.5%) |
-| 8 | error (`type.error`) | 140 | 3553 (65.1%) |
-| 9 | Direct calls and multiple results (`func.call`) | 129 | 3682 (67.4%) |
-| 10 | Generic receivers and types (`type.generic`) | 122 | 3804 (69.7%) |
-| 11 | Slice expressions, including s[a:b:c] (`expr.slice`); Recursion (`func.recursion`) | 246 | 4050 (74.2%) |
-| 12 | defer (`stmt.defer`) | 138 | 4188 (76.7%) |
+| 4 | Package-level variables (`decl.global`); Slices (`type.slice`) | 335 | 2453 (44.9%) |
+| 5 | append and copy (`builtin.append_copy`); Interfaces (`type.interface`) | 341 | 2794 (51.2%) |
+| 6 | Interface method calls (`func.interface_call`) | 182 | 2976 (54.5%) |
+| 7 | Pointer receivers passed to other functions (`receiver.shape`); Maps (`type.map`) | 438 | 3414 (62.5%) |
+| 8 | error (`type.error`) | 140 | 3554 (65.1%) |
+| 9 | Direct calls and multiple results (`func.call`) | 129 | 3683 (67.5%) |
+| 10 | Generic receivers and types (`type.generic`) | 122 | 3805 (69.7%) |
+| 11 | Slice expressions, including s[a:b:c] (`expr.slice`); Recursion (`func.recursion`) | 246 | 4051 (74.2%) |
+| 12 | defer (`stmt.defer`) | 138 | 4189 (76.7%) |
 
 ## Every blocker
 
@@ -66,7 +66,7 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | cap | `builtin.cap` | 103 | 2 | 1 | 2 |
 | Functions without a Go body (assembly) | `func.no_body` | 5 | 2 | 1 | 2 |
 | range over maps | `stmt.range_map` | 145 | 1 | 1 | 1 |
-| Structs | `type.struct` | 143 | 1 | 1 | 1 |
+| Structs | `type.struct` | 142 | 1 | 1 | 1 |
 | Other compiler limits | `untagged` | 51 | 1 | 1 | 1 |
 | string | `type.string` | 1 | 1 | 1 | 1 |
 | Pointer receivers passed to other functions | `receiver.shape` | 570 | 0 | 0 | 0 |

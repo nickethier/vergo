@@ -454,6 +454,13 @@ func (u *copyUnit) clonesMap(list []ast.Stmt) ([]ast.Stmt, int) {
 	call := u.helper(fill, c, c.Args[0], c.Args[0])
 	made := &ast.CompositeLit{Lbrace: c.Pos(), Rbrace: c.Pos()}
 	u.c.info.Types[made] = types.TypeAndValue{Type: u.typ(o.Type(), c.Pos())}
+	if u.states[o].state != nil {
+		// The variable is a field here, see shared_state.go. A new variable takes the clone.
+		v := types.NewVar(id.Pos(), u.pkg.pkg, id.Name, u.typ(o.Type(), id.Pos()))
+		first := &ast.AssignStmt{Lhs: []ast.Expr{u.c.definition(v)}, TokPos: x.TokPos, Tok: token.DEFINE, Rhs: []ast.Expr{made}}
+		call.Args[0] = u.c.use(v, id.Pos())
+		return []ast.Stmt{first, &ast.ExprStmt{X: call}, u.store(o, u.c.use(v, id.Pos()), id.Pos())}, used
+	}
 	first := &ast.AssignStmt{Lhs: []ast.Expr{u.expr(id)}, TokPos: x.TokPos, Tok: x.Tok, Rhs: []ast.Expr{made}}
 	call.Args[0] = u.c.use(u.variable(o), id.Pos())
 	return []ast.Stmt{first, &ast.ExprStmt{X: call}}, used
