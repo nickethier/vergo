@@ -129,7 +129,7 @@ func (r *RuleAssumptions) Full() []string {
 		return lines
 	}
 	names := slices.Compact(slices.Sorted(slices.Values(r.variables)))
-	return append(lines, fmt.Sprintf("These package variables keep the values that they get when the program starts: %s. Vergo checked the Go code of their package, and looked for changes in the other packages that the checked code needs. A package that it does not need, or a linker flag, could still change them.", strings.Join(names, ", ")))
+	return append(lines, fmt.Sprintf("These package variables keep the values that they get when the program starts: %s. Vergo checked the Go code of their package, and looked for changes in the other packages that the checked code needs. A package that it does not need, code that gets one of their lists from a function or a struct, or a linker flag, could still change them.", strings.Join(names, ", ")))
 }
 
 // trustedCode restates an assumption about trusted Go code without the path of
@@ -155,15 +155,15 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, variableTextTrust):
 		return "strings.Index returns the first position of a text, or -1, also for a text that is not a constant. Vergo did not translate its code, which is partly written in assembly. A separate proof covers Go's own code for processors without that assembly, not the assembly itself."
 	case strings.HasSuffix(assumption, compareTrust):
-		return "strings.Compare returns -1, 0 or 1 in the order of the operators < and ==. Vergo did not translate its code, which is assembly on most platforms. Tests compare it with Go."
+		return "strings.Compare returns -1, 0 or 1 in the order of the operators < and ==. Vergo did not translate its code, which is assembly on all common processors. Tests compare it with Go. A separate proof covers the plain Go version in Go's source, not the assembly itself."
 	case strings.HasSuffix(assumption, setTrust):
 		return "IndexAny, LastIndexAny and ContainsAny of packages strings and bytes find the first or last character that is in the set, as a plain loop does. Vergo did not translate their code, which uses assembly and tables of bits. Tests compare the loop with Go."
 	case strings.HasSuffix(assumption, readLimitedTrust):
-		return "io.ReadAll on an io.LimitedReader that reads from a bytes.Reader or a strings.Reader returns as many bytes as the limit allows, or all that the reader has left, and no error. Vergo did not translate its code."
+		return "io.ReadAll on an io.LimitedReader that reads from a bytes.Reader or a strings.Reader returns as many bytes as the limit allows, or all that the reader has left, and no error. Vergo did not translate its code. Separate proofs support this. They are about Go's own code with a few small changes."
 	case strings.HasSuffix(assumption, readStructTrust):
 		return "binary.Read for a struct reads as many bytes as the fields need and sets the fields in their order, or returns the error of io.ReadFull and sets nothing. Vergo did not translate its code."
 	case strings.HasSuffix(assumption, sliceTrust):
-		return "slices.Insert, slices.Compact and slices.CompactFunc do what Go documents. Vergo did not translate their code, which depends on the capacity of a slice. It used shorter code with the same result."
+		return "slices.Insert, slices.Compact and slices.CompactFunc do what Go documents. Vergo did not translate their code, which depends on the capacity of a slice. It used shorter code instead. Separate proofs show that Go's own code, with a few small changes, and the shorter code give the same result."
 	case strings.HasSuffix(assumption, printingTrust):
 		return "Printing a value from code that Vergo did not see is harmless: the String, Error, GoString or Format method of the value returns and changes nothing."
 	case strings.HasSuffix(assumption, FormattedText):
@@ -171,9 +171,9 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, PaddedText):
 		return PaddedText + " A separate proof supports this" + numberProof
 	case strings.HasSuffix(assumption, ErrorText):
-		return ErrorText
+		return ErrorText + " A test shows that Go runs the same code for both."
 	case strings.HasSuffix(assumption, DigestText):
-		return "T" + DigestText[1:] + " Vergo did not translate the code, which is assembly on most platforms."
+		return "T" + DigestText[1:] + " Vergo did not translate the code, which is assembly on most platforms. A separate proof covers Go's own Go code with a few small changes, not the assembly."
 	case strings.HasSuffix(assumption, numErrorTrust):
 		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, and a test shows that the rest of that method only joins texts."
 	}
@@ -438,6 +438,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.Erased&erasedReadStruct != 0 {
 		out["erased."+path+".binary.Read"] = path + readStructTrust
+	}
+	if p.Erased&erasedContexts != 0 {
+		out["erased."+path+".context"] = contextsText
 	}
 	if p.Erased&erasedSlices != 0 {
 		out["erased."+path+".slices"] = path + sliceTrust

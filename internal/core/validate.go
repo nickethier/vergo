@@ -275,7 +275,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSets|erasedCompare|erasedLog|erasedDigest|erasedErrorText|erasedSlices) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedReadLimited|erasedReadStruct|erasedSets|erasedCompare|erasedLog|erasedDigest|erasedErrorText|erasedSlices|erasedContexts) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -784,7 +784,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Op != paddedText && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.Op != paddedText && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Op != paddedText && !sharedList(e) && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.Op != paddedText && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type

@@ -5,6 +5,7 @@ import "golang.org/x/tools/go/ssa"
 // strings.Compare ends in internal/bytealg.CompareString, which is assembly on
 // most platforms. Its model is the documented result, -1, 0 or 1 in the order of
 // the operators < and ==. A named assumption, compareTrust, says so.
+// The target strings-compare in stdlib proves it for the plain Go version.
 func isTextCompare(f *ssa.Function) bool {
 	return f.Pkg != nil && f.Pkg.Pkg.Path() == "internal/bytealg" && f.Pkg.Func("CompareString") == f
 }

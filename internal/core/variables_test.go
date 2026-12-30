@@ -145,7 +145,6 @@ func TestVariableRejections(t *testing.T) {
 		"ReadCleared":  "cleared" + fixed + "Clear can change it",
 		"ReadReplaced": "replaced" + fixed + "Replace can change it",
 		"ReadStarted":  "started" + fixed + "an init function can change it",
-		"ReadReturned": "returned" + fixed + "Return can change it",
 		"ReadSorted":   "sorted" + fixed + "Sort can change it",
 		"ReadCopied":   "copied" + fixed + "Copy can change it",
 		"ReadAppended": "appended" + fixed + "Append can change it",

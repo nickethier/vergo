@@ -3,7 +3,6 @@ package core
 import (
 	"go/ast"
 	"go/constant"
-	"go/parser"
 	"go/types"
 )
 
@@ -81,18 +80,6 @@ func (c *copier) hexText(u *copyUnit) *types.Func {
 	if u.pkg.hexText != nil {
 		return u.pkg.hexText
 	}
-	file, err := parser.ParseFile(c.fset, "hex.go", hexSource, 0)
-	if err != nil {
-		panic(err)
-	}
-	if _, err := new(types.Config).Check("text", c.fset, []*ast.File{file}, c.info); err != nil {
-		panic(err)
-	}
-	decl := file.Decls[0].(*ast.FuncDecl)
-	old := c.info.Defs[decl.Name].(*types.Func)
-	f := types.NewFunc(old.Pos(), u.pkg.pkg, u.pkg.unique("hex·text"), old.Signature())
-	decl.Name = c.definition(f)
-	c.add(u.pkg, u.src, u.decl, decl)
-	u.pkg.hexText = f
-	return f
+	u.pkg.hexText = c.stand(u, "hex·text", hexSource)
+	return u.pkg.hexText
 }

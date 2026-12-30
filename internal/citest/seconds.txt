@@ -267,6 +267,7 @@ vergo TestAddressRules 230
 vergo TestArithmeticRules 111
 vergo TestAtoiRules 300
 vergo TestAutoCLI 8
+vergo TestBase64Rules 110
 vergo TestBitRules 204
 vergo TestBreakPatternsCLI 54
 vergo TestBreakPatternsSourceMutation 65
@@ -404,6 +405,7 @@ vergo TestDiscoverySelection 31
 vergo TestDomainCLI 5
 vergo TestDurationRules 330
 vergo TestEqualFoldRules 558
+vergo TestErrorEqualityRules 65
 vergo TestErrorRules 81
 vergo TestEscapeRules 75
 vergo TestExportStandaloneRegression 22
@@ -479,10 +481,13 @@ vergo TestPlacedRules 60
 vergo TestPortRules 467
 vergo TestProjectHelperDAG 8
 vergo TestProjectModules 7
+vergo TestRangeRules 60
 vergo TestReadOnlyReceiverVerification 11
 vergo TestReaderRules 45
 vergo TestRecursionRules 505
 vergo TestRecursiveCode 184
+vergo TestReflexiveRules 15
+vergo TestRegistryRules 20
 vergo TestRegressWorkflow 10
 vergo TestRejoinRules 240
 vergo TestRepeatRules 780

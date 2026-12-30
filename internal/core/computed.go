@@ -200,6 +200,7 @@ func (e *evaluation) instruction(inst ssa.Instruction) bool {
 
 func (d *data) copied() *data {
 	out := *d
+	out.listed = nil
 	out.parts = maps.Clone(d.parts)
 	return &out
 }

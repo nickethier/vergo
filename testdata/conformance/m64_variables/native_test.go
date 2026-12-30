@@ -105,7 +105,7 @@ func TestVariablesChange(t *testing.T) {
 	changed("deleted", Delete, entry(ReadDeleted))
 	changed("cleared", Clear, entry(ReadCleared))
 	changed("replaced", Replace, entry(ReadReplaced))
-	changed("returned", func() { Return()[0] = 9 }, element(ReadReturned))
+	changed("returned", Overwrite, element(ReadReturned))
 	changed("sorted", Sort, element(ReadSorted))
 	changed("copied", Copy, element(ReadCopied))
 	changed("aliased", Alias, element(ReadAliased))
