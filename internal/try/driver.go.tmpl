@@ -1880,11 +1880,9 @@ func (s *vergoSearch) char() string {
 	const alphabet = "aabbcz AZ019_-./:\x00\n"
 	switch s.rand.IntN(12) {
 	case 0:
-		if s.rand.IntN(3) == 0 {
-			// Upper case and back gives another letter: i, s, k, and i with a second dot.
-			return []string{"ı", "ſ", "\u212a", "İ"}[s.rand.IntN(4)]
-		}
-		return []string{"é", "世", "😀", "\u0301"}[s.rand.IntN(4)]
+		// Include letters that change when converted to upper case and back.
+		letters := [...]string{"é", "世", "😀", "\u0301", "ı", "ſ", "\u212a", "İ"}
+		return letters[s.rand.IntN(len(letters))]
 	case 1:
 		return string([]byte{byte(s.rand.IntN(256))}) // Go strings may hold invalid UTF-8.
 	case 2, 3:
