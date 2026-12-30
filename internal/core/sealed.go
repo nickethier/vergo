@@ -161,13 +161,7 @@ func (s *sourceTable) foreignType(m *types.Func) string {
 	if found, ok := s.foreign[key]; ok {
 		return found
 	}
-	if s.module == nil {
-		cfg := s.config
-		cfg.Mode, cfg.Tests, cfg.Dir = packages.LoadSyntax, false, moduleRoot(cfg.Dir)
-		if s.module, s.moduleErr = packages.Load(&cfg, "./..."); s.module == nil {
-			s.module = []*packages.Package{}
-		}
-	}
+	s.loadModule()
 	found := ""
 	if s.moduleErr != nil {
 		found = "a package that Vergo could not load"
@@ -236,4 +230,14 @@ func (l *lowering) sealedStep(b *ssa.BasicBlock, j int, c *ssa.Call, x *Expr, en
 		l.facts = learnPointer(facts, cond, edge == 0)
 		return l.walkTail(b, j, path, nil, nil)
 	})
+}
+
+func (s *sourceTable) loadModule() {
+	if s.module == nil {
+		cfg := s.config
+		cfg.Mode, cfg.Tests, cfg.Dir = packages.LoadSyntax, false, moduleRoot(cfg.Dir)
+		if s.module, s.moduleErr = packages.Load(&cfg, "./..."); s.module == nil {
+			s.module = []*packages.Package{}
+		}
+	}
 }
