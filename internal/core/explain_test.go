@@ -26,9 +26,9 @@ type Loader struct {
 	Max  int
 }
 
-func Any(i int) chan int { return nil }
+func Any(i int) chan int { return make(chan int, i) }
 
-func open(s string) chan int             { return nil }
+func open(s string) chan int             { return make(chan int, len(s)) }
 func Library(s string) bool              { return len(strings.Title(s)) == 2 }
 func Pair(s string) bool                 { return open(s) == nil }
 func Deep(s string) bool                 { return Pair(s + "x") }

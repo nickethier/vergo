@@ -25,6 +25,7 @@ type sourceTable struct {
 	moduleErr error
 	foreign   map[string]string
 	builder   *bool                          // see knowsBuilder
+	base64    *bool                          // see knowsBase64
 	sorts     *types.Package                 // see sorts.go
 	readers   map[*types.Package]*types.Func // see readFunction
 	changed   map[string]string              // see changedBy
@@ -104,6 +105,7 @@ type copyReason struct {
 	reveals   bool // It passes a pointer to a struct as an interface, see revealed.go.
 	contexts  bool // It asks a context or waits for a timer, see contexts.go.
 	lends     bool // It passes the address of a local variable, see more_copies.go.
+	makes     bool // It passes the address of a struct that another function made, see own_pointers.go.
 	writes    bool // It changes elements of a slice in a local variable, see more_copies.go.
 	orders    bool // It loops over a map that it gets, see any_order.go.
 	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
@@ -129,11 +131,11 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		return copyReason{}
 	}
 	found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic := false, false, false, false, false, false, false, len(writtenSlices(src.info, decl.Body)) != 0, false, len(typeParameters(f)) != 0
-	orders := false
+	orders, makes := false, false
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		contexts = contexts || n != nil && asksContext(src.info, n)
-		texts = texts || n != nil && (asksDigest(src.info, n) || hexCall(src.info, n) != nil)
+		texts = texts || n != nil && (asksDigest(src.info, n) || hexCall(src.info, n) != nil || base64Call(src.info, n) != nil)
 		switch x := n.(type) {
 		case *ast.ValueSpec:
 			reveals = reveals || x.Type != nil && hidesPointer(src.info.TypeOf(x.Type)) && slices.ContainsFunc(x.Values, func(e ast.Expr) bool { return structPointer(src.info.TypeOf(e)) != nil })
@@ -144,9 +146,10 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			}
 			if v, _ := src.ownPointer(decl, x); v != nil {
 				lends = true
-			} else if !lends {
+			} else if !makes {
 				v, _ := t.madePointer(src, decl, x, true)
-				lends = v != nil
+				makes = v != nil
+				lends = lends || makes
 			}
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
@@ -187,7 +190,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
 					found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, lends || r.lends, writes || r.writes, contexts || r.contexts, generic || r.generic
-					orders = orders || r.orders
+					orders, makes = orders || r.orders, makes || r.makes
 				} else if copiesTexts(g.Pkg()) {
 					texts = texts || t.reason(g).texts
 				} else if reservesTexts(g.Pkg()) {
@@ -208,9 +211,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !o.IsField() && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && holdsTable(o.Type())
 			}
 		}
-		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !generic || !orders
+		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !generic || !orders || !makes
 	})
-	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, generic: generic, orders: orders}
+	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, generic: generic, orders: orders, makes: makes}
 	return t.uses[f]
 }
 

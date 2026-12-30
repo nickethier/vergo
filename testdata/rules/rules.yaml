@@ -333,7 +333,7 @@ rules:
   - {name: RuleOrderLabelsDiffer, topic: strings}
   - {name: RuleOrdersPositive, topic: lists and recursion}
   - {name: RuleOtherOrgCannotView, topic: struct values}
-  - {name: RuleOutboxGivesUpLate, topic: contexts and callbacks, false: the store can return an error that wraps both errors of the package}
+  - {name: RuleOutboxGivesUpLate, topic: contexts and callbacks, false: the store can return an error that wraps both errors of the package, lost: "v0.4.1 took the wait between two attempts for a loop without end, and vergo try now skips such waits"}
   - {name: RuleOutboxRetries, topic: contexts and callbacks}
   - {name: RuleOverride, topic: tables and map helpers}
   - {name: RuleOweKeepsAmounts, topic: lists changed in place}
@@ -649,6 +649,13 @@ rules:
   - {name: RuleVarNull, topic: examples of real code}
   - {name: RuleVisitCounted, topic: lists changed in place}
   - {name: RuleVisitKeepsLatest, topic: times}
+  - {name: RuleVisitorForgets, topic: contexts and callbacks}
+  - {name: RuleVisitorKeepsLanguage, topic: contexts and callbacks, false: the name can be language}
+  - {name: RuleVisitorKeepsOthers, topic: contexts and callbacks}
+  - {name: RuleVisitorLoadsOnce, topic: contexts and callbacks}
+  - {name: RuleVisitorNumberIsNoText, topic: contexts and callbacks}
+  - {name: RuleVisitorReadsBack, topic: contexts and callbacks}
+  - {name: RuleVisitorUnknownToken, topic: contexts and callbacks}
   - {name: RuleVoucherCodeLength, topic: examples of real code}
   - {name: RuleVoucherCodePlain, topic: examples of real code}
   - {name: RuleVoucherLinkLength, topic: examples of real code}

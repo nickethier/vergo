@@ -156,6 +156,7 @@ func get(key string, opts ...option) op {
 	return o
 }
 `
+	// unfold.go models some of these that own_pointers.go refuses.
 	rules := map[string]struct {
 		body  string
 		ready bool
@@ -165,14 +166,14 @@ func get(key string, opts ...option) op {
 		"Made":     {"(n int) bool { o := newOp(); withCount(n)(o); return o.n == n }", true},
 		"Apart":    {"(n int) bool { o, p := newOp(), newOp(); withCount(n)(o); return o.n == n && p.n == 0 }", true},
 		"Copied":   {"(n int) bool { o := copyOp(&op{n: n}); o.n++; o.sort = &order{}; return o.n == n+1 }", true},
-		"Nil":      {"(n int) bool { o := copyOp(nil); if o == nil { return true }; o.n++; return o.n == n }", false},
-		"Later":    {"(n int) bool { o := copyOp(nil); if n > 3 { return true }; o.n++; o.sort = &order{}; return o.n == n }", false},
+		"Nil":      {"(n int) bool { o := copyOp(nil); if o == nil { return true }; o.n++; return o.n == n }", true},
+		"Later":    {"(n int) bool { o := copyOp(nil); if n > 3 { return true }; o.n++; o.sort = &order{}; return o.n == n }", true},
 		"Recovers": {"(n int) (ok bool) { defer func() { ok = recover() != nil }(); o := copyOp(nil); o.n = 3; o.sort = &order{}; return o.n == n }", false},
 		"Kept":     {"(n int) bool { o := keptOp(); withCount(n)(o); return keptOp().n == n }", false},
 		"Either":   {"(b bool, n int) bool { o := eitherOp(b); withCount(n)(o); return o.n == n }", false},
-		"Compared": {"(n int) bool { o, p := newOp(), newOp(); withCount(n)(o); return o != p }", false},
-		"Listed":   {"(n int) bool { o := newOp(); l := []*op{o}; withCount(n)(o); return l[0].n == n }", false},
-		"Shared":   {"(t, d int) bool { o := get(\"a\", withSort(t, d)); p := o; p.sort.dir = 7; return o.sort.dir == 7 }", false},
+		"Compared": {"(n int) bool { o, p := newOp(), newOp(); withCount(n)(o); return o != p }", true},
+		"Listed":   {"(n int) bool { o := newOp(); l := []*op{o}; withCount(n)(o); return l[0].n == n }", true},
+		"Shared":   {"(t, d int) bool { o := get(\"a\", withSort(t, d)); p := o; p.sort.dir = 7; return o.sort.dir == 7 }", true},
 	}
 	var b strings.Builder
 	b.WriteString("package shop\n\n")

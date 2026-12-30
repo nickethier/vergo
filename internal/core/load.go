@@ -221,6 +221,9 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 		if q, other := g.handedRoot(f); q != nil && other == nil {
 			return q, nil
 		}
+		if q, other := g.unfoldedRoot(f); q != nil && other == nil {
+			return q, nil
+		}
 	}
 	return p, err
 }

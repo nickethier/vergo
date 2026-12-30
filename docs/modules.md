@@ -688,9 +688,22 @@ A `context.Context` is an interface whose `Err` can return any error or nil, and
 
 Reports state the assumption that contexts behave as their documentation says: once the channel from `Done` is closed, `Err` returns an error, and always the same one. A proof cannot use how long something takes. Vergo rejects a `select` with any other channel.
 
+A rule can also put a pointer to a struct of its own into a context, as code with sessions does, and hand the context to the code that it checks:
+
+```go
+func RuleVisitorReadsBack(language, name, value string) bool {
+	vs := NewVisitors(&oneVisitor{language, true})
+	ctx, _ := vs.Load(context.Background(), "t")
+	vs.Put(ctx, name, value)
+	return vs.Text(ctx, name) == value && vs.Changed(ctx)
+}
+```
+
+This works because the rule makes the context, the struct and the store `oneVisitor`, so Vergo can follow each pointer to its struct. The proof covers this store with every input of the rule. It says nothing about other stores. [Milestone 137](milestones/milestone-137.md) has the details and limits.
+
 #### Checksums
 
-`sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Other hashes are rejected.
+`sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. The method `EncodeToString` of `base64.StdEncoding`, `URLEncoding`, `RawStdEncoding` and `RawURLEncoding` works too, but not that of an encoding that your code makes. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Other hashes are rejected.
 
 [Milestone 125](milestones/milestone-125.md) has examples and proofs for all four.
 
@@ -820,7 +833,7 @@ If such an error comes from outside the checked code, `errors.Is`, `errors.As` a
 
 Vergo rejects:
 
-- A comparison of two errors if neither is a package variable. Two constants of one integer type can be compared.
+- A comparison of two errors of which neither is known: a package variable, nil, a number, string or Boolean of your own error type, or an error that the rule makes with `errors.New` or `fmt.Errorf`. Two unknown errors can both hold a slice, and then `==` panics. So `err == findErr` with an input `findErr` is rejected. Give the code an error that the rule makes, such as `boom := errors.New("boom")`, and write `err == boom`. The comparison has to be in the rule itself.
 - `errors.As` with an interface, `errors.Join` and `errors.Unwrap`.
 - A read of an error inside a value that the code looks for, as in `step.Err` after `errors.As(err, &step)`.
 
@@ -1062,6 +1075,26 @@ for name, n := range Count(words) {
 ```
 
 Every early exit has to do the same, such as `return false` or `found = true; break`. Apart from that, the loop can only set a variable to one constant, count, or add up whole numbers, in variables that it does not read. Its expressions must not panic or call your functions, because the order would decide which call comes first. [Milestone 116](milestones/milestone-116.md#loops-over-a-map-of-the-function) has the details.
+
+Such a loop can also fill another map of the function, or a list that the next statement sorts:
+
+```go
+settings := map[string]any{}
+for name, v := range defaults() {
+	settings[name] = v
+}
+names := make([]string, len(settings))
+i := 0
+for name := range settings {
+	names[i] = name
+	i++
+}
+sort.Strings(names)
+```
+
+A pass can read and write the other map at its own key, or at any key if every pass stores the same constant or adds to whole numbers there. The loop must not end early, change the map that it goes over, or read what another pass wrote. Vergo rejects `lower[strings.ToLower(name)] = v`, for example, because two names can give one key, and Go picks the one that comes last.
+
+In a rule, the same holds for a loop over a parameter. A rule can therefore call `Total(m)` twice, or with a map that it made, if the order makes no difference in `Total`.
 
 A loop can also look for the least or the greatest number, as in `if n < least { least = n }` or `most = max(most, n)`. It cannot keep the key of that number too, because two keys can have the same one. The elements can be pointers to structs that the function made, as in `all[key] = &Item{Price: price}`. [Milestone 140](milestones/milestone-140-results.md) has examples.
 

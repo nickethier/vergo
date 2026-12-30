@@ -353,6 +353,8 @@ func (l *lowering) madeHere(v ssa.Value) (made, known bool) {
 		switch mapHelper(v) {
 		case copyKeys, copyValues, sortKeys, sortValues:
 			return false, true // It starts from nil, as slices.Collect does.
+		case madeKeys, madeValues:
+			return true, true
 		}
 		return true, runeStand(v.Call.StaticCallee())
 	}

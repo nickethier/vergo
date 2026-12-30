@@ -993,7 +993,7 @@ func RuleStage(c *config) bool            { return c == nil || stage(c) == c.lab
 func RuleAnyDev(cs []*config) bool        { return !anyDev(cs) || len(cs) > 0 }
 func RuleFalseStage(c *config) bool       { return stage(c) != "" }
 func RuleFalseLen(c config) bool          { return len(c.labels) < 2 }
-func RuleLabel(c config, k string) bool   { d := c; d.label(k, "a"); return c.labels[k] == "a" }
+func RuleLabel(c, d config, k string) bool { d.label(k, "a"); return c.labels[k] == "a" }
 `
 
 func TestVerifyMapFieldRules(t *testing.T) {
