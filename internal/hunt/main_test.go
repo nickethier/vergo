@@ -172,7 +172,17 @@ func TestLean(t *testing.T) {
 // These packages have the code of wrong models that Vergo had, and functions that
 // probes for wrong models tried without finding one. Lean runs them every night.
 func TestPackages(t *testing.T) {
-	for _, name := range []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "errortexts", "nillists", "results", "mixed", "services", "skipped", "programs", "writes", "rows", "filters", "grown", "pointers", "inputs", "bytes", "parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks", "combined", "lentables", "owntables", "options", "clones", "fills", "extremes", "copies", "schedules", "returned", "branches", "helpers", "chained", "joined"} {
+	comparePackages(t, []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "errortexts", "nillists", "results", "mixed", "services", "skipped", "programs", "writes", "rows", "filters", "grown", "pointers", "inputs", "bytes"})
+}
+
+// Keep each group within the per-test time budget on both Go versions.
+func TestPackagesMore(t *testing.T) {
+	comparePackages(t, []string{"parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks", "combined", "lentables", "owntables", "options", "clones", "fills", "extremes", "copies", "schedules", "returned", "branches", "helpers", "chained", "joined"})
+}
+
+func comparePackages(t *testing.T, names []string) {
+	t.Helper()
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			ms, err := (hunt{inputs: 12, jobs: 1, seed: 1}).compare(filepath.Join("testdata", name))
 			if err != nil {

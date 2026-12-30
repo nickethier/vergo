@@ -257,6 +257,7 @@ core TestWriterFailureSite 5
 core TestWriterOracle 13
 hunt TestLean 8
 hunt TestPackages 330
+hunt TestPackagesMore 450
 hunt TestShrink 12
 rulebench TestPinsMatchRules 8
 try TestCrash 9
