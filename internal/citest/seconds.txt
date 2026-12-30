@@ -486,6 +486,8 @@ vergo TestReadOnlyReceiverVerification 11
 vergo TestReaderRules 45
 vergo TestRecursionRules 505
 vergo TestRecursiveCode 184
+vergo TestReflexiveRules 15
+vergo TestRegistryRules 20
 vergo TestRegressWorkflow 10
 vergo TestRejoinRules 240
 vergo TestRepeatRules 780

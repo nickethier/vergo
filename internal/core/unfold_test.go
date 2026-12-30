@@ -15,6 +15,9 @@ import (
 	"golang.org/x/tools/go/ssa/ssautil"
 )
 
+// lastWay has functions that only the last of the foldWays can rewrite.
+var lastWay = map[string]bool{"QuietLogger": true, "NilHandler": true, "ListOfSteps": true, "LoggedArguments": true, "NilLoggerArguments": true, "SwitchedLogger": true}
+
 // The code that Vergo writes for a function has to do the same as the function.
 // This runs both as compiled Go, with the same inputs.
 func TestUnfoldedCode(t *testing.T) {
@@ -41,14 +44,18 @@ func TestUnfoldedCode(t *testing.T) {
 		if !ok || !f.Exported() {
 			continue
 		}
-		for i, deep := range []bool{false, true} {
-			source, h, _, err := table.unfoldedSource(prog, f, deep)
-			if refuse := strings.HasPrefix(name, "No"); refuse != (err != nil) && name != "NoState" {
-				t.Errorf("%s (deep %v): %v", name, deep, err)
+		accepted := false
+		for i, how := range foldWays {
+			source, h, _, err := table.unfoldedSource(prog, f, how)
+			switch refuse := strings.HasPrefix(name, "No"); {
+			case refuse == (err != nil), name == "NoState":
+			case refuse, !how.outside && !lastWay[name], how.outside && !accepted:
+				t.Errorf("%s (%+v): %v", name, how, err)
 			}
 			if err != nil {
 				continue
 			}
+			accepted = true
 			made := fmt.Sprintf("%s_%d", name, i)
 			_, source, _ = strings.Cut(source, "\n\n")
 			for used, o := range h.scope {
@@ -109,8 +116,8 @@ func TestUnfoldedOldLoops(t *testing.T) {
 	}
 	prog, _ := ssautil.AllPackages(ps, ssa.InstantiateGenerics)
 	f := ps[0].Types.Scope().Lookup("SharedVariable").(*types.Func)
-	for _, deep := range []bool{false, true} {
-		if source, _, _, err := sourcesOf(ps, cfg).sources.unfoldedSource(prog, f, deep); err == nil {
+	for _, how := range foldWays {
+		if source, _, _, err := sourcesOf(ps, cfg).sources.unfoldedSource(prog, f, how); err == nil {
 			t.Errorf("accepted:\n%s", source)
 		}
 	}
