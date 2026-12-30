@@ -537,6 +537,9 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	r.Assumptions = assumptionLines(nil, assumptions)
 	r.Variables = p.PackageVariables()
 	warn := func(code, message string) { r.Warnings = append(r.Warnings, checkWarning{code, message}) }
+	if short.times {
+		warn("time_order", timeOrderWarning)
+	}
 	switch {
 	case !rule.CallsCode:
 		warn("rule_ignores_code", "This rule calls none of your code, so this proof says nothing about it.")

@@ -63,7 +63,8 @@ func withLists(model, proof string, library libraries) (string, libraries) {
 // one, and otherwise by the wall clock. In a list with both kinds, a can then be
 // before b and b before c, but c before a. A sorted list says nothing about its
 // other elements then, and a binary search in it can miss one.
-const timeOrderAssumption = "The times in the input have one order: if a is not after b and b is not after c, then a is not after c. Go compares two times by their monotonic clock readings if both have one, and otherwise by the wall clock. So this can only be wrong if some of the times have such a reading, others do not, and the two clocks put two times in a different order, for example because the wall clock was changed in between. Vergo assumes this only for rules that have no proof without it."
+const timeOrderAssumption = "For all input times a, b and c, if a is not after b and b is not after c, then a is not after c."
+const timeOrderWarning = "This proof assumes that the input times have one order (time_order). Go uses monotonic readings when both times have them and wall time otherwise. Mixing times with and without monotonic readings can break this order even when the clock never moves backwards."
 
 // inputTimes writes the list of all times in an input in Lean, or "" if there
 // are none. It leaves out those in maps.
