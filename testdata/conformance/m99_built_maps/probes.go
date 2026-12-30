@@ -81,6 +81,8 @@ func Merge(a, b map[string]int) map[string]int {
 	return out
 }
 
+func MergeSelf(m map[string]int) map[string]int { return Merge(m, m) }
+
 func Defaults(host string) map[string]string {
 	return map[string]string{"port": "80", "host": host}
 }

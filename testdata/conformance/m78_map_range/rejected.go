@@ -32,29 +32,7 @@ func LoopThenCall(m map[string]int) bool {
 	return first == First(m)
 }
 
-func Repeated(m map[string]int, n int) int {
-	total := 0
-	for range n {
-		total += Total(m)
-	}
-	return total
-}
-
-func Nested(m map[string]int) int {
-	pairs := 0
-	for range m {
-		for range m {
-			pairs++
-		}
-	}
-	return pairs
-}
-
-func TwoArguments(m map[string]int) bool { return SameKeys(m, m) }
-
 // The list of a new map is in the order of its writes, and not in any order.
-
-func Local(n int) int { return Total(map[string]int{"a": 1, "b": n}) }
 
 func LocalFirst(a, b string) string { return First(map[string]int{a: 1, b: 2}) }
 

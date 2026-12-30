@@ -22,9 +22,20 @@ type staticRef struct {
 // choice returns the element that v, whose value is a position, leads to.
 func (r *staticRef) choice(v ssa.Value) *choice { return elements(r.table, v) }
 
-// elements picks an element of d by the position in key.
+// elements picks an element of d by the position in key. Tables such as those of
+// package unicode have hundreds of elements, and many functions read them, so d
+// keeps what does not depend on key. Nothing changes the slices of a choice.
 func elements(d *data, key ssa.Value) *choice {
-	out := &choice{key: key, index: true, length: d.length, other: d.part(int(d.length))}
+	if d.listed == nil {
+		d.listed = listElements(d)
+	}
+	out := *d.listed
+	out.key = key
+	return &out
+}
+
+func listElements(d *data) *choice {
+	out := &choice{index: true, length: d.length, other: d.part(int(d.length))}
 	out.keys, out.cases = make([]constant.Value, 0, d.length), make([]*data, 0, d.length)
 	for i := range int(d.length) {
 		out.keys = append(out.keys, constant.MakeInt64(int64(i)))

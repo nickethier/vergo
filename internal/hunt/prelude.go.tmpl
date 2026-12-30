@@ -1267,3 +1267,81 @@ func latest(ts []time.Time) (last time.Time) {
 	}
 	return last
 }
+
+// Queries come from options, and their keys are bytes.
+type query struct {
+	From, To []byte
+	N        int
+	Next     *visitor
+}
+type visitor struct{ Seen, Left int }
+type ask func(*query)
+
+var lastKey = []byte{0}
+
+func edge(key []byte) []byte {
+	if len(key) == 0 {
+		return lastKey
+	}
+	end := make([]byte, len(key))
+	copy(end, key)
+	end[len(end)-1]++
+	return end
+}
+func between(a string, b []byte) []byte {
+	out := make([]byte, len(a)+len(b))
+	copy(out[copy(out, a):], b)
+	return out
+}
+func atMost(n int) ask    { return func(q *query) { q.N = n } }
+func until(s string) ask { return func(q *query) { q.To = []byte(s) } }
+func all() ask {
+	return func(q *query) {
+		q.N++
+		q.To = edge(q.From)
+	}
+}
+func visits(n, left int) ask {
+	return func(q *query) {
+		if n > left {
+			left = n
+		}
+		q.Next = &visitor{n, left}
+	}
+}
+func (q *query) with(as ...ask) {
+	for _, a := range as {
+		a(q)
+	}
+}
+func newQuery(key string, as ...ask) *query {
+	q := &query{From: []byte(key)}
+	q.with(as...)
+	return q
+}
+func asked(key string, as ...ask) query {
+	q := query{From: []byte(key), N: 1}
+	q.with(as...)
+	return q
+}
+func findQuery(key string, n int) *query {
+	if n < 0 {
+		return nil
+	}
+	return &query{From: []byte(key), N: n}
+}
+func (q *query) next() int {
+	if q == nil || q.Next == nil {
+		return -1
+	}
+	return q.Next.Seen*3 + q.Next.Left
+}
+func smallest(m map[string]*visitor) int {
+	least := 1 << 30
+	for _, v := range m {
+		if v.Seen < least {
+			least = v.Seen
+		}
+	}
+	return least
+}

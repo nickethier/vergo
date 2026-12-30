@@ -158,7 +158,7 @@ func TestBuiltMapBoundary(t *testing.T) {
 		"InInterface": late, "InMethodValue": late, "Converted": late, "Chosen": late, "WrittenChoice": local, "Previous": late, "Restarted": local,
 		"Swapped": local, "Lazy": isNil, "Deferred": "scalar capture", "Cleared": storage, "Address": storage,
 		"Write": local, "Remove": local, "Empty": local, "WriteCopy": local, "WriteResult": local, "Raised": second,
-		"FirstOwn": order, "FirstInCall": order, "FirstResult": order, "SameFirst": order, "MergeSelf": "range over more than once",
+		"FirstOwn": order, "FirstInCall": order, "FirstResult": order, "SameFirst": order,
 		"SharedRoom": "two appends to one slice", "NotStored": "does not go back into the map", "AppendArgument": reach, "StoreElement": "store to read-only slice",
 		"Taken": reach, "SameGroup": reach, "TwoMaps": reach, "Overwritten": "may have overwritten", "Overridden": "computed key before a constant one",
 	} {

@@ -284,22 +284,24 @@ func checkPointerValues(t *testing.T, fixture, native, prefix string, shapes map
 }
 
 func TestPointerValueUses(t *testing.T) {
+	relabeled := evalLoad(t, configFixture, ".", "Relabeled")
+	checkEval(t, relabeled, []core.Value{{Word: 4}}, nil, 4)
+	checkEval(t, relabeled, []core.Value{{Word: 1<<64 - 1}}, core.ErrPanic)
 	for name, want := range map[string]string{
-		"Both":      "unsupported local storage",
-		"Equal":     "comparison of",
-		"First":     "unsupported local storage or address use",
-		"Kept":      "Save can change it",
-		"Kids":      "field Kids of type",
-		"Looped":    "unsupported live value at loop header",
-		"Moved":     "where its receiver can be nil",
-		"Numbers":   "store to read-only slice",
-		"Picked":    "unsupported receiver use",
-		"Planned":   "unresolved argument",
-		"Relabeled": "unsupported local storage or address use",
-		"Reversed":  "comparison of two pointers",
-		"Save":      "kept = c",
-		"Shown":     "unsupported local storage",
-		"Stale":     "store to a local variable after its address was used",
+		"Both":     "unsupported local storage",
+		"Equal":    "comparison of",
+		"First":    "unsupported local storage or address use",
+		"Kept":     "Save can change it",
+		"Kids":     "field Kids of type",
+		"Looped":   "unsupported live value at loop header",
+		"Moved":    "where its receiver can be nil",
+		"Numbers":  "store to read-only slice",
+		"Picked":   "unsupported receiver use",
+		"Planned":  "unresolved argument",
+		"Reversed": "comparison of two pointers",
+		"Save":     "kept = c",
+		"Shown":    "unsupported local storage",
+		"Stale":    "store to a local variable after its address was used",
 	} {
 		if _, err := core.Load(configFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

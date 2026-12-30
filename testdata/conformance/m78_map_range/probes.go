@@ -146,3 +146,28 @@ func Either(m map[string]int, largest bool) int {
 }
 
 func None() int { return Total(nil) }
+
+// The next functions loop more than once over a map, or over a map of their own,
+// and the order makes no difference.
+
+func Repeated(m map[string]int, n int) int {
+	total := 0
+	for range n {
+		total += Total(m)
+	}
+	return total
+}
+
+func Nested(m map[string]int) int {
+	pairs := 0
+	for range m {
+		for range m {
+			pairs++
+		}
+	}
+	return pairs
+}
+
+func TwoArguments(m map[string]int) bool { return SameKeys(m, m) }
+
+func Local(n int) int { return Total(map[string]int{"a": 1, "b": n}) }

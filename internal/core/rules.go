@@ -210,6 +210,8 @@ type HeldTypes struct {
 	Declared  []string          // types with methods of the package under test
 	Fakes     []Fake            // interfaces for which vergo try can write a type
 	Errors    []HeldError       // error variables that the package under test mentions
+	Wrappers  []string          // types that a oneof field of a Protobuf message holds
+	Enums     []HeldEnum        // enums in Protobuf messages
 }
 
 // HeldError is a package-level variable of type error.
@@ -317,6 +319,7 @@ func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
 		}
 	}
 	held.findFakes(p, names)
+	held.findMessages(p, names)
 	held.LookedFor = slices.Sorted(maps.Keys(looked))
 	held.Declared = slices.Sorted(maps.Keys(declared))
 	for _, source := range slices.Sorted(maps.Keys(found)) {

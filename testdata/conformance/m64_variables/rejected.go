@@ -38,6 +38,7 @@ func ReadStarted(s string) int { return started[s] }
 var returned = []int{1, 2}
 
 func Return() []int          { return returned }
+func Overwrite()             { Return()[0] = 9 }
 func ReadReturned(i int) int { return returned[i] }
 
 var sorted = []int{2, 1}

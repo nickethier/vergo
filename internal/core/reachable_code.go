@@ -55,6 +55,7 @@ type codeFacts struct {
 	fields   map[types.Type][]types.Type   // see codeIndex.fieldTypes
 	variants map[variantCall]*ssa.Function // see errorSources.variantMethod
 	keys     map[*types.Named]string       // see codeIndex.recordKey
+	nils     map[*ssa.Function]*nilPlan    // see codeIndex.nilPlan
 }
 
 // variantCall is a type and a method of an interface that holds it.
@@ -74,7 +75,7 @@ func newCodeFacts() *codeFacts {
 		data: map[*data]string{}, names: map[string]string{},
 		notes: map[*ssa.Function]*codeNotes{}, elements: map[*ssa.Function]*elementNotes{},
 		touched: map[touchedLocks]map[any]bool{}, checked: map[touchedLocks]error{},
-		fields: map[types.Type][]types.Type{}, variants: map[variantCall]*ssa.Function{}, keys: map[*types.Named]string{},
+		fields: map[types.Type][]types.Type{}, variants: map[variantCall]*ssa.Function{}, keys: map[*types.Named]string{}, nils: map[*ssa.Function]*nilPlan{},
 	}
 }
 
@@ -150,6 +151,16 @@ func (x *codeIndex) elementNotes(f *ssa.Function) *elementNotes {
 		if len(f.Blocks) != 0 { // The body can come later.
 			known[f] = n
 		}
+	}
+	return n
+}
+
+// nilPlan is newNilPlan for the many attempts to model one root.
+func (x *codeIndex) nilPlan(root *ssa.Function) *nilPlan {
+	n, ok := x.own.nils[root]
+	if !ok {
+		n = newNilPlan(root)
+		x.own.nils[root] = n
 	}
 	return n
 }

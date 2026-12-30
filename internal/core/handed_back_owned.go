@@ -164,7 +164,7 @@ func (u *handedUnit) checkNeeds(needs map[string]bool, a *handedArg, pos token.P
 // afterCall says which slices of an argument have no other name after the call.
 func (u *handedUnit) afterCall(f *handedFunc, i int, at string, had map[string]bool) {
 	for text := range u.fresh {
-		if strings.HasPrefix(text, at+".") {
+		if strings.HasPrefix(text, pathOf(at)+".") {
 			delete(u.fresh, text)
 		}
 	}

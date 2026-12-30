@@ -35,10 +35,22 @@ func opaqueMap(t types.Type) types.Type {
 	return m.Elem()
 }
 
+// noteMet notes in seen, if there is one, that an attempt met something that another
+// attempt treats differently.
+func noteMet(seen *bool) {
+	if seen != nil {
+		*seen = true
+	}
+}
+
 // opaque returns the model of an element of type t.
 func (l *lowering) opaque(t types.Type) string {
 	name := types.TypeString(t, (*types.Package).Path)
-	if l.graph == nil || !l.opaqueMaps || !opaqueElement(t) || strings.ContainsAny(name, "[]") {
+	if l.graph == nil || !opaqueElement(t) || strings.ContainsAny(name, "[]") {
+		return ""
+	}
+	if !l.opaqueMaps {
+		noteMet(l.meetsOpaque)
 		return ""
 	}
 	key := opaqueRecord + name
@@ -56,9 +68,13 @@ func opaqueAssumption(id string) string {
 // withOpaqueMaps lowers f again with a model for the keys of such maps. err says
 // why the other attempts failed, and stays the answer.
 func (g *graph) withOpaqueMaps(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
-	if g.opaqueMaps || g.heldMaps || !strings.Contains(err.Error(), "map[") && !strings.Contains(err.Error(), "is not modeled") && !strings.Contains(err.Error(), "unsupported argument") {
+	if g.opaqueMaps || g.heldMaps || g.triedOpaque || !strings.Contains(err.Error(), "map[") && !strings.Contains(err.Error(), "is not modeled") && !strings.Contains(err.Error(), "unsupported argument") {
 		return nil, err
 	}
+	if g.fieldMaps && g.meetsOpaque != nil && !*g.meetsOpaque {
+		return nil, err // It would fail in the same way.
+	}
+	g.triedOpaque = true
 	other := g.withFields()
 	other.opaqueMaps = true
 	if p, second := other.checked(f, args...); second == nil {
@@ -71,9 +87,16 @@ func (g *graph) withOpaqueMaps(f *ssa.Function, err error, args ...types.Type) (
 // elements that could have one, because a struct that leads back to itself has
 // none for its own maps.
 func (l *lowering) checkOpaque() error {
-	if !l.opaqueMaps {
-		return nil
+	if l.opaqueMaps {
+		return l.findOpaque()
 	}
+	if l.meetsOpaque != nil && !*l.meetsOpaque && l.findOpaque() != nil {
+		noteMet(l.meetsOpaque)
+	}
+	return nil
+}
+
+func (l *lowering) findOpaque() error {
 	hidden := func(m ssa.Value) bool {
 		return opaqueMap(l.resolve(m.Type())) != nil
 	}

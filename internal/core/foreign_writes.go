@@ -10,7 +10,14 @@ import (
 // package, or "". It knows the packages of the program that Vergo loaded: the
 // checked ones and all that they import.
 func (t *sourceTable) changedBy(v types.Object) string {
-	if t == nil || v == nil || v.Pkg() == nil {
+	if v == nil || v.Pkg() == nil {
+		return ""
+	}
+	return t.changedName(variableName(v))
+}
+
+func (t *sourceTable) changedName(name string) string {
+	if t == nil {
 		return ""
 	}
 	if t.changed == nil {
@@ -26,16 +33,33 @@ func (t *sourceTable) changedBy(v types.Object) string {
 			}
 		}
 	}
-	return t.changed[variableName(v)]
+	return t.changed[name]
+}
+
+// elementsName stands for the elements of slices from a function or a field.
+func elementsName(from types.Object) string { return variableName(from) + "[]" }
+
+// calledFunction returns the function that c names, or nil.
+func calledFunction(info *types.Info, c *ast.CallExpr) types.Object {
+	switch f := ast.Unparen(c.Fun).(type) {
+	case *ast.Ident:
+		return info.Uses[f]
+	case *ast.SelectorExpr:
+		return info.Uses[f.Sel]
+	}
+	return nil
 }
 
 func variableName(v types.Object) string { return v.Pkg().Path() + "." + v.Name() }
 
 // foreignWrites names the variables of other packages that code of p assigns, or
 // whose address it takes. A change through a copy of a slice or map goes unseen.
+// It also names the functions and fields of other packages if p writes elements of
+// the slice that it gets there, as in pkg.Name()[0] = 1.
 func foreignWrites(p *types.Package, src *packageSource) map[string]bool {
 	out := map[string]bool{}
 	mark := func(e ast.Expr) {
+		inside := false
 		for e != nil {
 			var id *ast.Ident
 			switch x := e.(type) {
@@ -43,16 +67,25 @@ func foreignWrites(p *types.Package, src *packageSource) map[string]bool {
 				e = x.X
 				continue
 			case *ast.IndexExpr:
-				e = x.X
+				e, inside = x.X, true
 				continue
 			case *ast.SliceExpr:
-				e = x.X
+				e, inside = x.X, true
 				continue
 			case *ast.StarExpr:
 				e = x.X
 				continue
+			case *ast.CallExpr:
+				if f, ok := calledFunction(src.info, x).(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() != p.Path() {
+					out[elementsName(f)] = true
+				}
+				return
 			case *ast.SelectorExpr:
-				if src.info.Selections[x] != nil {
+				if s := src.info.Selections[x]; s != nil {
+					if f := s.Obj(); inside && s.Kind() == types.FieldVal && f.Pkg() != nil && f.Pkg().Path() != p.Path() {
+						out[elementsName(f)] = true
+					}
+					inside = false
 					e = x.X
 					continue
 				}
@@ -108,7 +141,7 @@ func foreignWrites(p *types.Package, src *packageSource) map[string]bool {
 				break
 			}
 			if b, ok := src.info.Uses[id].(*types.Builtin); ok && (b.Name() == "copy" || b.Name() == "clear" || b.Name() == "delete") {
-				mark(x.Args[0])
+				mark(&ast.IndexExpr{X: x.Args[0]})
 			}
 		}
 		return true

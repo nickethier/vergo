@@ -48,8 +48,8 @@ func TestReservedCapacityBoundary(t *testing.T) {
 		"Stored": "store to read-only slice", "Shared": "store to read-only slice", "IsNil": "comparison of a slice with nil", "Capacity": "cap(append(b, nil))",
 		"Other": "cap(b)", "Whole": "cap(b)", "Longer": "cap(b)", "TooSmall": "cap(b)", "Less": "cap(b)", "Double": "cap(b)", "Backward": "cap(b)", "NotCopied": "cap(b)",
 		"Cut": "cap(b)", "More": "cap(b)", "Else": "cap(b)", "Counted": "cap(b)", "Field": "cap(", "Words": "storage join", "Renamed": "cap(b)",
-		"Filled": "filled" + fixed + "Fill can change it", "Later": "later" + fixed + "FillLater can change it", "Back": "returned" + fixed + "Return can change it",
-		"Called": "called" + fixed + "Call can change it", "Pointed": "pointed" + fixed + "Address can change it",
+		"Filled": "filled" + fixed + "fill can change it", "Later": "later" + fixed + "fill can change it", "Back": "returned" + fixed + "Return can change it",
+		"Called": "called" + fixed + "call can change it", "Pointed": "pointed" + fixed + "address can change it",
 	} {
 		if _, err := core.Load("./testdata/reserved", ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", name, err, want)

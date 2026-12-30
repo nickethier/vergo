@@ -486,9 +486,9 @@ func (u *mapUses) onlyReads(v ssa.Value) bool {
 func (u *mapUses) reads(inst ssa.Instruction, m ssa.Value) bool {
 	if c, ok := inst.(*ssa.Call); ok && !c.Call.IsInvoke() && c.Call.Value != m {
 		switch mapHelper(c) {
-		case copyKeys, sortKeys:
+		case copyKeys, sortKeys, madeKeys:
 			return true
-		case copyValues, sortValues:
+		case copyValues, sortValues, madeValues:
 			return u.reached(m.Type().Underlying().(*types.Map).Elem()) == 0
 		case copyEntries, fillMade, fillClone:
 			return c.Call.Args[0] != m && u.reached(m.Type().Underlying().(*types.Map).Elem()) == 0
@@ -517,7 +517,7 @@ func readsMap(inst ssa.Instruction, m ssa.Value) bool {
 // instruction checks the value that inst makes, and the variable it reads.
 func (u *mapUses) instruction(inst ssa.Instruction) error {
 	shared := func() error { return u.fail(inst, sharedHeldMap) }
-	if c, ok := inst.(*ssa.Call); ok && (mapHelper(c) != "" && mapHelper(c) != copyKeys && mapHelper(c) != sortKeys || c.Call.StaticCallee() != nil && isCloneStand(c.Call.StaticCallee())) {
+	if c, ok := inst.(*ssa.Call); ok && (!slices.Contains([]string{"", copyKeys, sortKeys, madeKeys}, mapHelper(c)) || c.Call.StaticCallee() != nil && isCloneStand(c.Call.StaticCallee())) {
 		for _, x := range c.Call.Args {
 			if inner := innerMapOf(x.Type()); inner != nil && u.isWritten(inner) {
 				return shared() // The copy holds the same inner maps.

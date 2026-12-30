@@ -93,3 +93,4 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 133 | [Dates in other time zones](milestone-133.md) |
 | 134 | [Functions with many steps in a row](milestone-134.md) |
 | 135 | [Reading keys back and changing one part](milestone-135.md) |
+| 137 | [Rules about sessions, contexts and stores](milestone-137.md) |

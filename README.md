@@ -55,16 +55,14 @@ RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)
 
 ### Write your first rule
 
-Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. `vergo scan` picks a few functions in your module and writes a first rule for each. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds. It imports nothing from Vergo, so your `go.mod` stays as it is.
+The first three steps need only Go.
 
-| Command | What it does | Needs Lean |
-| --- | --- | --- |
-| `vergo scan` | [Suggests functions and rules](docs/rules.md#find-a-place-to-start) to start with. | No |
-| `vergo rules` | Lists your rules, and says which ones Vergo can model. | No |
-| `vergo try` | Looks for inputs that break them. Add `-save` to keep a failure as a Go test. | No |
-| `vergo verify ./...` | Tries to prove them for every input. You write no Lean. | Yes |
+1. **Get a rule.** Run `vergo scan` in your module. It [picks a few functions and writes a first rule for each](docs/rules.md#find-a-place-to-start). To choose for yourself, take a small decision where a mistake would be expensive: a limit, a permission, a price, a state change.
+2. **Say what you mean.** Put the rule in a `_test.go` file and change it until it says what must be true. A rule is a function named `RuleXxx` that returns `true` whenever the rule holds. It imports nothing from Vergo, so your `go.mod` stays as it is.
+3. **Try to break it.** Run `vergo try`. It calls the rule with thousands of inputs and shows the simplest one that fails. Fix the code or the rule. Add `-save` to keep the input as an ordinary Go test.
+4. **Prove it, if you want more.** Run `vergo setup` once to install Lean, then `vergo verify ./...`. It tries to prove your rules for every input. You write no Lean.
 
-After `vergo verify`, each rule is `proved`, `broken` with a failing input, `unproved` if Vergo found neither, or `blocked` if Vergo cannot model the code it calls. Vergo models [a subset of Go](docs/language-coverage.md). `vergo try` can often still test the rules that are blocked.
+After `vergo verify`, each rule is `proved`, `broken` with a failing input, `unproved` if Vergo found neither, or `blocked` if Vergo cannot model the code it calls. Vergo models [a subset of Go](docs/language-coverage.md), so expect blocked rules in real projects. They are still worth having: `vergo try` runs your real code and can often test them. `vergo rules` lists your rules and says which ones Vergo can model.
 
 The [guide to Go rules](docs/rules.md) covers these commands and how to avoid a rule that says too little.
 

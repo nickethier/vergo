@@ -85,7 +85,6 @@ func RuleLogged(s Store, o *Order) bool { return o == nil || Logged(s, o) == 0 }
 
 func RuleClosed(s Store) bool { return Closed(s) || s.Has("a") || true }
 
-// Refused: type assertion to an interface
 func RuleClosedMemory(s Store) bool { return !Closed(memory{s}) }
 
 func RuleKey(prefix string, parts []string, page int) bool {
