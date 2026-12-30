@@ -315,7 +315,7 @@ func readSize(r io.Reader) (uint32, error) {
 A reader of bytes in memory is a `*bytes.Reader`, a `*strings.Reader`, an `*io.LimitedReader` of one, or a struct of yours whose `Read` method only calls one of these.
 
 - The rule has to call a function that takes the bytes, such as `Parse(data []byte)`. Vergo does not know the reader of `readSize` on its own.
-- Each struct and each buffer that a call changes needs one name at a time. Vergo rejects `both(&c, &c)`, and a call that fills a buffer while another slice still uses its memory.
+- Each buffer that a call changes needs one name at a time. Vergo rejects a call that fills a buffer while another slice still uses its memory. A call such as `both(&c, &c)`, which gets one struct twice, works for some functions.
 - A rule can pass its own input as the buffer, as in `PutShelf(shelf, buf, off)`. That needs a type for the buffer that no other input can share memory with: Vergo rejects a rule that writes to one of two `[]byte` inputs, or to a `[]byte` beside an input of type `any`.
 - `io.ReadAll` with a limit and `binary.Read` for a struct are assumptions that reports name.
 - Vergo accepts functions with many reads one after the other, but often cannot prove a rule about them in time. Write rules about the parts first.
@@ -465,6 +465,15 @@ func RuleLimit(n int64) bool { return New().Limit(n).Name("all").limit == n }
 
 The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](milestones/milestone-69.md) has examples and proofs.
 
+Calls can also pass on the pointer to a struct that a function just made, and get other such pointers:
+
+```go
+req := NewMessage(7)
+resp := new(Message).ReplyTo(req).Note("late")
+```
+
+Both names of one struct then see each change. Every step has to return the same pointer on all paths: its receiver, one parameter, or a struct that it made. Vergo rejects a step that returns its receiver on one path and nil or another struct on the next, and two structs that extend one list. [Milestone 138](milestones/milestone-138.md) has examples and proofs.
+
 ## Pointers that may be nil
 
 A function or a [Go rule](rules.md) can read structs, numbers, Booleans and strings through pointers, also through pointer fields:
@@ -599,6 +608,8 @@ Vergo cannot know what `Get` does, so the model lets it return any `int` with an
 - An interface or function in the input of a rule is not nil. If your code leaves one out, as in `Service{}`, a call still counts as a panic.
 
 `time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract. `os.Getenv` and `os.LookupEnv` return any text, and any Boolean with it. Two reads of one variable can differ, because other code can change it in between. The model does not know that `os.LookupEnv` returns an empty text for a missing variable.
+
+In a rule, the functions of `math/rand` and `math/rand/v2` that return a number, such as `rand.IntN(n)`, `rand.N(d)` and `rand.Float64()`, return any number in the range that Go documents, a new one for each call. They panic if `n` is not positive. The report names this assumption. The methods of a `*rand.Rand`, `rand.Perm` and `rand.Shuffle` are rejected.
 
 An argument can be a number, a string, an error, an interface, or a struct or array of these. It can also be [a slice, map or pointer that the code is done with](#hand-over-a-list-map-or-pointer), [a function](#hand-over-a-function) or [a context](#contexts). For an argument of type `any`, as in `log.Info("sent", "id", id)`, Vergo has to see a plain value, such as a number or a string. A result can be a number, a string, a Boolean, an error, another interface with methods, an iterator, a slice, a struct of these or a pointer to one. Vergo rejects a result that is an array, map, channel, `any` or any other function, and a slice of slices or of errors.
 
@@ -759,6 +770,8 @@ A rule about `PriceAfter` covers every type that implements `Promotion`, a nil i
 Go leaves one way around the seal. Another package can embed an exported type, or the exported interface, and then replace the exported methods. Vergo looks for this in the packages of your module, except in tests, and rejects the call if it finds one. Otherwise the report says that Vergo assumes it for packages elsewhere. No assumption is needed if the types and the interface are all unexported.
 
 Vergo rejects a sealed interface if one of its types is generic, is declared inside a function, gets the called method from an embedded field, or holds a value of the same interface again.
+
+A struct can also get its methods from such an interface, as a `Job` that embeds a `schedule` does. Vergo follows `job.next(now)` if the code shows which value the field holds. A function that fills in the job can choose it on several paths. Vergo rejects a job whose schedule is another job, and code that changes the value behind the interface later. [Milestone 138](milestones/milestone-138.md) has examples and proofs.
 
 [Milestone 96](milestones/milestone-96.md) has examples and proofs.
 
@@ -956,6 +969,7 @@ for _, check := range checks { … }
 - A branch can assign another function to a variable, a parameter or a field, as in `if !ok { run = fallback }`.
 - A map can lead from constants or texts to functions. A call of a missing or `nil` function panics.
 - A package variable can hold a list, a table of rules or a map with functions, if the code of the package never changes it. The report lists it as an assumption.
+- A function can return the list, as in `for _, check := range policy.Checks()`, or a function that makes it. Such a function needs one place where it returns. Each call makes a new list.
 - Methods can add functions to a struct that the function made, as in `mux.Handle("size", size)` or `chain.Use(trim).Use(lower)`. The code can then only use its fields and call its methods. It cannot copy the struct, pass it to another function or use it in a function literal.
 
 Options often write to one struct. It can be a local variable, as in `opt(&f)` or `f.apply(opts)`, or the result of a function that returns the address of a new struct, or nil:
@@ -972,7 +986,7 @@ func InRange(key string, opts ...RangeOption) RangeQuery {
 
 [Milestone 140](milestones/milestone-140-results.md) has an example.
 
-A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. A list or map of functions that grows in a loop is rejected, and so is a function that comes back beside another result. [Milestone 94](milestones/milestone-94.md) and [Milestone 116](milestones/milestone-116.md) have examples and proofs.
+A function that takes any function, or that returns one or a list of them, cannot be modeled on its own. Write a rule about a call that says which function it is. A list or map of functions that grows in a loop is rejected, and so is a function that comes back beside another result. [Milestone 94](milestones/milestone-94.md), [Milestone 116](milestones/milestone-116.md) and [Milestone 138](milestones/milestone-138.md) have examples and proofs.
 
 ### Loop over an iterator
 
@@ -1017,7 +1031,7 @@ func ByPrice(items []Item) []Item {
 
 It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. A test shows that `sort.Slice` and `sort.SliceStable` run the same code. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
-The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. It can use `cmp.Compare` or `strings.Compare` for strings. Vergo does not translate the second one, which is assembly on most platforms. It assumes that the result is -1, 0 or 1 in the order of `<`, and the report says so. `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have no model. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
+The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. It can use `cmp.Compare` or `strings.Compare` for strings. Vergo does not translate the second one, which is assembly on most platforms. It assumes that the result is -1, 0 or 1 in the order of `<`, and the report says so. It can sort a part of the slice, as in `slices.Sort(xs[1:])`, if the comparison uses no variable around it. `sort.Sort` has no model. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
 
 Floating-point numbers sort in the order of `cmp.Less`, so every NaN comes first. The numbers 0 and -0 compare as equal, and so do any two NaNs, so the model says nothing about their order.
 
@@ -1038,6 +1052,32 @@ Vergo models `slices.Insert`, `slices.Compact` and `slices.CompactFunc` for elem
 These functions can change the list that they get. Vergo rejects code that reads the old list after the call, such as `b := slices.Insert(a, i, x)` followed by `a[i]`. Pass `slices.Clone(a)` if you still need `a`.
 
 [Milestone 132](milestones/milestone-132.md) has examples and proofs.
+
+### Helpers that change a list
+
+```go
+// addUnique uses the memory of its argument.
+func addUnique(days []int, day int) []int {
+	days = append(days, day)
+	slices.Sort(days)
+	return slices.Compact(days)
+}
+
+func Days(days []int, day int) []int { return addUnique(slices.Clone(days), day) }
+
+func RuleDaysSorted(days []int, day int) bool { return slices.IsSorted(Days(days, day)) }
+```
+
+A helper can change elements of a list that it gets, and return that list or nothing. The caller then reads the new elements. The helper can also be a method of a struct that holds the list, or get a part of the list, as in `fill(xs[2:])`. `copy(xs[i+1:], xs[i:])` works too, and so do other calls of `copy` that change a list of the function's own.
+
+Vergo rejects code if it cannot tell which list a name stands for:
+
+- Code that reads the list through a second name after the call, such as `ys := sorted(xs)` and then `xs[0]` when `sorted` returned a shorter list.
+- A call beside a read of the same list in one statement, such as `xs[0] + first(xs)`, where Go leaves the order open.
+- A helper that keeps the list in a struct or in a function value.
+- A rule that lets a helper change one of two inputs of the same type. The two could share memory.
+
+[Milestone 138](milestones/milestone-138.md) has examples and proofs.
 
 ### Read a table
 

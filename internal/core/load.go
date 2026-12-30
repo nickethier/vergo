@@ -192,7 +192,7 @@ func (g *graph) outside(f *ssa.Function, args ...types.Type) (*Program, error) {
 		return p, err
 	}
 	h := g.fresh()
-	h.rule, h.unknown, h.loggers = g.rule, f, usesLogger(f)
+	h.rule, h.unknown, h.loggers, h.plainCalls = g.rule, f, usesLogger(f), g.plainCalls
 	q, other := h.known(f, args...)
 	if other == nil {
 		return q, nil
@@ -221,8 +221,16 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 		if q, other := g.handedRoot(f); q != nil && other == nil {
 			return q, nil
 		}
-		if q, other := g.unfoldedRoot(f); q != nil && other == nil {
+		if q := g.listRoot(f, args, err); q != nil {
 			return q, nil
+		}
+		if p, err = g.withLists(f, err, args); err != nil {
+			p, err = g.withSmallSteps(f, err, args)
+		}
+		if err != nil {
+			if q, other := g.unfoldedRoot(f); q != nil && other == nil {
+				return q, nil
+			}
 		}
 	}
 	return p, err
@@ -437,6 +445,19 @@ func (g *graph) withInterfaces(f *ssa.Function, err error, args ...types.Type) (
 		if other == nil {
 			return q, nil
 		}
+		if apart := set.apartFromHolders(other); apart != nil {
+			again := g.fresh()
+			again.rule, again.pointers, again.variants, again.errors = g.rule, true, apart, h.errors
+			q, second := again.checked(f, args...)
+			if second == nil {
+				return q, nil
+			}
+			// The second error says more if it got past the field. It says less if the
+			// code needs the type that has the field.
+			if !strings.Contains(second.Error(), "of a type that has no model inside an interface") {
+				err, other = second, second
+			}
+		}
 		g.asksText = g.asksText || asksText(other)
 		// A result that has no model either says less than the instruction that
 		// made it.
@@ -613,6 +634,8 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 
 type graph struct {
 	copied      bool          // the root is a copy made by specialized
+	small       bool          // copies have code after branches in functions of its own, see long_branches.go
+	lists       bool          // copies follow calls that return lists of functions, see returned_lists.go
 	inlined     bool          // the copy has the code of functions that change a local struct, see repeats
 	owned       bool          // the root is in a package made by ownedRoot
 	zones       bool          // locations have a model, see time_zones.go
@@ -637,6 +660,7 @@ type graph struct {
 	skips       *skipSet
 	identities  bool                     // compare two errors of unknown type
 	texts       bool                     // Errors have messages, see error_texts.go.
+	plainCalls  bool                     // A copy of lastRoot failed for a call of one of plainCalls.
 	asksText    bool                     // A model without them failed for that reason.
 	askedNil    *bool                    // A model without nil failed for that reason.
 	nilLists    bool                     // Lists and maps can be nil, see nil_lists.go.

@@ -226,13 +226,28 @@ func (p *Program) sliceSummary(known map[*Program]*sliceSummary) (*sliceSummary,
 	}
 	o.tracked = extends || visitExpressions(p, func(e *Expr) bool { return buildsSlice(e) || e.Op == "substring" && isSequence(e.Type) })
 	err := o.analyze()
-	if err != nil && o.tracked {
-		if other, made := o.steadySlots(); other != nil {
-			q := newOwnership(other, known)
-			q.tracked, q.bounds, q.shown = o.tracked, o.bounds, o.shown
-			if q.analyze() == nil {
+	again := func(other *Program) *ownership {
+		q := newOwnership(other, known)
+		q.tracked, q.bounds, q.shown = o.tracked, o.bounds, o.shown
+		return q
+	}
+	steady := func(from *ownership) {
+		if other, made := from.steadySlots(); other != nil {
+			if q := again(other); q.analyze() == nil {
 				q.dropInputs(len(p.Inputs), made)
 				o, err = q, nil
+			}
+		}
+	}
+	if err != nil && o.tracked {
+		steady(o)
+	}
+	if err != nil && o.tracked {
+		if other := p.withoutUnread(); other != nil {
+			if q := again(other); q.analyze() == nil {
+				o, err = q, nil
+			} else {
+				steady(q)
 			}
 		}
 	}

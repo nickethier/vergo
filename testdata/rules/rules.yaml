@@ -5,6 +5,7 @@
 # Lost explains why a rule that the last release settled is meant to stay open.
 # Arm64 explains why Vergo refuses a rule on that processor only.
 rules:
+  - {name: RuleAbroadCostsMore, topic: structs that hold an interface}
   - {name: RuleAddUsageNoOverflow, topic: examples of real code}
   - {name: RuleAddUsedExact, topic: shifts and bit masks}
   - {name: RuleAddressEndsWithHost, topic: functions as values}
@@ -22,6 +23,11 @@ rules:
   - {name: RuleAmountOffExact, topic: interfaces}
   - {name: RuleAnnounceEach, topic: contexts and callbacks}
   - {name: RuleAnnounceNeedsSize, topic: contexts and callbacks}
+  - {name: RuleAnswerInquiryKeepsNumber, topic: chained calls}
+  - {name: RuleAnswerInquiryNeedsQuestion, topic: chained calls}
+  - {name: RuleAnswerIsSameMessage, topic: chained calls}
+  - {name: RuleAnswerKeepsOneQuestion, topic: chained calls, false: an answer repeats only the first question}
+  - {name: RuleAnswerRepeatsQuestion, topic: chained calls}
   - {name: RuleAnyBarcodeReadsBack, topic: binary messages, false: a barcode has only 24 bits}
   - {name: RuleAtoiItoa, topic: examples of real code}
   - {name: RuleAuditKeeps, topic: writing to a log}
@@ -69,6 +75,7 @@ rules:
   - {name: RuleCartAdd, topic: slices and loops}
   - {name: RuleCashCostsNothing, topic: functions as values}
   - {name: RuleCashCoversAll, topic: interfaces}
+  - {name: RuleCashWageRounded, topic: functions as values}
   - {name: RuleCeilPow2, topic: examples of real code}
   - {name: RuleCheapestIsLowest, topic: structs in loops}
   - {name: RuleCheckLabelAgrees, topic: byte readers}
@@ -122,6 +129,8 @@ rules:
   - {name: RuleDelayMedianInside, topic: sorting}
   - {name: RuleDelayParcelsCounted, topic: sorting}
   - {name: RuleDeliveredStays, topic: tables and map helpers}
+  - {name: RuleDeliveryDayAdded, topic: helpers that change a list}
+  - {name: RuleDeliveryDaysSorted, topic: helpers that change a list}
   - {name: RuleDepotClosed, topic: maps in structs}
   - {name: RuleDepotDirectLast, topic: maps in structs}
   - {name: RuleDepotLast, topic: maps in structs}
@@ -182,19 +191,27 @@ rules:
   - {name: RuleFirstPickupKnown, topic: lists of times}
   - {name: RuleFirstRawLenNonNegative, topic: examples of real code}
   - {name: RuleFirstWeightReadsFour, topic: binary messages}
+  - {name: RuleFirstWins, topic: random numbers, false: another customer can win}
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFormatVerb, topic: examples of real code}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
+  - {name: RuleFreightHasPrice, topic: structs that hold an interface}
   - {name: RuleFullStockIsAll, topic: standard library parsing}
   - {name: RuleGateHasDepot, topic: strings}
   - {name: RuleGateInRange, topic: strings}
   - {name: RuleGetUserOrError, topic: structs in loops}
   - {name: RuleGetenv, topic: examples of real code}
+  - {name: RuleGiftBoxHidesBag, topic: shifts and bit masks}
+  - {name: RuleGiftCheap, topic: shifts and bit masks, false: a gift with everything but the bag costs 41.20}
+  - {name: RuleGiftCodesCutOff, topic: shifts and bit masks}
   - {name: RuleGiftMessageFirstProblem, topic: functions as values}
   - {name: RuleGiftMessageFits, topic: functions as values}
   - {name: RuleGiftMessageGreeting, topic: functions as values}
   - {name: RuleGiftMessageLimit, topic: functions as values}
+  - {name: RuleGiftPaperPrice, topic: shifts and bit masks}
+  - {name: RuleGiftPriceNotNegative, topic: shifts and bit masks}
+  - {name: RuleGiftShelfEmpty, topic: shifts and bit masks}
   - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
   - {name: RuleGreetingNamesGuest, topic: generic types}
@@ -223,6 +240,8 @@ rules:
   - {name: RuleInStockMeansAll, topic: slices and loops}
   - {name: RuleIndexFieldsNotEmpty, topic: slices and loops}
   - {name: RuleIndexRuneSplit, topic: examples of real code}
+  - {name: RuleInsertKeepsLength, topic: helpers that change a list}
+  - {name: RuleInsertedNameFound, topic: helpers that change a list}
   - {name: RuleInsistNever, topic: unknown dependencies}
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
   - {name: RuleInterfaceAssert, topic: examples of real code}
@@ -302,6 +321,7 @@ rules:
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleNewDeploy, topic: maps in structs}
   - {name: RuleNewLimiterIsFree, topic: constructors}
+  - {name: RuleNewNudgeGoesOut, topic: structs that hold an interface}
   - {name: RuleNewPassValid, topic: times}
   - {name: RuleNewSpan2, topic: examples of real code}
   - {name: RuleNextFlagIsSet, topic: examples of real code}
@@ -312,6 +332,7 @@ rules:
   - {name: RuleNoFeesNoCharge, topic: maps in structs}
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
+  - {name: RuleNoNightForMinors, topic: functions as values}
   - {name: RuleNoRolesNoEntry, topic: generic types}
   - {name: RuleNoTopicsReplaceTopics, topic: nil lists and maps}
   - {name: RuleNoTopicsUsesOthers, topic: nil lists and maps, false: a customer can choose an empty list of topics}
@@ -319,6 +340,8 @@ rules:
   - {name: RuleNoteLength, topic: byte readers}
   - {name: RuleNoteText, topic: byte readers}
   - {name: RuleNoteWithinLimit, topic: binary messages}
+  - {name: RuleNudgeKeepsLimit, topic: structs that hold an interface}
+  - {name: RuleNudgeWithoutRhythmStays, topic: structs that hold an interface}
   - {name: RuleNumberSwitchesOn, topic: strings}
   - {name: RuleOfferInRange, topic: unknown dependencies}
   - {name: RuleOncePerMomentSameLength, topic: insert and compact, false: two equal times in a row become one}
@@ -328,6 +351,7 @@ rules:
   - {name: RuleOpenAllDay, topic: dates in time zones}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOpenOrClosed, topic: dates in time zones}
+  - {name: RuleOpeningDaysInMonth, topic: helpers that change a list}
   - {name: RuleOpensInZone, topic: dates in time zones}
   - {name: RuleOrderDateFixed, topic: strings, false: a year can have more than four digits}
   - {name: RuleOrderDateLength, topic: strings}
@@ -342,6 +366,7 @@ rules:
   - {name: RuleOweKeepsAmounts, topic: lists changed in place}
   - {name: RuleOweTwiceOneEntry, topic: lists changed in place}
   - {name: RuleOwnerIsSet, topic: maps in structs}
+  - {name: RuleOwnerStaysFirst, topic: helpers that change a list}
   - {name: RuleOwnersLength, topic: generic types}
   - {name: RulePackedNames, topic: binary messages}
   - {name: RulePackedWeightReadsBack, topic: binary messages}
@@ -409,6 +434,10 @@ rules:
   - {name: RuleQueryBrand, topic: strings}
   - {name: RuleQueryExcludes, topic: strings}
   - {name: RuleQueryFieldKnown, topic: strings}
+  - {name: RuleQueryFitsBounds, topic: chained calls}
+  - {name: RuleQueryLimitInRange, topic: chained calls}
+  - {name: RuleQueryRangeOrder, topic: chained calls}
+  - {name: RuleQueryText, topic: chained calls}
   - {name: RuleQueryTextShorter, topic: strings}
   - {name: RuleQueryWordsNotShort, topic: slices and loops, false: a word can have one letter}
   - {name: RuleQueryWordsUseful, topic: slices and loops}
@@ -447,8 +476,12 @@ rules:
   - {name: RuleRecordKeyReadsAnyKind, topic: strings, false: a kind with a slash is cut at its own slash}
   - {name: RuleRecordKeyReadsBack, topic: strings}
   - {name: RuleRecordKeyRebuilt, topic: strings}
+  - {name: RuleRedeliveryEnds, topic: random numbers}
+  - {name: RuleRedeliveryPauseInRange, topic: random numbers}
+  - {name: RuleRedeliverySamePause, topic: random numbers, false: two pauses can differ}
   - {name: RuleRefundAlwaysWorks, topic: structs in fields, false: the drawer holds too little}
   - {name: RuleRefundCounted, topic: structs in fields}
+  - {name: RuleRefusedHasNoAnswer, topic: chained calls}
   - {name: RuleRefusedRefundChangesNothing, topic: structs in fields}
   - {name: RuleRegIdempotent, topic: examples of real code}
   - {name: RuleRegexGlobal, topic: examples of real code}
@@ -457,6 +490,8 @@ rules:
   - {name: RuleRegionKeepsSales, topic: maps that a function builds}
   - {name: RuleRemaining, topic: pointer methods}
   - {name: RuleReminderSentOnce, topic: times, false: the interval can be zero}
+  - {name: RuleRenameKeepsLength, topic: helpers that change a list}
+  - {name: RuleRenameLeavesOld, topic: helpers that change a list}
   - {name: RuleRenewStartsNow, topic: times}
   - {name: RuleRenumbered, topic: unknown dependencies}
   - {name: RuleReserveNotMore, topic: unknown dependencies}
@@ -479,6 +514,9 @@ rules:
   - {name: RuleRoleRevoke, topic: maps in structs}
   - {name: RuleRolesHasFirst, topic: slices and loops}
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
+  - {name: RuleRotaInOrder, topic: helpers that change a list}
+  - {name: RuleRotaKeepsHours, topic: helpers that change a list, false: the limit can cut the hours}
+  - {name: RuleRotaKeyJoins, topic: helpers that change a list}
   - {name: RuleRunClientNonNeg, topic: examples of real code}
   - {name: RuleSafeNotNegative, topic: objects with a lock or a map}
   - {name: RuleSafePaysAll, topic: objects with a lock or a map, false: the cash can be negative}
@@ -491,6 +529,7 @@ rules:
   - {name: RuleSamePriceCounts, topic: sorting}
   - {name: RuleSamePrices, topic: sorting}
   - {name: RuleSameRoles, topic: generic types}
+  - {name: RuleSampleNoneOrAll, topic: random numbers}
   - {name: RuleScalesEmpty, topic: iterators}
   - {name: RuleScanAdds, topic: functions as values}
   - {name: RuleScanReturn, topic: functions as values}
@@ -532,6 +571,11 @@ rules:
   - {name: RuleShelfShortens, topic: slices and loops}
   - {name: RuleShelfSlotsDiffer, topic: shifts and bit masks}
   - {name: RuleShelfStartsWithName, topic: text built in pieces}
+  - {name: RuleShiftBreakChecked, topic: functions as values}
+  - {name: RuleShiftStartInRange, topic: functions as values}
+  - {name: RuleShiftStartMissing, topic: functions as values}
+  - {name: RuleShiftStartsDiffer, topic: functions as values, false: two shifts can start at the same time}
+  - {name: RuleShiftStartsInOrder, topic: functions as values}
   - {name: RuleShipKeepsPrice, topic: contexts and callbacks}
   - {name: RuleShipNeedsItems, topic: contexts and callbacks}
   - {name: RuleShipStoresItems, topic: contexts and callbacks, false: the store can return without calling the function}
@@ -548,6 +592,8 @@ rules:
   - {name: RuleSlipKeepsLines, topic: structs in loops}
   - {name: RuleSlogValue, topic: examples of real code}
   - {name: RuleSlotLength, topic: lists changed in place}
+  - {name: RuleSlowingNudgeDoubles, topic: structs that hold an interface, false: the limit can be shorter than twice the first wait}
+  - {name: RuleSlowingNudgeStarts, topic: structs that hold an interface}
   - {name: RuleSmallWeight, topic: byte readers}
   - {name: RuleSortFloats, topic: examples of real code}
   - {name: RuleSortedPricesTwice, topic: sorting}
@@ -566,6 +612,7 @@ rules:
   - {name: RuleStampsInOrder, topic: binary messages}
   - {name: RuleStampsMissing, topic: binary messages}
   - {name: RuleStarsLength, topic: text built in pieces}
+  - {name: RuleSteadyNudgeWaits, topic: structs that hold an interface}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleStockNamesComplete, topic: tables and map helpers}
   - {name: RuleStockNamesKnown, topic: tables and map helpers}
@@ -671,6 +718,7 @@ rules:
   - {name: RuleWeightClassGrows, topic: package variables}
   - {name: RuleWeightClassInRange, topic: package variables}
   - {name: RuleWindowInOrder, topic: strings}
+  - {name: RuleWinnerTakesPart, topic: random numbers}
   - {name: RuleWishAdded, topic: slices and loops}
   - {name: RuleWithTaxLength, topic: slices and loops}
   - {name: RuleWithdrawNeverNegative, topic: pointer methods}

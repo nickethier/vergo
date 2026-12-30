@@ -422,3 +422,13 @@ func (v *view) expression(e *Expr) string {
 	}
 	return bin("Vergo.wrap", r, val(m))
 }
+
+// stated is x, which quotedTerm made from the list e, for a place that asks for
+// its length. Lean has to know its type before it reads a call that gets one
+// argument at a time.
+func (v *view) stated(e *Expr, x string) string {
+	if (e.Op == "call" || e.Op == "extract") && strings.HasPrefix(x, "(Vergo.value ") && strings.Contains(x, "(.binary (fun f x => f x) ") {
+		return par(x + " : " + v.leanType(e.Type))
+	}
+	return x
+}

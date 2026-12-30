@@ -43,7 +43,6 @@ func TestHeldSliceBoundary(t *testing.T) {
 		"Shared":       "may have overwritten",
 		"Snapshot":     "may have overwritten",
 		"Tail":         "may have overwritten",
-		"Returned":     "something else may reach",
 		"Twice":        "may have overwritten",
 		"Through":      "may have overwritten",
 		"Address":      "a store may have overwritten",

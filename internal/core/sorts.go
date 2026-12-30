@@ -253,7 +253,16 @@ func (u *copyUnit) sorted(s ast.Stmt) ast.Stmt {
 		}
 	}()
 	list := ast.Unparen(call.Args[0])
-	if !isPath(info, list) {
+	var part *typedPart // a list with the elements of a part, see window_copies.go
+	var before, after []ast.Stmt
+	if _, cut := list.(*ast.SliceExpr); cut && u.c.more.lists && !sorters[name].places && u.ownComparison(call) {
+		w, bounds := u.windowOf(list)
+		if w == nil {
+			return nil
+		}
+		first, own, last := u.ownPart(w)
+		part, before, after = &own, append(bounds, first), last
+	} else if !isPath(info, list) {
 		u.fail(list.Pos(), name+" of a slice that is not a variable or a field")
 	}
 	t := u.typ(info.TypeOf(list), list.Pos())
@@ -275,11 +284,23 @@ func (u *copyUnit) sorted(s ast.Stmt) ast.Stmt {
 	} else if len(call.Args) == 2 {
 		less = u.mustValue(call.Args[1], false)
 	}
-	target := u.expr(list)
+	var target ast.Expr
+	if part != nil {
+		target = part.make()
+		old := u.ready
+		u.ready = map[ast.Expr]ast.Expr{call.Args[0]: part.make()}
+		defer func() { u.ready = old }()
+	} else {
+		target = u.expr(list)
+	}
 	fn, args := u.bindSort(value, call, less)
 	result := &ast.CallExpr{Fun: fn, Lparen: call.Lparen, Args: args, Rparen: call.Rparen}
 	u.c.info.Types[result] = types.TypeAndValue{Type: t}
-	return &ast.AssignStmt{Lhs: []ast.Expr{target}, TokPos: call.Pos(), Tok: token.ASSIGN, Rhs: []ast.Expr{result}}
+	set := &ast.AssignStmt{Lhs: []ast.Expr{target}, TokPos: call.Pos(), Tok: token.ASSIGN, Rhs: []ast.Expr{result}}
+	if part == nil {
+		return set
+	}
+	return &ast.BlockStmt{Lbrace: call.Pos(), List: append(append(before, set), after...), Rbrace: call.End()}
 }
 
 // bindSort is bindCopy with a comparison that is already known.

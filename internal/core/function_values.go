@@ -22,7 +22,7 @@ func (u *copyUnit) mustValue(e ast.Expr, held bool) *functionValue {
 func (u *copyUnit) mustList(e ast.Expr) *functionVar {
 	l := u.list(e)
 	if l == nil {
-		u.fail(e.Pos(), "Vergo cannot tell which functions are in this list")
+		u.fail(e.Pos(), unknownList)
 	}
 	return l
 }
@@ -253,6 +253,9 @@ func (u *copyUnit) argument(e ast.Expr, t types.Type) capture {
 		return capture{typ: t, expr: func() ast.Expr { return x }}
 	}
 	e = ast.Unparen(e)
+	if p := u.targets[e]; p != nil {
+		return u.addressOf(p, e.Pos())
+	}
 	if part := u.passed(e); part != nil {
 		return capture{typ: t, part: part, expr: func() ast.Expr { return u.c.partPointer(part, e.Pos()) }}
 	}
@@ -263,7 +266,7 @@ func (u *copyUnit) argument(e ast.Expr, t types.Type) capture {
 		if p := u.pointees[u.src.info.Uses[id]]; p != nil {
 			return u.addressOf(p, id.Pos())
 		}
-		if v, ok := u.src.info.Uses[id].(*types.Var); ok && u.known[v] == nil && u.refs[v] == nil && u.splits[v] == nil && u.around(v) && !u.uses.shared[v] && u.states[v].state == nil {
+		if v, ok := u.src.info.Uses[id].(*types.Var); ok && u.known[v] == nil && u.refs[v] == nil && u.splits[v] == nil && u.around(v) && !u.uses.shared[v] && u.states[v].state == nil && !u.names[v].isField() {
 			p := u.variable(v)
 			return capture{typ: p.Type(), stable: true, from: p, expr: func() ast.Expr { return u.c.use(p, id.Pos()) }}
 		}
@@ -375,7 +378,7 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 		case f.known != nil:
 			v.captures = append(v.captures, f.known.captures()...)
 		case f.state != nil:
-			v.captures = append(v.captures, u.stateAddress(stateRef{f.state, f.from.(*types.Var)}, lit.Pos()))
+			v.captures = append(v.captures, u.stateAddress(stateRef{state: f.state, from: f.from.(*types.Var)}, lit.Pos()))
 		case u.refs[f.from] != nil:
 			v.captures = append(v.captures, u.captured(u.refs[f.from]))
 		case f.byRef:
@@ -583,6 +586,9 @@ func (u *copyUnit) list(e ast.Expr) *functionVar {
 	case *ast.CallExpr:
 		if info.Types[x.Fun].IsType() {
 			return u.list(x.Args[0])
+		}
+		if l := u.returnedList(x); l != nil {
+			return l
 		}
 		id, ok := ast.Unparen(x.Fun).(*ast.Ident)
 		if t := info.TypeOf(x); !ok || !isFunctionList(t) && !isStructList(t) {

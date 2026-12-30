@@ -38,11 +38,18 @@ type outlineCode struct {
 	u        *copyUnit
 	free     []*types.Var // variables from around it
 	assigned []*types.Var
-	exits    []*types.Label // where it can go, other than to its end. A return is nil.
-	results  []types.Type   // of the function around it
+	exits    []outlineExit // where it can go, other than to its end
+	results  []types.Type  // of the function around it
 	leaves   map[ast.Stmt]int
 	uses     map[*types.Var][]*ast.Ident
+	tuple    bool // It returns all results of one call.
 	ok       bool
+}
+
+// outlineExit is a return, a break or a continue. The last two can have a label.
+type outlineExit struct {
+	tok token.Token
+	to  *types.Label
 }
 
 // outlinePass is outlineStmts for one pass of a loop. The model has the text of
@@ -59,6 +66,12 @@ func (u *copyUnit) outlineStmts(list []ast.Stmt, at ast.Node, most int) []ast.St
 	o := &outlineCode{u: u, leaves: map[ast.Stmt]int{}, uses: map[*types.Var][]*ast.Ident{}, ok: len(u.gives) == 0 && !u.returns && !u.unfollowed}
 	o.read(list)
 	if !o.ok || len(o.assigned) > most {
+		return list
+	}
+	if last, ok := list[len(list)-1].(*ast.ReturnStmt); ok && u.c.small && len(o.exits) == 1 && o.exits[0].tok == token.RETURN && len(o.results) != 0 {
+		return o.rest(list, at.Pos(), last.End())
+	}
+	if o.tuple {
 		return list
 	}
 	return o.call(list, at.Pos(), at.End())
@@ -101,6 +114,11 @@ func (o *outlineCode) read(list []ast.Stmt) {
 			return
 		}
 		id, ok := ast.Unparen(e).(*ast.Ident)
+		if o.u.c.small && !ok {
+			// A field of a struct or an element of an array in a variable.
+			id = storedVariable(info, e)
+			ok = id != nil
+		}
 		if !ok {
 			o.ok = false // Something outside could share what it changes.
 			return
@@ -155,14 +173,15 @@ func (o *outlineCode) read(list []ast.Stmt) {
 				return
 			}
 			o.results = o.u.resultTypes()
-			o.ok = o.ok && len(x.Results) == len(o.results)
-			o.leave(x, nil)
+			o.tuple = o.tuple || len(x.Results) == 1 && len(o.results) > 1
+			o.ok = o.ok && (len(x.Results) == len(o.results) || o.tuple)
+			o.leave(x, outlineExit{tok: token.RETURN})
 		}
 	})
 	o.jumps(list, defined)
 }
 
-func (o *outlineCode) leave(s ast.Stmt, to *types.Label) {
+func (o *outlineCode) leave(s ast.Stmt, to outlineExit) {
 	i := slices.Index(o.exits, to)
 	if i < 0 {
 		i = len(o.exits)
@@ -189,15 +208,20 @@ func (o *outlineCode) jumps(list []ast.Stmt, defined map[types.Object]bool) {
 				}
 			case *ast.BranchStmt:
 				if x.Label == nil {
-					o.ok = o.ok && (x.Tok == token.CONTINUE && loop || x.Tok != token.CONTINUE && other)
+					if x.Tok == token.CONTINUE && loop || x.Tok != token.CONTINUE && other {
+						break
+					}
+					if o.ok = o.ok && o.u.c.small && x.Tok != token.FALLTHROUGH; o.ok {
+						o.leave(x, outlineExit{tok: x.Tok})
+					}
 					break
 				}
 				to, _ := o.u.c.info.Uses[x.Label].(*types.Label)
 				if defined[to] {
 					break
 				}
-				if o.ok = o.ok && x.Tok == token.BREAK && to != nil; o.ok {
-					o.leave(x, to)
+				if o.ok = o.ok && (x.Tok == token.BREAK || x.Tok == token.CONTINUE && o.u.c.small) && to != nil; o.ok {
+					o.leave(x, outlineExit{x.Tok, to})
 				}
 			}
 			return o.ok
@@ -252,27 +276,31 @@ func (u *copyUnit) resultTypes() []types.Type {
 	return out
 }
 
+// rest declares the function for code that always ends by returning.
+func (o *outlineCode) rest(list []ast.Stmt, pos, end token.Pos) []ast.Stmt {
+	inside := map[*types.Var]*types.Var{}
+	for _, v := range o.free {
+		inside[v] = types.NewParam(pos, o.u.pkg.pkg, v.Name(), v.Type())
+		for _, id := range o.uses[v] {
+			o.u.c.info.Uses[id] = inside[v]
+		}
+	}
+	call := o.declare(list, inside, o.results, pos, end)
+	return []ast.Stmt{&ast.ReturnStmt{Return: pos, Results: []ast.Expr{call}}}
+}
+
 // call declares the function and returns statements that call it.
 func (o *outlineCode) call(list []ast.Stmt, pos, end token.Pos) []ast.Stmt {
 	u, c := o.u, o.u.c
-	params, results := &ast.FieldList{Opening: pos, Closing: pos}, &ast.FieldList{}
-	unnamed := func() *ast.Field { return &ast.Field{Type: &ast.Ident{NamePos: pos, Name: "_"}} }
-	var in, out []*types.Var
-	var args []ast.Expr
 	inside := map[*types.Var]*types.Var{}
 	for _, v := range o.free {
-		p := types.NewParam(pos, u.pkg.pkg, v.Name(), v.Type())
-		inside[v], in = p, append(in, p)
-		params.List = append(params.List, &ast.Field{Names: []*ast.Ident{c.definition(p)}, Type: &ast.Ident{NamePos: pos, Name: "_"}})
-		args = append(args, c.use(v, pos))
+		inside[v] = types.NewParam(pos, u.pkg.pkg, v.Name(), v.Type())
 		for _, id := range o.uses[v] {
-			c.info.Uses[id] = p
+			c.info.Uses[id] = inside[v]
 		}
 	}
-	add := func(t types.Type) {
-		out = append(out, types.NewVar(pos, u.pkg.pkg, "", t))
-		results.List = append(results.List, unnamed())
-	}
+	var out []types.Type
+	add := func(t types.Type) { out = append(out, t) }
 	var left []ast.Expr
 	fresh := false
 	variable := func(name string, t types.Type) *types.Var {
@@ -295,7 +323,7 @@ func (o *outlineCode) call(list []ast.Stmt, pos, end token.Pos) []ast.Stmt {
 		add(v.Type())
 	}
 	var returned []*types.Var
-	if slices.Contains(o.exits, nil) {
+	if slices.Contains(o.exits, outlineExit{tok: token.RETURN}) {
 		for _, t := range o.results {
 			returned = append(returned, variable("returned", t))
 		}
@@ -323,23 +351,9 @@ func (o *outlineCode) call(list []ast.Stmt, pos, end token.Pos) []ast.Stmt {
 	}
 	body := o.leaving(list, leave)
 	body = append(body, leave(0, nil, end))
-	fn := types.NewFunc(pos, u.pkg.pkg, u.pkg.unique(u.name+"_part"), types.NewSignatureType(nil, nil, nil, types.NewTuple(in...), types.NewTuple(out...), false))
-	decl := &ast.FuncDecl{Name: c.definition(fn), Type: &ast.FuncType{Func: pos, Params: params, Results: results}, Body: &ast.BlockStmt{Lbrace: pos, List: body, Rbrace: end}}
-	for p := u; p != nil; p = p.inside {
-		if p.mixed {
-			decl.Doc = mixedSource
-		}
-	}
-	c.add(u.pkg, u.src, u.decl, decl)
-	call := &ast.CallExpr{Fun: c.use(fn, pos), Lparen: pos, Args: args, Rparen: pos}
-	switch len(out) {
-	case 0:
-		c.info.Types[call] = types.TypeAndValue{Type: types.NewTuple()}
+	call := o.declare(body, inside, out, pos, end)
+	if len(out) == 0 {
 		return []ast.Stmt{&ast.ExprStmt{X: call}}
-	case 1:
-		c.info.Types[call] = types.TypeAndValue{Type: out[0].Type()}
-	default:
-		c.info.Types[call] = types.TypeAndValue{Type: types.NewTuple(out...)}
 	}
 	tok := token.ASSIGN
 	if fresh {
@@ -348,14 +362,18 @@ func (o *outlineCode) call(list []ast.Stmt, pos, end token.Pos) []ast.Stmt {
 	done := []ast.Stmt{&ast.AssignStmt{Lhs: left, TokPos: pos, Tok: tok, Rhs: []ast.Expr{call}}}
 	for i, to := range o.exits {
 		var s ast.Stmt
-		if to == nil {
+		if to.tok == token.RETURN {
 			r := &ast.ReturnStmt{Return: pos}
 			for _, v := range returned {
 				r.Results = append(r.Results, c.use(v, pos))
 			}
 			s = r
 		} else {
-			s = &ast.BranchStmt{TokPos: pos, Tok: token.BREAK, Label: c.use(to, pos)}
+			b := &ast.BranchStmt{TokPos: pos, Tok: to.tok}
+			if to.to != nil {
+				b.Label = c.use(to.to, pos)
+			}
+			s = b
 		}
 		here := ast.Expr(c.use(at, pos))
 		if len(o.exits) > 1 {
@@ -364,6 +382,38 @@ func (o *outlineCode) call(list []ast.Stmt, pos, end token.Pos) []ast.Stmt {
 		done = append(done, &ast.IfStmt{If: pos, Cond: here, Body: &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{s}, Rbrace: end}})
 	}
 	return done
+}
+
+// declare adds a function with this body to the copy and returns a call of it.
+func (o *outlineCode) declare(body []ast.Stmt, inside map[*types.Var]*types.Var, out []types.Type, pos, end token.Pos) *ast.CallExpr {
+	u, c := o.u, o.u.c
+	params, results := &ast.FieldList{Opening: pos, Closing: pos}, &ast.FieldList{}
+	typ := func() ast.Expr { return &ast.Ident{NamePos: pos, Name: "_"} }
+	var in, given []*types.Var
+	var args []ast.Expr
+	for _, v := range o.free {
+		in = append(in, inside[v])
+		params.List = append(params.List, &ast.Field{Names: []*ast.Ident{c.definition(inside[v])}, Type: typ()})
+		args = append(args, c.use(v, pos))
+	}
+	for _, t := range out {
+		given = append(given, types.NewVar(pos, u.pkg.pkg, "", t))
+		results.List = append(results.List, &ast.Field{Type: typ()})
+	}
+	fn := types.NewFunc(pos, u.pkg.pkg, u.pkg.unique(u.name+"_part"), types.NewSignatureType(nil, nil, nil, types.NewTuple(in...), types.NewTuple(given...), false))
+	decl := &ast.FuncDecl{Name: c.definition(fn), Type: &ast.FuncType{Func: pos, Params: params, Results: results}, Body: &ast.BlockStmt{Lbrace: pos, List: body, Rbrace: end}}
+	for p := u; p != nil; p = p.inside {
+		if p.mixed {
+			decl.Doc = mixedSource
+		}
+	}
+	c.add(u.pkg, u.src, u.decl, decl)
+	call := &ast.CallExpr{Fun: c.use(fn, pos), Lparen: pos, Args: args, Rparen: pos}
+	c.info.Types[call] = types.TypeAndValue{Type: types.NewTuple(given...)}
+	if len(given) == 1 {
+		c.info.Types[call] = types.TypeAndValue{Type: given[0].Type()}
+	}
+	return call
 }
 
 // leaving replaces the statements that go to code outside of the list.

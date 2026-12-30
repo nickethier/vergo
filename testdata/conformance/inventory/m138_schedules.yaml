@@ -1,0 +1,5 @@
+next-run: {challenges: [forgets-last-run]}
+first-problem: {challenges: [limit-too-large]}
+joined: {challenges: [wrong-order]}
+record-types: {challenges: [same-bit]}
+answered: {challenges: [all-questions]}

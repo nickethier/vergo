@@ -71,6 +71,9 @@ type copier struct {
 	reads     []string                // variables of Go's library, see elementCalls
 	locks     bool                    // The copy leaves out calls of Lock and Unlock, see locks.go.
 	slices    bool                    // The copy has code of slice_sources.go.
+	stays     bool                    // An expression calls a function that changes a local struct.
+	small     bool                    // It moves code to functions of its own, see long_branches.go.
+	lists     bool                    // It follows calls that return lists of functions, see returned_lists.go.
 }
 
 // copyPackage holds the copies of functions of one package.
@@ -105,7 +108,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args
 	}
 	table := g.errors.sources
 	src, decl := table.declaration(obj)
-	if decl == nil || !table.needsCopy(obj, generic) && !more.help(table.reason(obj)) && !(g.unknown != nil && table.reason(obj).contexts) {
+	if decl == nil || !table.needsCopy(obj, generic) && !more.help(table.reason(obj)) && !more.owned && !(g.small && table.reason(obj).branches) && !(g.unknown != nil && table.reason(obj).contexts) {
 		return nil, about, nil
 	}
 	var unlocked map[*types.Func]bool
@@ -116,7 +119,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args
 	}
 	c := &copier{
 		unlocked: unlocked, outlines: outlineSites{on: outlines},
-		unknown: g.unknown != nil, shares: more.shares,
+		unknown: g.unknown != nil, shares: more.shares, lists: g.lists, small: g.small,
 		table: table, fset: f.Prog.Fset, generic: generic, more: more,
 		info:     newInfo(),
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
@@ -128,6 +131,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args
 	}
 	defer func() {
 		about.locks, about.slices, about.reserves, about.shares = c.locks, c.slices, c.reserves, c.sharing
+		about.stays = c.stays
 		about.large, about.reads = c.outlines.wanted(), c.reads
 		about.variables = slices.Sorted(maps.Keys(c.variables))
 		if about.first = c.element; c.refused != nil {
@@ -254,7 +258,12 @@ func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func, a
 	if decl.Recv != nil {
 		out.Recv = u.copied(decl.Recv).(*ast.FieldList)
 	}
+	var lists []ast.Stmt
+	if c.more.owned {
+		lists = u.ownLists(obj)
+	}
 	out.Body = u.whole(decl.Body)
+	out.Body.List = append(lists, out.Body.List...)
 	u.mark(out)
 	c.add(p, src, decl, out)
 	return fn
@@ -525,7 +534,7 @@ func (u *copyUnit) call(v *functionValue, e *ast.CallExpr) ast.Expr {
 	}
 	u.retype(e, out)
 	if t := u.c.info.Types[out]; holdsFunctions(t.Type) {
-		u.fail(e.Pos(), "a function that is returned is used in a way that Vergo does not follow")
+		u.fail(e.Pos(), unfollowedResult)
 	} else if tuple, ok := t.Type.(*types.Tuple); ok && slices.ContainsFunc(tupleTypes(tuple), holdsFunctions) {
 		u.fail(e.Pos(), "a function is returned beside another result")
 	}
@@ -579,7 +588,7 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 // copies reports whether to call a copy of f instead of f.
 func (u *copyUnit) copies(f *types.Func) bool {
 	if sameModule(u.pkg.pkg, f.Pkg()) {
-		return u.c.more.help(u.c.table.reason(f)) || u.c.table.needsCopy(f, u.c.generic) || u.c.unknown && u.c.table.reason(f).contexts
+		return u.c.more.help(u.c.table.reason(f)) || u.c.small && u.c.table.reason(f).branches || u.c.table.needsCopy(f, u.c.generic) || u.c.unknown && u.c.table.reason(f).contexts
 	}
 	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts || reservesTexts(f.Pkg()) && u.c.table.reason(f).reserves || libraryCopy(f)
 }
@@ -653,6 +662,8 @@ type slot struct {
 	// The rest is for code that goes inline.
 	from   types.Object // the parameter in the source
 	points *types.Var   // what the argument points to, if that is a variable
+	list   *listName    // see sameList
+	window *listWindow  // see windowArgument
 }
 
 func (u *copyUnit) bindCopy(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr, *types.Signature) {
@@ -740,6 +751,9 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 			}}
 			if inline && names.recv != nil {
 				s.from, s.points = code.src.info.Defs[names.recv], c.pointee()
+				if fun, ok := callee(e).(*ast.SelectorExpr); ok {
+					s.list = u.sameList(code, s.from, e, fun.X)
+				}
 			}
 			slots = append(slots, s)
 		}
@@ -865,10 +879,16 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 			slots = append(slots, u.partSlots(part, from, code.src, code.decl, e.Pos())...)
 			continue
 		}
+		if inline {
+			if w := u.windowArgument(code, from, e, e.Args[i]); w != nil {
+				slots = append(slots, slot{typ: p.Type(), set: set, name: name, window: w})
+				continue
+			}
+		}
 		x := u.argument(e.Args[i], p.Type())
 		s := slot{typ: p.Type(), expr: x.expr, stable: x.stable, ref: x.ref, set: set, name: name}
 		if inline {
-			s.from, s.points = from, x.pointee()
+			s.from, s.points, s.list = from, x.pointee(), u.sameList(code, from, e, e.Args[i])
 		}
 		slots = append(slots, s)
 	}
@@ -1026,7 +1046,7 @@ func (cp *functionCopy) emit() {
 	cp.started = true
 	_, body := cp.source()
 	if slices.ContainsFunc(cp.results, func(v *types.Var) bool { return holdsFunctions(v.Type()) }) {
-		cp.unit.fail(cp.unit.node.Pos(), "a function that is returned is used in a way that Vergo does not follow")
+		cp.unit.fail(cp.unit.node.Pos(), unfollowedResult)
 	}
 	out := cp.unit.whole(body)
 	if len(cp.unit.gives) != 0 {
