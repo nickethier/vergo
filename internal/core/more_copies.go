@@ -99,7 +99,12 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 		if more.orders && !(overMaps && r.orders) || more.flat && !more.chains && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) || more.calls && !stays {
 			continue
 		}
-		if more.chains && !(r.chains && (lent || written) && !samePointers(obj.Signature().Results())) {
+		if more.chains && !(r.chains && (lent || written)) {
+			continue
+		}
+		// Inlining a call in a return statement can also turn two names
+		// for one pointer into two independent results.
+		if (more.calls || more.chains) && samePointers(obj.Signature().Results()) {
 			continue
 		}
 		more.inputs = more.flat && inputs

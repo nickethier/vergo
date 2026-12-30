@@ -56,3 +56,18 @@ func TestFilledListIsSmall(t *testing.T) {
 		t.Errorf("the model has %d bytes", len(model))
 	}
 }
+
+// The method returns a slice before the next call writes through its receiver.
+// Both names must still see that write after inlining and after replay.
+func TestReturnedSliceSeesWrite(t *testing.T) {
+	for _, arch := range []string{"386", "amd64"} {
+		t.Setenv("GOARCH", arch)
+		p := evalLoad(t, "../../testdata/conformance/m95_held", ".", "Returned")
+		q, _ := replayModel(t, p)
+		for _, model := range []*core.Program{p, q} {
+			for _, v := range []uint64{0, 1, 2, 8, ^uint64(0)} {
+				checkEval(t, model, []core.Value{{Word: v}}, nil, v|2)
+			}
+		}
+	}
+}
