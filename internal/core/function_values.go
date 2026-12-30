@@ -263,7 +263,7 @@ func (u *copyUnit) argument(e ast.Expr, t types.Type) capture {
 		if p := u.pointees[u.src.info.Uses[id]]; p != nil {
 			return u.addressOf(p, id.Pos())
 		}
-		if v, ok := u.src.info.Uses[id].(*types.Var); ok && u.known[v] == nil && u.refs[v] == nil && u.splits[v] == nil && u.around(v) && !u.uses.shared[v] {
+		if v, ok := u.src.info.Uses[id].(*types.Var); ok && u.known[v] == nil && u.refs[v] == nil && u.splits[v] == nil && u.around(v) && !u.uses.shared[v] && u.states[v].state == nil {
 			p := u.variable(v)
 			return capture{typ: p.Type(), stable: true, from: p, expr: func() ast.Expr { return u.c.use(p, id.Pos()) }}
 		}

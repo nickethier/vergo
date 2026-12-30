@@ -46,6 +46,7 @@ func (p *copyPrinter) print(c *copier) (out copyPrint) {
 	if p.other == nil {
 		p.other = map[types.Object]int{}
 	}
+	p.flags(c.more.flat) // See repeats: the same copy can then have a smaller model.
 	for _, of := range c.order {
 		p.own[of.pkg] = true
 	}

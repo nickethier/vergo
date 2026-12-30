@@ -140,7 +140,7 @@ func readsArguments(info *types.Info, c *ast.CallExpr, i int) bool {
 			return false
 		}
 		switch o.Pkg().Path() + "." + o.Name() {
-		case "bytes.Equal", "bytes.Compare", "encoding/hex.EncodeToString", "crypto/sha256.Sum256", "fmt.Sprintf":
+		case "bytes.Equal", "bytes.Compare", "encoding/hex.EncodeToString", "encoding/base64.EncodeToString", "crypto/sha256.Sum256", "fmt.Sprintf":
 			return true
 		}
 	}

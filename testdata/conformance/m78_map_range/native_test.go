@@ -141,6 +141,14 @@ func TestNativeVisits(t *testing.T) {
 		show("Smallest", len(plans)+1, outs(name, found), plans, 6)
 	}
 	show("None", 1, outs(None()))
+	for _, m := range []map[string]int{nil, {"a": 7}, {"a": 1, "b": 2, "c": -4}} {
+		for _, n := range []int{-1, 0, 3} {
+			show("Repeated", 6, outs(Repeated(m, n)), m, n)
+		}
+		show("Nested", 6, outs(Nested(m)), m)
+		show("TwoArguments", 6, outs(TwoArguments(m)), m)
+	}
+	show("Local", 6, outs(Local(5)), 5)
 }
 
 // TestOrderChanges shows what the rejected probes guard against.

@@ -280,7 +280,7 @@ func RuleSameTwice(s Store) bool            { return Pages(s, 1) == Pages(s, 1) 
 		"Assumes: These calls run code that Vergo does not know: Service.price, Store.Count.",
 		"is not nil.",
 		"RuleSameTwice(s=Store whose Count returns 0, then Count returns 1)",
-		"Not saved as a Go test",
+		"Save it as a Go test with vergo try -run '^RuleSameTwice$' -save",
 	} {
 		if strings.Count(text, want) != 1 {
 			t.Errorf("the report does not say once %q\n%s", want, text)

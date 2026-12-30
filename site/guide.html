@@ -37,9 +37,9 @@
   <a href="#rule">Write a rule</a>
   <a href="#try">Try to break it</a>
   <a href="#fix">Fix the code</a>
+  <a href="#own">Use your own code</a>
   <a href="#prove">Prove it</a>
   <a href="#results">Read the results</a>
-  <a href="#own">Use your own code</a>
   <a href="#agents">Work with agents</a>
   <a href="#ci">Check pull requests</a>
   <a href="#proof">What a proof covers</a>
@@ -54,7 +54,7 @@
 <p>Install Vergo and run its demo. It takes a few seconds, and shows a payment check whose tests pass and that still allows an enormous refund.</p>
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo demo</code></pre></div>
-<p class="note">This guide needs Vergo v0.4.1 or newer. <code>vergo version</code> shows yours. Older versions <a href="https://github.com/nickethier/vergo/releases/tag/v0.4.1">can report a false rule as proved</a>, so update if you have one.</p>
+<p class="note">This guide needs Vergo v0.5.0 or newer. <code>vergo version</code> shows yours. Older versions <a href="https://github.com/nickethier/vergo/releases/tag/v0.5.0">can report a false rule as proved</a>, so update if you have one.</p>
 </section>
 
 <section id="rule">
@@ -101,7 +101,7 @@ func RulePage(total, size, page int) bool {
 }</code></pre></div>
 <ul>
 <li><strong>The name</strong> starts with <code>Rule</code>, the way a test starts with <code>Test</code>.</li>
-<li><strong>The inputs</strong> are the values that Vergo chooses, such as numbers, booleans, strings, slices and structs.</li>
+<li><strong>The inputs</strong> are the values that Vergo chooses, such as numbers, strings, slices, structs and Protobuf messages.</li>
 <li><strong>The result</strong> is one <code>bool</code>. Return <code>true</code> for inputs that you do not mean to cover, such as a negative page here.</li>
 </ul>
 </section>
@@ -179,12 +179,37 @@ Passed means no failing input was found, not that none exists.</code></pre>
 <p>Now 10,000 inputs pass. The rule returned early for 6,088 of them, because it leaves negative inputs out. That is good evidence, but an <code>int</code> has far more values than anyone can try.</p>
 </section>
 
+<section id="own">
+<h2>Use your own code</h2>
+<p>This is a good time to look at your own module. Everything so far needs only Go. <code>vergo scan</code> picks up to three functions that are worth a rule and writes a first rule for each.</p>
+<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo scan</code></pre></div>
+<ol>
+<li><strong>Put a rule in a <code>_test.go</code> file</strong> next to the function. Each suggestion is a guess at what your code should do, so change it to say what you mean.</li>
+<li><strong>Run <code>vergo try</code>.</strong> If the rule breaks, decide whether the code or the rule is wrong.</li>
+<li><strong>Fix it,</strong> and keep the failing input as a test with <code>-save</code>.</li>
+</ol>
+<p>You can also pick a function yourself. Good places to start are limits, permissions, prices and state changes. Scan starts with functions that Vergo can also prove rules about. If it finds fewer than three, it adds others that only <code>vergo try</code> can test, and says so. Try runs your real code, so it does not need a model.</p>
+<p>These commands cover daily use.</p>
+<table class="rows">
+<thead><tr><th>Command</th><th>What it does</th><th>Needs Lean</th></tr></thead>
+<tbody>
+<tr><td><code>vergo scan</code></td><td>Suggests functions and rules</td><td data-l="Needs Lean: ">No</td></tr>
+<tr><td><code>vergo rules</code></td><td>Lists your rules and says which ones Vergo can model</td><td data-l="Needs Lean: ">No</td></tr>
+<tr><td><code>vergo try</code></td><td>Looks for inputs that break them</td><td data-l="Needs Lean: ">No</td></tr>
+<tr><td><code>vergo verify ./...</code></td><td>Proves them for every input</td><td data-l="Needs Lean: ">Yes</td></tr>
+<tr><td><code>vergo doctor</code></td><td>Checks your Go, Lean and module setup</td><td data-l="Needs Lean: ">No</td></tr>
+</tbody>
+</table>
+<p><code>vergo try</code> and <code>vergo verify</code> run the code they check, so use them on code you trust.</p>
+</section>
+
 <section id="prove">
 <h2>Prove it</h2>
+<p>This step is optional. A rule that <code>vergo try</code> cannot break is already a good test. A proof covers every input, not only those that were tried.</p>
 <p>To prove rules, Vergo uses <a href="https://lean-lang.org">Lean</a>, a language for writing proofs that a computer can check. You do not write any. Install the right version once, from inside your module.</p>
 <div class="block one"><pre tabindex="0"><code data-lang="sh">vergo setup</code></pre></div>
 <p>Setup shows its plan and asks before it changes anything. Lean is a download of about 390 MB and takes 2 GB on disk. It goes in <code>~/.vergo</code>, away from any Lean that you already have. Setup also adds a <a href="#agents">skill for coding agents</a>. It supports Linux and macOS, on Intel and ARM.</p>
-<p>Then ask for a proof. This one takes about 20 seconds.</p>
+<p>Then ask for a proof of the rule from the example. This one takes about 20 seconds.</p>
 <pre id="verify-final" class="out" tabindex="0"><code data-lang="console">$ vergo verify ./...
 example.com/shop
   proved   RulePage
@@ -200,32 +225,14 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 <thead><tr><th>Result</th><th>What it means</th><th>What to do</th></tr></thead>
 <tbody>
 <tr><td><strong>passed</strong></td><td><code>vergo try</code> found no failing input. One may still exist.</td><td>Run <code>vergo verify</code>.</td></tr>
+<tr><td><strong>barely tested</strong></td><td><code>vergo try</code> found no failing input, but almost every input returned <code>true</code> before reaching the check.</td><td>Change the rule’s inputs so more of them reach the check, then run <code>vergo try</code> again.</td></tr>
 <tr><td><strong>broken</strong></td><td>Vergo found a real input that makes the rule false.</td><td>Fix the code, or fix the rule if it does not say what you meant.</td></tr>
 <tr><td><strong>proved</strong></td><td>The rule holds for every input, and Lean checked the proof.</td><td>Read any warning. A proved rule can still say too little.</td></tr>
 <tr><td><strong>unproved</strong></td><td>There is no failing input so far, and no proof either.</td><td>Read the reason. This does not mean the code is wrong. Keep the rule, because <code>vergo try</code> still tests it.</td></tr>
-<tr><td><strong>blocked</strong></td><td>Vergo cannot model the rule or something it calls, so it did not look for a proof.</td><td>Read the reason. <code>vergo try</code> still tests the rule.</td></tr>
+<tr><td><strong>blocked</strong></td><td>Vergo cannot model the rule or something it calls, so it did not look for a proof.</td><td>Read the reason and keep the rule. <code>vergo try</code> can often still test it, and that does not need a model.</td></tr>
 </tbody>
 </table>
 <p><strong>Do not copy the code’s arithmetic into the rule.</strong> A rule can overflow in the same way as the code and agree with a wrong answer. Write <code>n &lt;= limit-used</code>, not <code>used+n &lt;= limit</code>. Vergo warns when a rule’s own arithmetic can wrap around, when the rule calls none of your code, and when it is always true.</p>
-</section>
-
-<section id="own">
-<h2>Use your own code</h2>
-<p>In your own module, <code>vergo scan</code> picks up to three functions that are worth a rule and writes a first rule for each.</p>
-<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo scan</code></pre></div>
-<p>Each suggestion is a guess at what your code should do, so change it to say what you mean. Good places to start are limits, permissions, prices and state changes.</p>
-<p>These commands cover daily use.</p>
-<table class="rows">
-<thead><tr><th>Command</th><th>What it does</th><th>Needs Lean</th></tr></thead>
-<tbody>
-<tr><td><code>vergo scan</code></td><td>Suggests functions and rules</td><td data-l="Needs Lean: ">No</td></tr>
-<tr><td><code>vergo rules</code></td><td>Lists your rules and says which ones Vergo can model</td><td data-l="Needs Lean: ">No</td></tr>
-<tr><td><code>vergo try</code></td><td>Looks for inputs that break them</td><td data-l="Needs Lean: ">No</td></tr>
-<tr><td><code>vergo verify ./...</code></td><td>Proves them for every input</td><td data-l="Needs Lean: ">Yes</td></tr>
-<tr><td><code>vergo doctor</code></td><td>Checks your Go, Lean and module setup</td><td data-l="Needs Lean: ">No</td></tr>
-</tbody>
-</table>
-<p><code>vergo try</code> and <code>vergo verify</code> run the code they check, so use them on code you trust.</p>
 </section>
 
 <section id="agents">
@@ -261,7 +268,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@v0.4.1</code></pre></div>
+      - uses: nickethier/vergo@v0.5.0</code></pre></div>
 <p>The check fails when a rule is broken, unproved or blocked. To allow unproved and blocked rules while you start out, set the <code>allow-unproved</code> input to <code>true</code>. The workflow needs no secrets. The <a href="https://github.com/nickethier/vergo/blob/main/docs/github-action.md">action guide</a> covers forks, comments on pull requests and other options, and the README covers <a href="https://github.com/nickethier/vergo/blob/main/README.md#run-in-ci">other CI services</a>.</p>
 </section>
 

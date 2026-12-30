@@ -75,10 +75,11 @@ type copier struct {
 
 // copyPackage holds the copies of functions of one package.
 type copyPackage struct {
-	hexText *types.Func // see hex_text.go
-	pkg     *types.Package
-	files   []*ast.File
-	names   map[string]int
+	hexText     *types.Func            // see hex_text.go
+	base64Texts map[string]*types.Func // by encoding, see base64_text.go
+	pkg         *types.Package
+	files       []*ast.File
+	names       map[string]int
 }
 
 // copyError explains why there is no copy.

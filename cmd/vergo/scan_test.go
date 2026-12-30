@@ -399,6 +399,58 @@ func (l *Log) Grow() { l.size++ }
 	}
 }
 
+// A function without a model still gets a rule, for vergo try.
+func TestScanSuggestsWhatTryCanTest(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	root := t.TempDir()
+	writeDiscoveryFixture(t, root, map[string]string{
+		"go.mod": testutil.GoMod("example.org/shop"),
+		"shop.go": `package shop
+import "errors"
+func Weight(kilos string) (int, error) {
+	x := complex(1, 0)
+	for _, c := range kilos { x *= complex(float64(c-'0'), 0) }
+	if kilos == "" || real(x) < 0 { return -1, errors.New("no weight") }
+	return int(real(x)), nil
+}
+`,
+	})
+	t.Chdir(root)
+	text := func(args ...string) string {
+		t.Helper()
+		var b bytes.Buffer
+		if err := run(append([]string{"scan"}, args...), &b); err != nil {
+			t.Fatal(err, b.String())
+		}
+		return b.String()
+	}
+	one := text(".:Weight")
+	for name, out := range map[string]string{"scan": text(), "scan .:Weight": one} {
+		for _, want := range []string{"Vergo cannot model this function yet", "func RuleWeightFailureReturnsZero(kilos string) bool {", "vergo try . ", "nothing else to install"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: missing %q in\n%s", name, want, out)
+			}
+		}
+		if strings.Contains(out, "vergo verify") {
+			t.Errorf("%s: a proof is not possible\n%s", name, out)
+		}
+	}
+	if out := text(); !strings.Contains(out, "Start with 1 function.") {
+		t.Error(out)
+	}
+	// The suggestion finds the -1.
+	_, rule, _ := strings.Cut(one, "func Rule")
+	rule, _, _ = strings.Cut(rule, "\nPut it")
+	writeDiscoveryFixture(t, root, map[string]string{"shop_test.go": "package shop\n\nfunc Rule" + rule})
+	var out bytes.Buffer
+	if err := run([]string{"try"}, &out); err == nil || !strings.Contains(out.String(), "broken   RuleWeightFailureReturnsZero") {
+		t.Errorf("%v\n%s", err, &out)
+	}
+	if one := text(".:Weight"); !strings.Contains(one, "A Go rule already calls this function.") {
+		t.Error(one)
+	}
+}
+
 func TestScanLeavesOutGeneratedCode(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()

@@ -129,7 +129,7 @@ func (r *RuleAssumptions) Full() []string {
 		return lines
 	}
 	names := slices.Compact(slices.Sorted(slices.Values(r.variables)))
-	return append(lines, fmt.Sprintf("These package variables keep the values that they get when the program starts: %s. Vergo checked the Go code of their package, and looked for changes in the other packages that the checked code needs. A package that it does not need, or a linker flag, could still change them.", strings.Join(names, ", ")))
+	return append(lines, fmt.Sprintf("These package variables keep the values that they get when the program starts: %s. Vergo checked the Go code of their package, and looked for changes in the other packages that the checked code needs. A package that it does not need, code that gets one of their lists from a function or a struct, or a linker flag, could still change them.", strings.Join(names, ", ")))
 }
 
 // trustedCode restates an assumption about trusted Go code without the path of
@@ -172,6 +172,8 @@ func trustedCode(assumption string) string {
 		return PaddedText + " A separate proof supports this" + numberProof
 	case strings.HasSuffix(assumption, ErrorText):
 		return ErrorText
+	case strings.HasSuffix(assumption, DigestText):
+		return "T" + DigestText[1:] + " Vergo did not translate the code, which is assembly on most platforms."
 	case strings.HasSuffix(assumption, numErrorTrust):
 		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, and a test shows that the rest of that method only joins texts."
 	}
@@ -436,6 +438,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.Erased&erasedReadStruct != 0 {
 		out["erased."+path+".binary.Read"] = path + readStructTrust
+	}
+	if p.Erased&erasedContexts != 0 {
+		out["erased."+path+".context"] = contextsText
 	}
 	if p.Erased&erasedSlices != 0 {
 		out["erased."+path+".slices"] = path + sliceTrust

@@ -25,6 +25,7 @@ type data struct {
 	err    bool         // a non-nil error
 	origin *errorOrigin // where this error comes from
 	set    bool         // a nonzero array, struct, slice or map
+	cut    bool         // a slice with elements after its end
 	length int64
 	parts  map[int]*data // fields or elements, or the values of keys, by position
 	keys   []*ssa.Const  // the keys of a map
@@ -282,8 +283,12 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 		return nil, "its package could not be read"
 	}
 	if x.shared {
-		if s, ok := derefType(v.Type()).Underlying().(*types.Slice); ok && structPointer(types.NewPointer(s.Elem())) != nil {
-			x.problem = structWriter(v.Pkg, s.Elem())
+		if s, ok := derefType(v.Type()).Underlying().(*types.Slice); ok {
+			if structPointer(types.NewPointer(s.Elem())) != nil {
+				x.problem = structWriter(v.Pkg, s.Elem())
+			} else if _, ok := s.Elem().Underlying().(*types.Basic); ok {
+				x.problem = g.elementWriter(v)
+			}
 		}
 	}
 	x.shared = false
@@ -918,6 +923,10 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 		if e := l.pickSlice(env, c); e != nil {
 			env[v] = e
 		}
+		return true, check, nil
+	}
+	if e := l.lentElements(v, c); e != nil {
+		env[v] = e
 		return true, check, nil
 	}
 	if e := l.passedTable(v, c); e != nil {

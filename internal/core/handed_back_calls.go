@@ -536,6 +536,7 @@ func (u *handedUnit) checkFill(a *handedArg, args []handedArg, i int) {
 
 // samePart reports whether one of two places is a part of the other.
 func samePart(a, b string) bool {
+	a, b = pathOf(a), pathOf(b)
 	if len(a) > len(b) {
 		a, b = b, a
 	}
@@ -589,6 +590,9 @@ func (u *handedUnit) writable(base *handedPlace, text string) string {
 
 // filledAt notes that the elements of base have changed.
 func (u *handedUnit) filledAt(base *handedPlace, pos token.Pos) {
+	// The new code has a new slice at base. A caller must not have another name
+	// for the old one, which would keep the old elements.
+	u.require(base.text)
 	s := base.slot
 	if s.param >= 0 && s.text == base.text && s.form.kind == plainForm {
 		if u.fn == u.h.root && !u.h.own[s.param] {

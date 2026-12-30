@@ -80,7 +80,7 @@ vergo demo</code></pre></div>
     <div class="two">
       <div>
         <h3>Take a function</h3>
-        <p>This is the first version from the picture above.</p>
+        <p>This is the first version from the picture above. In your own module, <code>vergo scan</code> suggests functions and writes a first rule for each.</p>
         <pre tabindex="0"><code data-lang="go">// Page returns the start and end of one page in a list of total items.
 func Page(total, size, page int) (start, end int) {
 	start = page * size
@@ -105,7 +105,7 @@ func RulePage(total, size, page int) bool {
       </div>
       <div>
         <h3>Try to break it</h3>
-        <p><code>vergo try</code> calls the rule with thousands of inputs and shows the simplest failure it can find. It needs only Go.</p>
+        <p><code>vergo try</code> calls the rule with thousands of inputs and shows the simplest failure it can find. It needs only Go, and it can often test code that Vergo cannot prove yet.</p>
         <pre class="out" tabindex="0"><code data-lang="console">$ vergo try
 example.com/shop
   broken   RulePage

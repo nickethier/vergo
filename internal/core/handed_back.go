@@ -118,6 +118,7 @@ type handed struct {
 	objects map[types.Object]string
 	aliases []aliasName
 	stands  map[string]string // see handed_back_readers.go
+	locals  map[string]bool   // the variables of unfolded code
 }
 
 type aliasName struct {
@@ -318,8 +319,12 @@ func (h *handed) name(base string) string {
 	if base == "_" || base == "" {
 		base = "v"
 	}
-	h.named[base]++
-	return base + "_" + strconv.Itoa(h.named[base])
+	for {
+		h.named[base]++
+		if name := base + "_" + strconv.Itoa(h.named[base]); !h.locals[name] {
+			return name
+		}
+	}
 }
 
 // typeName returns a name for a type of the source.
