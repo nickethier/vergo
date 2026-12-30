@@ -60,8 +60,8 @@ challenges:
     target: joined
     func: Joined
     file: probes.go
-    old: 'copy(out[copy(out, a):], b)'
-    new: 'copy(out[copy(out, b):], a)'
+    old: 'func Joined(a, b []int)'
+    new: 'func Joined(b, a []int)'
     witness: 'return Joined([]int{1}, []int{2})[1] == 2'
   - name: same-bit
     package: example.org/vergo/conformance/m138
