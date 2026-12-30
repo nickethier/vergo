@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"flag"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,13 +17,14 @@ import (
 	"unsafe"
 )
 
-var update = flag.Bool("update", false, "write bytes.go and strings.go")
+var update = flag.Bool("update", false, "write bytes.go, strings.go and limited.go")
 
 // An edit replaces a part of Go's source. The comment in readall.go says why the
 // result does the same.
 type edit struct{ old, new string }
 
-// NAME is bytes or strings, and Name is Bytes or Strings.
+// NAME is bytes or strings, and Name is Bytes or Strings. READER is the type of the
+// reader that ReadAll gets: NAMEReader, or limitedName for an io.LimitedReader.
 var structEdits = []edit{{`type Reader struct {`, `type NAMEReader struct {`}}
 
 var readEdits = []edit{
@@ -40,7 +43,7 @@ var readEdits = []edit{
 }
 
 var readAllEdits = []edit{
-	{`func ReadAll(r Reader) ([]byte, error) {`, `func readAllName(r *NAMEReader, caps []int) ([]byte, error) {`},
+	{`func ReadAll(r Reader) ([]byte, error) {`, `func readAllName(r *READER, caps []int) ([]byte, error) {`},
 	{`	b := make([]byte, 0, 512)
 `, `	b := make([]byte, 0, 512)
 	capacity := 512
@@ -71,8 +74,31 @@ var readAllEdits = []edit{
 `},
 }
 
+var limitedEdits = []edit{
+	{`type LimitedReader struct {`, `type limitedName struct {`},
+	{`	R Reader //`, `	R *NAMEReader //`},
+}
+
+var limitedReadEdits = []edit{
+	{`func (l *LimitedReader) Read(p []byte) (n int, err error) {`, `func (l *limitedName) Read(room int) (b []byte, err error) {`},
+	{`		return 0, EOF
+`, `		return nil, io.EOF
+`},
+	{`	if int64(len(p)) > l.N {
+		p = p[0:l.N]
+`, `	if int64(room) > l.N {
+		room = int(l.N)
+`},
+	{`	n, err = l.R.Read(p)
+	l.N -= int64(n)
+`, `	b, err = l.R.Read(room)
+	l.N -= int64(len(b))
+`},
+}
+
 // declaration returns the source of a type, function or method of a Go file,
-// without the comment above it.
+// without the comment above it. A method is Read, or Type.Read if the file has
+// several.
 func declaration(t *testing.T, file, name string) string {
 	t.Helper()
 	src, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "src", filepath.FromSlash(file)))
@@ -89,6 +115,11 @@ func declaration(t *testing.T, file, name string) string {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
 			found = d.Name.Name
+			if receiver, method, ok := strings.Cut(name, "."); ok && d.Recv != nil && found == method {
+				if star, ok := d.Recv.List[0].Type.(*ast.StarExpr); ok && star.X.(*ast.Ident).Name == receiver {
+					found = name
+				}
+			}
 		case *ast.GenDecl:
 			if s, ok := d.Specs[0].(*ast.TypeSpec); ok {
 				found = s.Name.Name
@@ -113,28 +144,60 @@ func edited(t *testing.T, text string, edits []edit) string {
 	return text
 }
 
-// Vergo proves something about bytes.go and strings.go. This ties them to the
-// source of the installed Go release.
+// Vergo proves something about bytes.go, strings.go and limited.go. This ties them
+// to the source of the installed Go release.
 func TestSource(t *testing.T) {
+	const start = " by readall_test.go. Do not edit.\n\npackage readall\n\nimport \"io\"\n"
+	texts := map[string]string{"limited.go": "// Made from Go's io/io.go" + start}
 	for _, names := range [][2]string{{"bytes", "Bytes"}, {"strings", "Strings"}} {
-		file := names[0] + "/reader.go"
-		text := "// Made from Go's " + file + " and io/io.go by readall_test.go. Do not edit.\n\npackage readall\n\nimport \"io\"\n\n" +
-			edited(t, declaration(t, file, "Reader"), structEdits) + "\n\n" +
-			edited(t, declaration(t, file, "Read"), readEdits) + "\n\n" +
-			edited(t, declaration(t, "io/io.go", "ReadAll"), readAllEdits) + "\n"
-		text = strings.NewReplacer("NAME", names[0], "readAllName", "readAll"+names[1]).Replace(text)
-		if *update {
-			if err := os.WriteFile(names[0]+".go", []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
+		fill := func(reader, all, text string) string {
+			return strings.NewReplacer("READER", reader, "readAllName", "readAll"+all, "NAME", names[0], "limitedName", "limited"+names[1]).Replace(text)
 		}
-		got, err := os.ReadFile(names[0] + ".go")
+		all := edited(t, declaration(t, "io/io.go", "ReadAll"), readAllEdits) + "\n"
+		file := names[0] + "/reader.go"
+		texts[names[0]+".go"] = "// Made from Go's " + file + " and io/io.go" + start + "\n" + fill(names[0]+"Reader", names[1],
+			edited(t, declaration(t, file, "Reader"), structEdits)+"\n\n"+
+				edited(t, declaration(t, file, "Read"), readEdits)+"\n\n"+all)
+		texts["limited.go"] += "\n" + fill("limited"+names[1], "Limited"+names[1],
+			edited(t, declaration(t, "io/io.go", "LimitedReader"), limitedEdits)+"\n\n"+
+				edited(t, declaration(t, "io/io.go", "LimitedReader.Read"), limitedReadEdits)+"\n\n"+all)
+	}
+	for name, text := range texts {
+		// The names of types have other lengths, so gofmt puts comments elsewhere.
+		formatted, err := format.Source([]byte(text))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(got) != text {
-			t.Errorf("%s.go is not what this Go release gives:\n%s", names[0], text)
+		if *update {
+			if err := os.WriteFile(name, formatted, 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
+		got, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, formatted) {
+			t.Errorf("%s is not what this Go release gives:\n%s", name, formatted)
+		}
+	}
+}
+
+// The loop is the same for all readers, so both proofs have the same text about it.
+func TestSharedProof(t *testing.T) {
+	shared := func(file string) string {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		part, _, ok := strings.Cut(string(text), "\n-- The reader\n")
+		if !ok {
+			t.Fatalf("%s does not say where the part about its reader starts", file)
+		}
+		return part
+	}
+	if shared("Proof.lean") != shared("LimitedProof.lean") {
+		t.Error("Proof.lean and LimitedProof.lean differ before the line \"The reader\"")
 	}
 }
 
@@ -233,6 +296,45 @@ func TestAgainstGo(t *testing.T) {
 	}
 }
 
+// The same for a reader with a limit, around the ends of blocks, the end of the
+// bytes and the ends of the range of an int64.
+func TestLimitedAgainstGo(t *testing.T) {
+	for _, size := range []int{0, 1, 511, 512, 513, 768, 5000, 1 << 16} {
+		s := make([]byte, size)
+		for i := range s {
+			s[i] = byte(i*31 + i>>8)
+		}
+		limits := []int64{math.MinInt64, -1, 0, 1, 2, 480, 481, 511, 512, 513, 751, 752, 753, 767, 768, 769, 1 << 14, math.MaxInt32, math.MaxInt32 + 1, 1 << 32, 1<<32 + 1, math.MaxInt64}
+		for _, i := range []int64{0, 1, 3, int64(size) - 1, int64(size), int64(size) + 1, 1 << 40} {
+			if i < 0 {
+				continue
+			}
+			for _, n := range append(limits, int64(size)-i-1, int64(size)-i, int64(size)-i+1) {
+				br, sr := bytes.NewReader(s), strings.NewReader(string(s))
+				br.Seek(i, io.SeekStart)
+				sr.Seek(i, io.SeekStart)
+				bf, sf := (*fields[[]byte])(unsafe.Pointer(br)), (*fields[string])(unsafe.Pointer(sr))
+				bf.prevRune, sf.prevRune = 7, 7
+				bl, sl := io.LimitReader(br, n).(*io.LimitedReader), io.LimitReader(sr, n).(*io.LimitedReader)
+				want, wantErr := io.ReadAll(bl)
+				wantString, wantStringErr := io.ReadAll(sl)
+				for _, caps := range [][]int{nil, {0, -1, 4096, 1}, {257, 100000}} {
+					got, end, prev, left, err := LimitedBytes(s, i, 7, n, caps)
+					if !bytes.Equal(got, want) || got == nil || want == nil || err != wantErr || end != bf.i || prev != bf.prevRune || left != bl.N {
+						t.Fatalf("LimitedBytes: %d bytes from %d, limit %d, caps %v: got %d bytes, %v, %d, %d, %d; Go returns %d bytes, %v, %d, %d, %d",
+							size, i, n, caps, len(got), err, end, prev, left, len(want), wantErr, bf.i, bf.prevRune, bl.N)
+					}
+					got, end, prev, left, err = LimitedString(string(s), i, 7, n, caps)
+					if !bytes.Equal(got, wantString) || got == nil || wantString == nil || err != wantStringErr || end != sf.i || prev != sf.prevRune || left != sl.N {
+						t.Fatalf("LimitedString: %d bytes from %d, limit %d, caps %v: got %d bytes, %v, %d, %d, %d; Go returns %d bytes, %v, %d, %d, %d",
+							size, i, n, caps, len(got), err, end, prev, left, len(wantString), wantStringErr, sf.i, sf.prevRune, sl.N)
+					}
+				}
+			}
+		}
+	}
+}
+
 // No method of the two readers makes i negative. With such an i, both panic.
 func TestNegativePosition(t *testing.T) {
 	br, sr := bytes.NewReader([]byte("abc")), strings.NewReader("abc")
@@ -241,8 +343,11 @@ func TestNegativePosition(t *testing.T) {
 	for name, call := range map[string]func(){
 		"bytes.Reader":   func() { io.ReadAll(br) },
 		"strings.Reader": func() { io.ReadAll(sr) },
+		"with a limit":   func() { io.ReadAll(io.LimitReader(br, 1)) },
 		"Bytes":          func() { Bytes([]byte("abc"), -1, 0, nil) },
 		"String":         func() { String("abc", -1, 0, nil) },
+		"LimitedBytes":   func() { LimitedBytes([]byte("abc"), -1, 0, 1, nil) },
+		"LimitedString":  func() { LimitedString("abc", -1, 0, 1, nil) },
 	} {
 		func() {
 			defer func() {

@@ -15,7 +15,8 @@ import (
 //   - io.ReadFull(r, p) returns the next len(p) bytes, or what is left and an
 //     error. Its source and that of each method Read are the known ones, and with
 //     them, one call of Read gets everything.
-//   - io.ReadAll(r) returns what is left. A named assumption says so.
+//   - io.ReadAll(r) returns what is left. A named assumption says so, and proofs in
+//     stdlib/io/readall support it.
 //   - binary.Read(r, order, &x) is io.ReadFull and, for a number, the statement
 //     that the source has for its type. For the fields of a struct, a named
 //     assumption says that it does this one field after the other.

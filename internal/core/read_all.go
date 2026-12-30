@@ -14,7 +14,8 @@ import (
 // or a string in memory, the result is what the reader has left. A copy calls the
 // function below instead. A named assumption, readAllTrust, says that it does the
 // same. Read stores to no field if nothing is left.
-// The targets io-read-all-bytes and io-read-all-strings in stdlib support this.
+// The targets io-read-all-bytes and io-read-all-strings in stdlib support this. With
+// a limit, io-read-limited-bytes and io-read-limited-strings do.
 const readAllSource = `package reader
 
 import from "reader"
