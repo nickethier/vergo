@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -100,6 +101,7 @@ type unfolder struct {
 	contexts bool
 	inLoop   int
 	deep     bool         // Every function of the module goes where its call is.
+	outside  bool         // So does the code of other modules, and a literal of a list of structs exists only here.
 	inside   *foldLiteral // the function literal that is written as one, or nil
 }
 
@@ -139,6 +141,7 @@ type foldFrame struct {
 	sig     *types.Signature
 	vars    map[types.Object]*foldCell
 	around  *foldFrame // of the function around a literal
+	types   map[*types.TypeParam]types.Type
 	results []*foldCell
 	region  *foldRegion // nil for the rule
 	jumps   []foldJump
@@ -178,8 +181,8 @@ func (g *graph) unfoldedRoot(f *ssa.Function) (*Program, error) {
 		return nil, nil
 	}
 	var first error
-	for _, deep := range []bool{false, true} {
-		p, err := g.unfolded(f, obj, deep)
+	for _, how := range foldWays {
+		p, err := g.unfolded(f, obj, how)
 		if err == nil {
 			return p, nil
 		}
@@ -190,9 +193,14 @@ func (g *graph) unfoldedRoot(f *ssa.Function) (*Program, error) {
 	return nil, first
 }
 
-func (g *graph) unfolded(f *ssa.Function, obj *types.Func, deep bool) (*Program, error) {
+// foldWay says how much of the code exists only while the rule runs here.
+type foldWay struct{ deep, outside bool }
+
+var foldWays = []foldWay{{}, {deep: true}, {deep: true, outside: true}}
+
+func (g *graph) unfolded(f *ssa.Function, obj *types.Func, how foldWay) (*Program, error) {
 	table := g.errors.sources
-	fn, pkg, contexts, err := table.unfold(f.Prog, obj, deep, types.SizesFor("gc", map[int]string{32: "386", 64: "amd64"}[g.bits]))
+	fn, pkg, contexts, err := table.unfold(f.Prog, obj, how, types.SizesFor("gc", map[int]string{32: "386", 64: "amd64"}[g.bits]))
 	if err != nil {
 		return nil, err
 	}
@@ -212,8 +220,8 @@ func (g *graph) unfolded(f *ssa.Function, obj *types.Func, deep bool) (*Program,
 }
 
 // unfold returns the rewritten rule in a package of its own.
-func (t *sourceTable) unfold(prog *ssa.Program, root *types.Func, deep bool, sizes types.Sizes) (fn *ssa.Function, pkg *types.Package, contexts bool, err error) {
-	source, h, contexts, err := t.unfoldedSource(prog, root, deep)
+func (t *sourceTable) unfold(prog *ssa.Program, root *types.Func, how foldWay, sizes types.Sizes) (fn *ssa.Function, pkg *types.Package, contexts bool, err error) {
+	source, h, contexts, err := t.unfoldedSource(prog, root, how)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -253,7 +261,7 @@ func (t *sourceTable) unfold(prog *ssa.Program, root *types.Func, deep bool, siz
 }
 
 // unfoldedSource writes the rule as Go code.
-func (t *sourceTable) unfoldedSource(prog *ssa.Program, root *types.Func, deep bool) (source string, h *handed, contexts bool, err error) {
+func (t *sourceTable) unfoldedSource(prog *ssa.Program, root *types.Func, how foldWay) (source string, h *handed, contexts bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch problem := r.(type) {
@@ -275,7 +283,7 @@ func (t *sourceTable) unfoldedSource(prog *ssa.Program, root *types.Func, deep b
 	split := map[string]bool{}
 	nodes := 0
 	for range maxFoldRestarts {
-		u := &unfolder{names: h, deep: deep, table: t, split: split, wrote: map[string]int{}, fixed: map[string]bool{}, aliased: map[string]bool{}, active: map[*types.Func]int{}, nodes: nodes}
+		u := &unfolder{names: h, deep: how.deep, outside: how.outside, table: t, split: split, wrote: map[string]int{}, fixed: map[string]bool{}, aliased: map[string]bool{}, active: map[*types.Func]int{}, nodes: nodes}
 		body, ok := u.rule(src, decl, root)
 		nodes = u.nodes
 		if ok {
@@ -604,7 +612,19 @@ func (u *unfolder) splits(t types.Type) bool {
 		return false
 	}
 	named, ok := types.Unalias(t).(*types.Named)
-	return !ok || named.Obj().Pkg() != nil && sameModule(u.names.root.Pkg(), named.Obj().Pkg())
+	return !ok || u.follows(named.Obj().Pkg())
+}
+
+// follows reports whether the rule can run the code of p here.
+func (u *unfolder) follows(p *types.Package) bool {
+	if p == nil {
+		return false
+	}
+	if sameModule(u.names.root.Pkg(), p) {
+		return true
+	}
+	host, _, _ := strings.Cut(p.Path(), "/")
+	return u.outside && (strings.Contains(host, ".") || p.Path() == "log/slog")
 }
 
 func (u *unfolder) fresh(base string) string {

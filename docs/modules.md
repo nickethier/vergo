@@ -701,6 +701,8 @@ func RuleVisitorReadsBack(language, name, value string) bool {
 
 This works because the rule makes the context, the struct and the store `oneVisitor`, so Vergo can follow each pointer to its struct. The proof covers this store with every input of the rule. It says nothing about other stores. [Milestone 137](milestones/milestone-137.md) has the details and limits.
 
+The same step follows a value of type `any` whose type the rule shows, through generic functions, type switches, `reflect.TypeOf` and code of other modules. So `cast.ToString(n)` and `settings.SetLimit(any(n))` have a model for a whole number `n`, but not for a value of type `any` that the rule gets as an input ([Milestone 139](milestones/milestone-139-results.md)).
+
 #### Checksums
 
 `sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. The method `EncodeToString` of `base64.StdEncoding`, `URLEncoding`, `RawStdEncoding` and `RawURLEncoding` works too, but not that of an encoding that your code makes. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Other hashes are rejected.
@@ -894,6 +896,8 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte` and `ContainsR
 A function can call `log.Printf`, `log.Println`, `slog.Info` and the like, or the same methods of a `*log.Logger` or `*slog.Logger` in a struct or a parameter. A log has no place in the model. Vergo assumes that such a call returns and changes nothing that the checked code uses, and reports say so. A method of a `nil` logger panics, as in Go, so a rule about such code needs a logger that is not nil.
 
 The values can be numbers, Booleans, strings, errors, and other values without methods of their own that print them. These are still rejected: a list of values, as in `log.Printf(format, values...)`, attributes such as `slog.String("key", v)`, `logger.With`, `log.Fatal`, and a `defer` that writes to a log. A rule cannot say what the log contains.
+
+In a rule, the logger can also be one that the rule or the checked code makes with a handler of its own, as in `slog.New(&discard{})`. Vergo then runs the code of `log/slog` with this handler. That works if `Enabled` of the handler returns false for the calls that the rule reaches, so nothing is written ([Milestone 139](milestones/milestone-139-results.md)).
 
 ### Parse a number
 

@@ -20,6 +20,7 @@ const (
 	boxVal // an interface that holds inner
 	structVal
 	contextVal
+	typeVal // what reflect.TypeOf returns
 	listVal // a slice whose elements are not code
 	lostVal // not known, because two ways met
 )
@@ -33,6 +34,7 @@ type foldValue struct {
 
 	cell   *foldCell    // of a pointer
 	fn     *types.Func  // of a function
+	targs  []types.Type // and its type arguments
 	lit    *foldClosure // or its literal
 	recv   *foldValue   // and its receiver
 	inner  *foldValue   // in an interface
@@ -40,7 +42,8 @@ type foldValue struct {
 	parent *foldValue   // of a context, or nil for context.Background()
 	key    *foldValue
 	value  *foldValue
-	ways   []string // for a lost value
+	shows  types.Type // of a typeVal
+	ways   []string   // for a lost value
 
 	from []foldRead // the variables that the code reads, see check
 	heap int        // It was read from a slice, a map or an unknown struct at this time, or 0.
@@ -86,11 +89,13 @@ func same(a, b *foldValue) bool {
 	case pointerVal:
 		return a.cell == b.cell
 	case functionVal:
-		return a.fn == b.fn && a.lit == b.lit && same(a.recv, b.recv)
+		return a.fn == b.fn && slices.EqualFunc(a.targs, b.targs, types.Identical) && a.lit == b.lit && same(a.recv, b.recv)
 	case boxVal:
 		return same(a.inner, b.inner)
 	case structVal, listVal:
 		return slices.EqualFunc(a.elems, b.elems, same)
+	case typeVal:
+		return types.Identical(a.shows, b.shows)
 	case contextVal:
 		return same(a.parent, b.parent) && same(a.key, b.key) && same(a.value, b.value)
 	}
@@ -243,7 +248,7 @@ func (u *unfolder) convert(v *foldValue, t types.Type, pos token.Pos) *foldValue
 		if _, param := types.Unalias(t).(*types.TypeParam); param {
 			u.fail(pos, "a type parameter")
 		}
-		if v.kind == contextVal || v.kind == boxVal {
+		if v.kind == contextVal || v.kind == typeVal || v.kind == boxVal {
 			c := *v
 			c.t = t
 			return &c

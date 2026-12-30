@@ -198,6 +198,7 @@ rules:
   - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
   - {name: RuleGreetingNamesGuest, topic: generic types}
+  - {name: RuleGroupWrites, topic: options and new lists}
   - {name: RuleGuestGreetedOnce, topic: objects with a lock or a map}
   - {name: RuleGuestsApart, topic: objects with a lock or a map}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
@@ -256,6 +257,8 @@ rules:
   - {name: RuleLevelsAtMostCount, topic: lists and recursion}
   - {name: RuleLimitDiscountsInRange, topic: slices and loops}
   - {name: RuleLimitNotNegative, topic: package variables}
+  - {name: RuleLimitOfAnyNumber, topic: loggers and any values}
+  - {name: RuleLimitOfText, topic: loggers and any values}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLineupKeepsAll, topic: insert and compact}
@@ -647,6 +650,8 @@ rules:
   - {name: RuleVanRefusesSecondBundle, topic: structs with fields that have no model}
   - {name: RuleVanWeightNotNegative, topic: structs with fields that have no model, false: Load does not check for a negative weight}
   - {name: RuleVarNull, topic: examples of real code}
+  - {name: RuleVariableEndsWithKey, topic: loggers and any values}
+  - {name: RuleVariableHasPrefix, topic: loggers and any values}
   - {name: RuleVisitCounted, topic: lists changed in place}
   - {name: RuleVisitKeepsLatest, topic: times}
   - {name: RuleVisitorForgets, topic: contexts and callbacks}

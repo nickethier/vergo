@@ -125,7 +125,7 @@ func (u *unfolder) declare(f *foldFrame, id *ast.Ident, v *foldValue) {
 		return
 	}
 	o := f.info.Defs[id]
-	c := u.newCell(o.Type(), id.Name)
+	c := u.newCell(f.typ(o.Type(), id.Pos()), id.Name)
 	u.assign(c, v, id.Pos())
 	f.vars[o] = c
 }
@@ -147,7 +147,7 @@ func (u *unfolder) declares(f *foldFrame, s *ast.ValueSpec) {
 		}
 		if len(vs) == 0 {
 			if id.Name != "_" {
-				u.declare(f, id, u.zero(f.info.Defs[id].Type(), id.Pos()))
+				u.declare(f, id, u.zero(f.typ(f.info.Defs[id].Type(), id.Pos()), id.Pos()))
 			}
 			continue
 		}
@@ -268,8 +268,9 @@ func (u *unfolder) commaOk(f *foldFrame, e ast.Expr) []*foldValue {
 
 func (u *unfolder) resultCells(f *foldFrame, pos token.Pos) {
 	for v := range f.sig.Results().Variables() {
-		c := u.newCell(v.Type(), cmp.Or(v.Name(), "result"))
-		u.assign(c, u.zero(v.Type(), pos), pos)
+		t := f.typ(v.Type(), pos)
+		c := u.newCell(t, cmp.Or(v.Name(), "result"))
+		u.assign(c, u.zero(t, pos), pos)
 		f.vars[v] = c
 		f.results = append(f.results, c)
 	}
@@ -468,7 +469,7 @@ func (u *unfolder) typeCases(f *foldFrame, list []ast.Stmt, i int, v *foldValue,
 	run := func(c *ast.CaseClause, v *foldValue) {
 		if named {
 			if o := f.info.Implicits[c]; o != nil {
-				cell := u.newCell(o.Type(), o.Name())
+				cell := u.newCell(f.typ(o.Type(), c.Pos()), o.Name())
 				u.assign(cell, v, c.Pos())
 				f.vars[o] = cell
 			}
@@ -710,9 +711,9 @@ func (u *unfolder) rangeLoop(f *foldFrame, x *ast.RangeStmt, label types.Object)
 		o := f.info.Defs[id]
 		name := u.fresh(id.Name)
 		keys = append(keys, name)
-		if !u.splits(o.Type()) && f.uses.assigned[o] == 1 && !f.uses.shared[o] {
+		if !u.splits(f.typ(o.Type(), id.Pos())) && f.uses.assigned[o] == 1 && !f.uses.shared[o] {
 			u.fixed[name] = true
-			c := &foldCell{name: name, t: o.Type()}
+			c := &foldCell{name: name, t: f.typ(o.Type(), id.Pos())}
 			sets = append(sets, func() {
 				u.st.vals[c] = u.self(c)
 				f.vars[o] = c
@@ -720,7 +721,7 @@ func (u *unfolder) rangeLoop(f *foldFrame, x *ast.RangeStmt, label types.Object)
 			continue
 		}
 		u.fixed[name] = true
-		sets = append(sets, func() { u.declare(f, id, plainValue(o.Type(), foldCode{{v: name}})) })
+		sets = append(sets, func() { u.declare(f, id, plainValue(f.typ(o.Type(), id.Pos()), foldCode{{v: name}})) })
 	}
 	for len(keys) != 0 && keys[len(keys)-1] == "_" {
 		keys = keys[:len(keys)-1]

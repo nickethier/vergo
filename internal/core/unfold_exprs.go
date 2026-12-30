@@ -34,7 +34,19 @@ func (v *foldValue) with(from []foldRead) *foldValue {
 	return &c
 }
 
-func (f *foldFrame) typeOf(e ast.Expr) types.Type { return f.info.TypeOf(e) }
+func (f *foldFrame) typeOf(e ast.Expr) types.Type { return f.typ(f.info.TypeOf(e), e.Pos()) }
+
+// typ puts the type arguments of a generic function into a type of its code.
+func (f *foldFrame) typ(t types.Type, pos token.Pos) types.Type {
+	if len(f.types) == 0 || t == nil {
+		return t
+	}
+	out := substitute(t, f.types)
+	if out == nil || hasLocalType(out, 0) {
+		panic(foldError{pos, "a type that depends on a type parameter: " + t.String()})
+	}
+	return out
+}
 
 func (f *foldFrame) cell(o types.Object) *foldCell {
 	for ; f != nil; f = f.around {
@@ -54,6 +66,41 @@ func (u *unfolder) eval(f *foldFrame, e ast.Expr) *foldValue {
 	return vs[0]
 }
 
+// hasLocalType reports whether t uses a type that a function declares. In a generic
+// function, that is another type for each instance.
+func hasLocalType(t types.Type, depth int) bool {
+	if depth > 6 {
+		return true
+	}
+	within := func(t types.Type) bool { return hasLocalType(t, depth+1) }
+	switch x := types.Unalias(t).(type) {
+	case *types.Named:
+		o := x.Obj()
+		return o.Pkg() != nil && o.Parent() != o.Pkg().Scope() || slices.ContainsFunc(slices.Collect(x.TypeArgs().Types()), within)
+	case *types.Pointer:
+		return within(x.Elem())
+	case *types.Slice:
+		return within(x.Elem())
+	case *types.Array:
+		return within(x.Elem())
+	case *types.Chan:
+		return within(x.Elem())
+	case *types.Map:
+		return within(x.Key()) || within(x.Elem())
+	case *types.Tuple:
+		return slices.ContainsFunc(tupleTypes(x), within)
+	case *types.Signature:
+		return within(x.Params()) || within(x.Results())
+	case *types.Struct:
+		for f := range x.Fields() {
+			if within(f.Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // evalAll is eval for a call that can have any number of results.
 func (u *unfolder) evalAll(f *foldFrame, e ast.Expr) []*foldValue {
 	if c, ok := ast.Unparen(e).(*ast.CallExpr); ok && f.info.Types[e].Value == nil {
@@ -70,9 +117,9 @@ func (u *unfolder) evalTo(f *foldFrame, e ast.Expr, t types.Type) *foldValue {
 func (u *unfolder) expression(f *foldFrame, e ast.Expr) *foldValue {
 	pos := e.Pos()
 	if tv := f.info.Types[e]; tv.Value != nil {
-		return u.constantValue(tv.Type, tv.Value, pos)
+		return u.constantValue(f.typ(tv.Type, pos), tv.Value, pos)
 	} else if tv.IsNil() {
-		return &foldValue{kind: nilVal, t: tv.Type}
+		return &foldValue{kind: nilVal, t: f.typ(tv.Type, pos)}
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -99,9 +146,11 @@ func (u *unfolder) expression(f *foldFrame, e ast.Expr) *foldValue {
 		return u.selector(f, x)
 	case *ast.IndexExpr:
 		if _, ok := f.info.Instances[calledName(x.X)]; ok {
-			break
+			return u.expression(f, x.X)
 		}
 		return u.index(f, x)
+	case *ast.IndexListExpr:
+		return u.expression(f, x.X)
 	case *ast.SliceExpr:
 		return u.slice(f, x)
 	case *ast.StarExpr:
@@ -134,10 +183,22 @@ func (u *unfolder) name(f *foldFrame, x *ast.Ident) *foldValue {
 			return u.packageVariable(o)
 		}
 	case *types.Func:
-		return &foldValue{kind: functionVal, t: o.Type(), fn: o}
+		return u.function(f, x, o)
 	}
 	u.fail(x.Pos(), "a name that Vergo does not follow: "+x.Name)
 	return nil
+}
+
+// function is the function that id names, with its type arguments.
+func (u *unfolder) function(f *foldFrame, id *ast.Ident, o *types.Func) *foldValue {
+	v := &foldValue{kind: functionVal, t: o.Type(), fn: o}
+	if inst, ok := f.info.Instances[id]; ok {
+		v.t = f.typ(inst.Type, id.Pos())
+		for t := range inst.TypeArgs.Types() {
+			v.targs = append(v.targs, f.typ(t, id.Pos()))
+		}
+	}
+	return v
 }
 
 func (u *unfolder) packageVariable(o *types.Var) *foldValue {
@@ -310,7 +371,7 @@ func (u *unfolder) selector(f *foldFrame, x *ast.SelectorExpr) *foldValue {
 		case *types.Var:
 			return u.packageVariable(o)
 		case *types.Func:
-			return &foldValue{kind: functionVal, t: o.Type(), fn: o}
+			return u.function(f, x.Sel, o)
 		}
 		u.fail(x.Pos(), "a name that Vergo does not follow: "+x.Sel.Name)
 	}
@@ -334,6 +395,9 @@ func (u *unfolder) selector(f *foldFrame, x *ast.SelectorExpr) *foldValue {
 func (u *unfolder) method(f *foldFrame, x *ast.SelectorExpr, s *types.Selection) (*types.Func, *foldValue) {
 	fn := s.Obj().(*types.Func)
 	pos := x.Pos()
+	if _, param := types.Unalias(f.info.TypeOf(x.X)).(*types.TypeParam); param {
+		u.fail(pos, "a method of a type parameter")
+	}
 	path := s.Index()
 	path = path[:len(path)-1]
 	want := fn.Signature().Recv().Type()
@@ -576,7 +640,7 @@ func (u *unfolder) equal(a, b *foldValue, pos token.Pos) *foldValue {
 			if b.truth == nil {
 				return combined(types.Typ[types.Bool], joined("(", b.code, " == nil)"), b)
 			}
-		case pointerVal, functionVal, boxVal, contextVal, listVal:
+		case pointerVal, functionVal, boxVal, contextVal, listVal, typeVal:
 			return u.truth(false)
 		}
 		u.fail(pos, "a comparison with nil")
@@ -599,8 +663,15 @@ func (u *unfolder) equal(a, b *foldValue, pos token.Pos) *foldValue {
 		}
 		return u.truth(a.cell == b.cell)
 	}
+	if a.kind == typeVal && b.kind == typeVal {
+		return u.truth(types.Identical(a.shows, b.shows))
+	}
 	if a.truth != nil && b.truth != nil && lockType(a.t) == "" {
 		return u.truth(constant.Compare(a.truth, token.EQL, b.truth))
+	}
+	if t, ok := a.t.Underlying().(*types.Basic); ok && t.Info()&(types.IsInteger|types.IsString|types.IsBoolean) != 0 && same(a, b) {
+		u.check(pos, a, b)
+		return u.truth(true) // the same variables now
 	}
 	v := combined(types.Typ[types.Bool], joined("(", u.code(a, pos), " == ", u.code(b, pos), ")"), a, b)
 	if !strictlyComparable(a.t) || !strictlyComparable(b.t) {
@@ -834,7 +905,7 @@ func (u *unfolder) literalOf(f *foldFrame, x *ast.CompositeLit, t types.Type, el
 				if kv, ok := e.(*ast.KeyValueExpr); ok {
 					at, e = f.info.Uses[kv.Key.(*ast.Ident)].(*types.Var), kv.Value
 				}
-				v := element(e, at.Type())
+				v := element(e, f.typ(at.Type(), pos))
 				all = append(all, v)
 				code = append(code, foldBit{s: at.Name() + ": "})
 				code = append(append(code, u.code(v, pos)...), foldBit{s: ", "})
@@ -850,7 +921,7 @@ func (u *unfolder) literalOf(f *foldFrame, x *ast.CompositeLit, t types.Type, el
 				at = slices.IndexFunc(slices.Collect(c.Fields()), func(v *types.Var) bool { return v.Name() == name.Name() })
 				e = kv.Value
 			}
-			v := element(e, c.Field(at).Type())
+			v := element(e, f.typ(c.Field(at).Type(), pos))
 			if out.elems[at] == nil {
 				continue
 			}
@@ -871,7 +942,8 @@ func (u *unfolder) literalOf(f *foldFrame, x *ast.CompositeLit, t types.Type, el
 			elem = c.(*types.Array).Elem()
 		}
 		code := codeOf(u.names.typeName(t) + "{")
-		keyed, code2 := false, true
+		_, slice := c.(*types.Slice)
+		keyed, code2 := false, !u.outside || !slice || !u.splits(elem)
 		for _, e := range x.Elts {
 			if kv, ok := e.(*ast.KeyValueExpr); ok {
 				keyed = true
@@ -990,7 +1062,7 @@ func (u *unfolder) functionCode(v *foldValue, pos token.Pos) foldCode {
 		u.fail(pos, "a function with any number of arguments")
 	}
 	around := v.lit.frame
-	f := &foldFrame{info: around.info, pkg: around.pkg, uses: around.uses, sig: sig, vars: map[types.Object]*foldCell{}, around: around}
+	f := &foldFrame{info: around.info, pkg: around.pkg, uses: around.uses, sig: literalSignature(v.lit), vars: map[types.Object]*foldCell{}, around: around, types: around.types}
 	code := codeOf("func(")
 	var names []string
 	for i := range sig.Params().Len() {
@@ -1033,6 +1105,11 @@ func (u *unfolder) functionCode(v *foldValue, pos token.Pos) foldCode {
 	}
 	u.st = before
 	return append(code, foldBit{nodes: body, literal: true})
+}
+
+// literalSignature has the variables that the code of the literal uses.
+func literalSignature(c *foldClosure) *types.Signature {
+	return c.frame.info.TypeOf(c.lit).Underlying().(*types.Signature)
 }
 
 // literalNames has nil for a parameter without a name.

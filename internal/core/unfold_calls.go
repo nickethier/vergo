@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -12,7 +13,7 @@ import (
 // call runs a call and returns its results.
 func (u *unfolder) call(f *foldFrame, x *ast.CallExpr) []*foldValue {
 	if tv := f.info.Types[x.Fun]; tv.IsType() {
-		return []*foldValue{u.conversion(u.eval(f, x.Args[0]), tv.Type, x.Pos())}
+		return []*foldValue{u.conversion(u.eval(f, x.Args[0]), f.typ(tv.Type, x.Pos()), x.Pos())}
 	}
 	if name := builtinName(f.info, x); name != "" {
 		return u.builtin(f, x, name)
@@ -114,7 +115,7 @@ func (u *unfolder) apply(f *foldFrame, x *ast.CallExpr, fun *foldValue, args []*
 	}
 	if fun.lit != nil {
 		around := fun.lit.frame
-		frame := &foldFrame{info: around.info, pkg: around.pkg, uses: around.uses, sig: fun.t.Underlying().(*types.Signature), vars: map[types.Object]*foldCell{}, around: around}
+		frame := &foldFrame{info: around.info, pkg: around.pkg, uses: around.uses, sig: literalSignature(fun.lit), vars: map[types.Object]*foldCell{}, around: around, types: around.types}
 		names := literalNames(fun.lit.lit.Type)
 		return u.inline(frame, x, args, func(i int) types.Object {
 			if names[i] == nil {
@@ -132,13 +133,13 @@ func (u *unfolder) apply(f *foldFrame, x *ast.CallExpr, fun *foldValue, args []*
 	}
 	outside := recv != nil && types.IsInterface(fn.Signature().Recv().Type())
 	src, decl := u.table.declaration(fn)
-	if !outside && decl != nil && sameModule(u.names.root.Pkg(), fn.Pkg()) && len(typeParameters(fn)) == 0 && u.wants(fn, recv, args) {
+	if !outside && decl != nil && u.follows(fn.Pkg()) && (len(typeParameters(fn)) == 0 || recv == nil && len(fun.targs) == len(typeParameters(fn))) && u.wants(fun, args) {
 		if u.active[fn] >= 3 {
 			u.fail(pos, "a function that calls itself")
 		}
 		u.active[fn]++
 		defer func() { u.active[fn]-- }()
-		frame := &foldFrame{info: src.info, pkg: fn.Pkg(), uses: src.variableUses(decl), sig: fn.Signature(), vars: map[types.Object]*foldCell{}}
+		frame := &foldFrame{info: src.info, pkg: fn.Pkg(), uses: src.variableUses(decl), sig: fn.Signature(), vars: map[types.Object]*foldCell{}, types: substitution(typeParameters(fn), fun.targs)}
 		if r := fn.Signature().Recv(); r != nil && r.Name() != "" && r.Name() != "_" {
 			c := u.newCell(r.Type(), r.Name())
 			u.assign(c, recv, pos)
@@ -151,26 +152,15 @@ func (u *unfolder) apply(f *foldFrame, x *ast.CallExpr, fun *foldValue, args []*
 		return u.plainCall(f, x, code, recv, args, nil, !outside && calm(fn))
 	}
 	code := codeOf(u.names.object(fn))
-	switch i := ast.Unparen(x.Fun).(type) {
-	case *ast.IndexExpr, *ast.IndexListExpr:
-		inst := f.info.Instances[calledName(genericName(i))]
+	inferred := f.info.Uses[calledName(x.Fun)] == fn && len(f.types) == 0
+	if len(fun.targs) != 0 && !inferred {
 		text := "["
-		for t := range inst.TypeArgs.Types() {
+		for _, t := range fun.targs {
 			text += u.names.typeName(t) + ", "
 		}
 		code = append(code, foldBit{s: text + "]"})
 	}
 	return u.plainCall(f, x, code, nil, args, fn, calm(fn))
-}
-
-func genericName(e ast.Expr) ast.Expr {
-	switch x := e.(type) {
-	case *ast.IndexExpr:
-		return x.X
-	case *ast.IndexListExpr:
-		return x.X
-	}
-	return e
 }
 
 // calmPackage reports whether no function of p changes memory of its caller.
@@ -228,16 +218,16 @@ func callsNow(fn *types.Func, i int) bool {
 }
 
 // wants reports whether the code of fn has to go where the call is.
-func (u *unfolder) wants(fn *types.Func, recv *foldValue, args []*foldValue) bool {
+func (u *unfolder) wants(fun *foldValue, args []*foldValue) bool {
 	if u.deep {
 		return true
 	}
-	for _, v := range append([]*foldValue{recv}, args...) {
+	for _, v := range append([]*foldValue{fun.recv}, args...) {
 		if v != nil && (v.kind == boxVal && !isError(v.t) || !v.written()) {
 			return true
 		}
 	}
-	return slices.ContainsFunc(tupleTypes(fn.Signature().Results()), func(t types.Type) bool { return leadsToObject(t, 0) })
+	return slices.ContainsFunc(tupleTypes(fun.t.Underlying().(*types.Signature).Results()), func(t types.Type) bool { return leadsToObject(t, 0) })
 }
 
 // leadsToObject reports whether a value of type t can lead to a struct, a function or
@@ -272,12 +262,12 @@ func (u *unfolder) inline(frame *foldFrame, x *ast.CallExpr, args []*foldValue, 
 	n := sig.Params().Len()
 	if sig.Variadic() && !x.Ellipsis.IsValid() {
 		rest := slices.Clone(args[n-1:])
-		t := sig.Params().At(n - 1).Type()
+		t := frame.typ(sig.Params().At(n-1).Type(), pos)
 		var list *foldValue
 		switch {
 		case len(rest) == 0:
 			list = &foldValue{kind: nilVal, t: t}
-		case slices.ContainsFunc(rest, func(v *foldValue) bool { return !v.written() }):
+		case u.outside && u.splits(t.(*types.Slice).Elem()) || slices.ContainsFunc(rest, func(v *foldValue) bool { return !v.written() }):
 			list = u.listOf(t, rest, pos)
 		default:
 			code := codeOf(u.names.typeName(t) + "{")
@@ -293,7 +283,7 @@ func (u *unfolder) inline(frame *foldFrame, x *ast.CallExpr, args []*foldValue, 
 		if o == nil || o.Name() == "" || o.Name() == "_" {
 			continue
 		}
-		c := u.newCell(sig.Params().At(i).Type(), o.Name())
+		c := u.newCell(frame.typ(sig.Params().At(i).Type(), pos), o.Name())
 		u.assign(c, v, pos)
 		frame.vars[o] = c
 	}
@@ -443,7 +433,7 @@ func (u *unfolder) recovers(fun *foldValue) bool {
 	return found
 }
 
-// known runs calls of locks and contexts.
+// known runs calls of locks, contexts and types that package reflect shows.
 func (u *unfolder) known(f *foldFrame, x *ast.CallExpr, fn *types.Func, recv *foldValue, args []*foldValue) ([]*foldValue, bool) {
 	pos := x.Pos()
 	if recv != nil && recv.kind == pointerVal && lockType(recv.cell.t) != "" {
@@ -452,6 +442,17 @@ func (u *unfolder) known(f *foldFrame, x *ast.CallExpr, fn *types.Func, recv *fo
 	}
 	if recv != nil && recv.kind == contextVal {
 		return u.contextMethod(f, x, fn, recv, args), true
+	}
+	if recv != nil && recv.kind == typeVal {
+		return []*foldValue{u.typeMethod(f, x, fn, recv.shows)}, true
+	}
+	if recv == nil && fn.FullName() == "reflect.TypeOf" {
+		switch v := args[0]; v.kind {
+		case boxVal:
+			return []*foldValue{{kind: typeVal, t: f.typeOf(x), shows: v.inner.t}}, true
+		case nilVal:
+			return []*foldValue{{kind: nilVal, t: f.typeOf(x)}}, true
+		}
 	}
 	if fn.Pkg() == nil || fn.Pkg().Path() != "context" || recv != nil {
 		return nil, false
@@ -475,6 +476,57 @@ func (u *unfolder) known(f *foldFrame, x *ast.CallExpr, fn *types.Func, recv *fo
 		return []*foldValue{{kind: contextVal, t: f.typeOf(x), parent: u.settle(parent, pos), key: u.settle(key, pos), value: u.settle(value, pos)}}, true
 	}
 	return nil, false
+}
+
+// typeMethod runs a method of reflect.Type for the type t.
+func (u *unfolder) typeMethod(f *foldFrame, x *ast.CallExpr, fn *types.Func, t types.Type) *foldValue {
+	t = types.Unalias(t)
+	switch fn.Name() {
+	case "Kind":
+		if k := kindOf(t); k != reflect.Invalid {
+			return u.constantValue(f.typeOf(x), constant.MakeInt64(int64(k)), x.Pos())
+		}
+	case "Name":
+		switch n := t.(type) {
+		case *types.Basic:
+			return u.constantValue(f.typeOf(x), constant.MakeString(types.Typ[n.Kind()].Name()), x.Pos())
+		case *types.Named:
+			if n.TypeArgs().Len() == 0 {
+				return u.constantValue(f.typeOf(x), constant.MakeString(n.Obj().Name()), x.Pos())
+			}
+		default:
+			return u.constantValue(f.typeOf(x), constant.MakeString(""), x.Pos())
+		}
+	}
+	u.fail(x.Pos(), "a method of reflect.Type that Vergo does not follow")
+	return nil
+}
+
+func kindOf(t types.Type) reflect.Kind {
+	switch x := t.Underlying().(type) {
+	case *types.Basic:
+		switch {
+		case x.Kind() >= types.Bool && x.Kind() <= types.Complex128:
+			return reflect.Kind(x.Kind()) // Both packages have the same order.
+		case x.Kind() == types.String:
+			return reflect.String
+		}
+	case *types.Pointer:
+		return reflect.Pointer
+	case *types.Slice:
+		return reflect.Slice
+	case *types.Array:
+		return reflect.Array
+	case *types.Map:
+		return reflect.Map
+	case *types.Struct:
+		return reflect.Struct
+	case *types.Signature:
+		return reflect.Func
+	case *types.Chan:
+		return reflect.Chan
+	}
+	return reflect.Invalid
 }
 
 func (u *unfolder) rootContext(v *foldValue) foldCode { return codeOf(u.names.object(v.fn) + "()") }

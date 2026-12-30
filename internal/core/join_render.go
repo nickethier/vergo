@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -42,8 +43,10 @@ func (v *view) renderBlocks(quoted bool) string {
 func blockProof(n *Node, definitions ...string) string {
 	lemmas := append(definitions, "Vergo.eval")
 	seen := map[int]bool{}
+	reflexive, parts := false, map[*Expr]bool{}
 	var visit func(*Node)
 	visit = func(n *Node) {
+		reflexive = reflexive || slices.ContainsFunc(append(append([]*Expr{n.Cond}, n.Checks...), n.Values...), func(e *Expr) bool { return comparesWithItself(e, parts) })
 		if n.Kind == "branch" {
 			visit(n.Yes)
 			visit(n.No)
@@ -54,5 +57,42 @@ func blockProof(n *Node, definitions ...string) string {
 		}
 	}
 	visit(n)
+	if reflexive {
+		lemmas = append(lemmas, "-eq_self")
+	}
 	return "simp only [" + strings.Join(lemmas, ", ") + "] <;> rfl"
+}
+
+// comparesWithItself reports whether e has a part such as a == a, perhaps with
+// conversions. The model can leave conversions out, and then simp makes True of the
+// part on one side of a lemma, which rfl does not see.
+func comparesWithItself(e *Expr, seen map[*Expr]bool) bool {
+	if e == nil || seen[e] {
+		return false
+	}
+	seen[e] = true
+	switch e.Op {
+	case "==", "!=", "<", "<=", ">", ">=":
+		steps := 1000
+		if sameUnconverted(e.Args[0], e.Args[1], &steps) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(e.Args, func(a *Expr) bool { return comparesWithItself(a, seen) })
+}
+
+// sameUnconverted compares two expressions without their conversions, for at most
+// so many steps.
+func sameUnconverted(a, b *Expr, steps *int) bool {
+	for a.Op == "convert" {
+		a = a.Args[0]
+	}
+	for b.Op == "convert" {
+		b = b.Args[0]
+	}
+	if *steps--; *steps < 0 {
+		return false
+	}
+	return a == b || a.Op == b.Op && a.ID == b.ID && a.Value == b.Value && a.Site == b.Site &&
+		slices.EqualFunc(a.Args, b.Args, func(x, y *Expr) bool { return sameUnconverted(x, y, steps) })
 }
