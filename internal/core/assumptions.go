@@ -136,6 +136,8 @@ func (r *RuleAssumptions) Full() []string {
 // the function that uses it. It returns "" for any other assumption.
 func trustedCode(assumption string) string {
 	switch {
+	case strings.HasSuffix(assumption, ComparableErrorsAssumption):
+		return ComparableErrorsAssumption
 	case strings.HasSuffix(assumption, textSearchTrust):
 		return "strings.Index returns the first position of a text, or -1. Vergo did not translate its code, which is partly written in assembly. A separate proof covers Go's own code for processors without that assembly, not the assembly itself."
 	case strings.HasSuffix(assumption, searchTrust):
@@ -205,6 +207,7 @@ type BoundaryDomain struct {
 	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
 	ErrorValues       bool `json:"error_values,omitempty"`
+	ComparableErrors  bool `json:"comparable_errors,omitempty"`
 	ErrorTexts        bool `json:"error_texts,omitempty"`
 	NilLists          bool `json:"nil_lists,omitempty"`
 	FreeLocks         bool `json:"free_locks,omitempty"`
@@ -216,7 +219,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(), ErrorTexts: p.hasErrorTexts(), NilLists: p.hasNilPairs(), FreeLocks: p.takesLocks(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(), ErrorTexts: p.hasErrorTexts(), ComparableErrors: p.comparesErrors(), NilLists: p.hasNilPairs(), FreeLocks: p.takesLocks(),
 	}
 }
 
@@ -226,7 +229,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, LinkedValues: r.LinkedValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues, ErrorTexts: r.ErrorTexts, NilLists: r.NilLists, FreeLocks: r.FreeLocks,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, LinkedValues: r.LinkedValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues, ErrorTexts: r.ErrorTexts, ComparableErrors: r.ComparableErrors, NilLists: r.NilLists, FreeLocks: r.FreeLocks,
 	}
 }
 
@@ -266,6 +269,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
 		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues && !d.ErrorTexts},
+		{ComparableErrorsKey, ComparableErrorsAssumption, d.ComparableErrors},
 		{ErrorValuesAssumptionKey, ErrorTextsAssumption, d.ErrorTexts},
 		{NilListsAssumptionKey, NilListsAssumption, d.NilLists},
 		{FreeLocksAssumptionKey, FreeLocksAssumption, d.FreeLocks},

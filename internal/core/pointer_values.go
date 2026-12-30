@@ -754,7 +754,9 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 			}
 		}
 		if e.Op == "field" && b.p.Records[e.Args[0].Type].Variant {
-			if r := b.p.Records[e.Args[0].Type]; r.Message != 0 && e.ID == r.Message {
+			if r := b.p.Records[e.Args[0].Type]; r.Identity != 0 && e.ID == r.Identity {
+				// Identity is independent of the dynamic type, unlike a held value.
+			} else if r.Message != 0 && e.ID == r.Message {
 				if err := readsMessage(r, e, facts); err != nil {
 					return err
 				}

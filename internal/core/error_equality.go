@@ -10,7 +10,7 @@ import (
 // Go compares two errors by their types and then by the values that they hold. It
 // panics if both have one type whose values cannot be compared, such as a slice of
 // messages, and a NaN is not equal to itself. So err == err can panic or be false,
-// and nothing that Vergo assumes about errors from outside rules that out.
+// so the default model requires a known operand.
 //
 // It is enough to know one of the two errors on a path. This one is then
 //
@@ -19,8 +19,8 @@ import (
 //   - or an error that this rule has made with errors.New or fmt.Errorf. Its pointer
 //     is equal to no other, so the model gives it a Kind of its own.
 //
-// Two errors of which a path knows neither, or only that both are something else,
-// have no model.
+// When neither is known, a second attempt uses identities for outside errors
+// under the comparable_errors assumption. See error_identities.go.
 
 const (
 	// The Kinds for errors that a rule makes are below otherKind. They are not
@@ -152,6 +152,22 @@ func (l *lowering) splitEqual(b *ssa.BasicBlock, j int, env bindings, checks []*
 		x, y = y, x
 		n, known = l.pathKind(x)
 	}
+	if !known && l.p.Records[errorRecord].Identity != 0 {
+		// First separate nil and each package variable. For all remaining
+		// values equality is equality of the two input identities.
+		for k := range 1 + len(l.variants.errors.vars) {
+			for _, operand := range []*Expr{x, y} {
+				if _, ok := l.knownKind(operand, k); !ok {
+					kind := l.field(operand, variantKind)
+					test := kindTest(kind, k)
+					if _, _, ok := kindFact(test); !ok {
+						return nil, nil
+					}
+					return l.split(test, b, j, env, checks, stores)
+				}
+			}
+		}
+	}
 	if !known || !l.holdsValue(n) {
 		return nil, nil
 	}
@@ -169,6 +185,16 @@ func (l *lowering) equalErrors(x, y *Expr) *Expr {
 		x, y, n, m, known, knownToo = y, x, m, n, knownToo, known
 	}
 	if !known || n == otherKind {
+		if i := l.p.Records[errorRecord].Identity; i != 0 {
+			for k := range 1 + len(l.variants.errors.vars) {
+				for _, operand := range []*Expr{x, y} {
+					if is, ok := l.knownKind(operand, k); !ok || is {
+						return nil
+					}
+				}
+			}
+			return &Expr{Op: "==", Type: "bool", Args: []*Expr{l.field(x, i), l.field(y, i)}}
+		}
 		return nil
 	}
 	if l.holdsValue(n) {

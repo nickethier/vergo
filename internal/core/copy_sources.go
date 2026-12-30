@@ -38,6 +38,8 @@ type sourceTable struct {
 	elements  map[types.Object]bool                 // see onlyElements
 	returned  map[*types.Func]returnedPointer       // see made_pointers.go
 	base64    *bool                                 // see knowsBase64
+
+	comparableErrors *bool // see safeErrors
 }
 
 type packageSource struct {

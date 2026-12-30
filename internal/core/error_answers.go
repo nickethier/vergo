@@ -37,13 +37,14 @@ const errorRecord = "record:error"
 
 // errorQuestions is what a call graph asks about errors.
 type errorQuestions struct {
-	vars   []*ssa.Global // compared with or looked for
-	is     []*ssa.Global // looked for with errors.Is
-	as     []types.Type  // looked for with errors.As
-	leaves int           // how many of the types, which come first, wrap nothing
-	texts  bool          // The model has the message of an error, see error_texts.go.
-	root   *ssa.Function // the function under proof, or nil if it calls itself
-	made   []*ssa.Call   // calls that make an error which root compares, see error_equality.go
+	vars       []*ssa.Global // compared with or looked for
+	is         []*ssa.Global // looked for with errors.Is
+	as         []types.Type  // looked for with errors.As
+	leaves     int           // how many of the types, which come first, wrap nothing
+	identities bool          // compare outside errors by identity
+	texts      bool          // The model has the message of an error, see error_texts.go.
+	root       *ssa.Function // the function under proof, or nil if it calls itself
+	made       []*ssa.Call   // calls that make an error which root compares, see error_equality.go
 }
 
 // ErrorAnswer describes what an error record says about one question.
@@ -652,6 +653,10 @@ func (l *lowering) answerFields(r *Record, used map[string]bool) {
 		}
 		r.Answers = append(r.Answers, a)
 	}
+	if q.identities {
+		r.Identity = len(r.Fields)
+		r.Fields = append(r.Fields, Field{name("Identity", ""), "uint64"})
+	}
 	if q.texts {
 		r.Message = len(r.Fields)
 		r.Fields = append(r.Fields, Field{name("Message", ""), "string"})
@@ -686,6 +691,15 @@ func (g *graph) checkQuestions() string {
 // newError is the model of a non-nil error that is none of the listed ones. It is
 // nil if the model needs the message of the error and message is nil.
 func (l *lowering) newError(message *Expr) *Expr {
+	// Built-in models can make an error without an SSA conversion. Two such
+	// errors must never compare equal just because both identities default to 0.
+	if l.answers() && l.variants.errors.identities {
+		return nil
+	}
+	return l.errorValue(message)
+}
+
+func (l *lowering) errorValue(message *Expr) *Expr {
 	if !l.answers() {
 		return &Expr{Op: "const", Type: errorFlag, Value: "true"}
 	}
@@ -715,7 +729,10 @@ func (l *lowering) declaredError(d *data) *Expr {
 	if i >= 0 && message == nil {
 		message = &Expr{Op: "const", Type: "string"} // Its Kind says what the message is.
 	}
-	e := l.newError(message)
+	if q.identities && (i < 0 || d.origin.variable == nil) {
+		return nil
+	}
+	e := l.errorValue(message)
 	if e == nil {
 		return nil
 	}
@@ -1054,7 +1071,7 @@ func (p *Program) readsAnswers() bool {
 
 // validateAnswers checks the layout of the answers in the record of errors.
 func (r Record) validateAnswers(id string, next int) (int, error) {
-	if id != errorRecord && (len(r.Answers) != 0 || r.Leaves != 0 || r.Message != 0) || r.Leaves < 0 || r.Leaves > len(r.Types) {
+	if id != errorRecord && (len(r.Answers) != 0 || r.Leaves != 0 || r.Identity != 0 || r.Message != 0) || r.Leaves < 0 || r.Leaves > len(r.Types) {
 		return 0, fmt.Errorf("invalid answers in record %q", id)
 	}
 	seen := map[string]bool{}
@@ -1072,6 +1089,12 @@ func (r Record) validateAnswers(id string, next int) (int, error) {
 		if invalid {
 			return 0, fmt.Errorf("invalid answer for %q in record %q", a.Of, id)
 		}
+	}
+	if r.Identity != 0 {
+		if r.Identity != next || next >= len(r.Fields) || r.Fields[next].Type != "uint64" {
+			return 0, fmt.Errorf("invalid identity in record %q", id)
+		}
+		next++
 	}
 	if r.Message != 0 {
 		if r.Message != next || next >= len(r.Fields) || r.Fields[next].Type != "string" {

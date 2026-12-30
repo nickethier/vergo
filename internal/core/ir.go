@@ -3,18 +3,19 @@ package core
 
 // Records are keyed by Go type identity. Fields retain declaration order.
 type Record struct {
-	Name    string
-	Fields  []Field
-	Skipped []SkippedField `json:",omitempty"` // Go fields without a model, absent from Fields
-	Pointer bool           `json:",omitempty"` // a pointer, as a nil flag and the contents
-	Linked  bool           `json:",omitempty"` // a pointer in a list or tree. Fields is empty, see linked.go
-	Variant bool           `json:",omitempty"` // an interface, as a Kind and a field for each of Types
-	Types   []VariantType  `json:",omitempty"`
-	Sealed  bool           `json:",omitempty"` // Types has every type that the interface can hold
-	Trusted bool           `json:",omitempty"` // Sealed is an assumption about other packages
-	Answers []ErrorAnswer  `json:",omitempty"` // for errors, what they wrap
-	Leaves  int            `json:",omitempty"` // Kinds up to this one wrap nothing
-	Message int            `json:",omitempty"` // for errors, the field with the text of one with no listed Kind, or 0
+	Name     string
+	Fields   []Field
+	Skipped  []SkippedField `json:",omitempty"` // Go fields without a model, absent from Fields
+	Pointer  bool           `json:",omitempty"` // a pointer, as a nil flag and the contents
+	Linked   bool           `json:",omitempty"` // a pointer in a list or tree. Fields is empty, see linked.go
+	Variant  bool           `json:",omitempty"` // an interface, as a Kind and a field for each of Types
+	Types    []VariantType  `json:",omitempty"`
+	Sealed   bool           `json:",omitempty"` // Types has every type that the interface can hold
+	Trusted  bool           `json:",omitempty"` // Sealed is an assumption about other packages
+	Answers  []ErrorAnswer  `json:",omitempty"` // for errors, what they wrap
+	Leaves   int            `json:",omitempty"` // Kinds up to this one wrap nothing
+	Identity int            `json:",omitempty"` // identity of an outside error, or 0 if unused
+	Message  int            `json:",omitempty"` // for errors, the field with the text of one with no listed Kind, or 0
 }
 type Field struct{ Name, Type string }
 

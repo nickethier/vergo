@@ -375,6 +375,13 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 		return p, nil
 	}
 	p, err = g.withInterfaces(f, err, args...)
+	if err != nil && g.rule && strings.Contains(err.Error(), unknownErrors) && g.errors.sources.safeErrors() {
+		h := g.fresh()
+		h.rule, h.copied, h.identities = true, g.copied, true
+		if q, other := h.withInterfaces(f, err, args...); other == nil && !q.untrackedErrors() {
+			return q, nil
+		}
+	}
 	if err == nil || !g.asksText && !asksText(err) || !g.errors.sources.knowsErrors(g.program) {
 		return p, err
 	}
@@ -391,7 +398,7 @@ func (g *graph) withInterfaces(f *ssa.Function, err error, args ...types.Type) (
 	var asked, plain *variantSet
 	var trusts, asks [2]bool // whether trust and answers matter, without and with the other
 	start := 0
-	if g.texts {
+	if g.texts || g.identities {
 		start, trusts, asks = 2, [2]bool{true, true}, [2]bool{true, true}
 	}
 	for i := start; i < 4; i++ {
@@ -651,6 +658,7 @@ type graph struct {
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
+	identities  bool                     // compare two errors of unknown type
 	texts       bool                     // Errors have messages, see error_texts.go.
 	plainCalls  bool                     // A copy of lastRoot failed for a call of one of plainCalls.
 	asksText    bool                     // A model without them failed for that reason.
