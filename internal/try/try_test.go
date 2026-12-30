@@ -650,7 +650,14 @@ func TestSave(t *testing.T) {
 func TestCrash(t *testing.T) {
 	dir := setup(t, map[string]string{"pay_test.go": `package pay
 
-import "os"
+import (
+ "os"
+ "runtime/debug"
+)
+
+// Reach a real stack overflow before the driver's per-call timeout even
+// on a busy machine. This limit applies only to the test program.
+func init() { debug.SetMaxStack(1 << 20) }
 
 func RuleFirst(x int) bool { return true }
 func RuleExits(x int) bool { os.Exit(4); return true }

@@ -94,5 +94,6 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 134 | [Functions with many steps in a row](milestone-134.md) |
 | 135 | [Reading keys back and changing one part](milestone-135.md) |
 | 137 | [Rules about sessions, contexts and stores](milestone-137.md) |
+| 138 | [Schedulers and messages](milestone-138.md) |
 | 141 | [More proofs about Go's own library](milestone-141.md) |
 | 142 | [Comparing errors from outside the checked code](milestone-142.md) |
