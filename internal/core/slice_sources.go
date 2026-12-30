@@ -28,9 +28,12 @@ import (
 // part of s, and Vergo assumes that such an append overwrites what follows.
 // checkOwnedSlices then rejects code that reads these elements later.
 //
-// Nothing proves that the new bodies do the same, so reports say that Vergo
-// assumes it, see erasedSlices. Vergo compares the source of each function with the one that it knows, and
-// changes nothing if one differs or if package slices is itself under proof.
+// The targets slices-insert and slices-compact-func in stdlib, and those whose names
+// end in -short, show that the new bodies give the same result. They are about a copy
+// of Go's code with small edits, for one type of element, so reports still say that
+// Vergo assumes it, see erasedSlices. Vergo compares the source of each function with
+// the one that it knows, and changes nothing if one differs or if package slices is
+// itself under proof.
 var sliceSources = map[string]struct{ known, body string }{
 	"Insert": {known: `{
 	_ = s[i:]

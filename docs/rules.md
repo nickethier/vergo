@@ -38,10 +38,17 @@ Start with 1 function. Each rule below is a guess at what your code should do.
        }
        return Discount(cents, percent) >= 0
    }
+
+Next, put a rule in a _test.go file next to the function and change it to say what you mean. Then run:
+  vergo try .      looks for an input that breaks it. There is nothing else to install.
+  vergo verify .   tries to prove it for every input. Needs Lean, which vergo setup installs.
 ```
 
+You can stop after `vergo try`. It takes seconds, and `-save` keeps a failing input as a Go test. A proof is the next step, for rules where that is not enough.
+
 - **A suggestion is a guess.** Vergo looks at the types, the name and the body of the function, not at what you meant. Some suggested rules are false for correct code. Run `vergo try`, look at the input it finds, and change the rule to say what you mean.
-- **Every suggested rule is `ready`.** Vergo checks that it can model the rule before it shows it. Lean may still not prove it.
+- **Rules that Vergo can model come first.** It checks this before it shows one, so `vergo rules` lists the rule as `ready`. Lean may still not prove it.
+- **Then come rules that only `vergo try` can test.** If there are fewer than three of the first kind, scan adds functions that Vergo cannot model, and says so. `vergo rules` lists such a rule as `blocked`, and `vergo try` runs it like any other. `vergo try` calls the function thousands of times, so scan suggests only functions that seem to do nothing but compute. It leaves out a function if it, or something it calls, may touch files, the network or a package variable, starts a goroutine, or goes through an interface or a function value.
 - **What comes first.** Functions with more decisions, integer arithmetic that can overflow, and exported functions rank higher. Getters, setters, generated code and functions that a rule already calls are left out.
 - **Generated code is not checked.** Scan leaves out files marked `// Code generated ... DO NOT EDIT.` and says how many functions they hold. That saves most of the time in a project with a lot of generated code. Add `--generated` to check and list these functions too, or name one: `vergo scan ./api:Refund.GetCents`. The totals never include them. `--json` marks each one with `generated`. Its status is `skipped`, counted in `generated_skipped`, or with `--generated` the result, counted in `generated_candidates` and `generated_blocked`. Rules can call generated code as before.
 - **Some functions do not fit every rule.** Vergo can model a function on its own and still not a rule that calls it from a loop. `vergo scan --all` and `vergo scan ./pay:CanRefund` say so below the function, and `--json` in `rule_limit`.
@@ -104,15 +111,30 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 - **`passed` is not a proof.** It means Vergo did not find a failing input. It cannot tell you that none exists.
 - **`barely tested` says even less.** There was no failing input either, but fewer than 100 inputs, and at most a tenth of them, got past an early `return true` of the rule. So the rule was hardly checked. It does not count as a failure, and in JSON the status is `barely_tested`. Releases up to v0.4.1 say `passed` here.
 - **It counts the inputs your rule skipped.** `10000 inputs, 9700 ended at an early return true` means that only 300 inputs reached the rest of the rule. When that is a tenth or less, Vergo also names the line where most of them stopped. Random inputs rarely fit a narrow condition such as "this text parses" or "these versions are consecutive". Take simpler inputs and build a valid value from them inside the rule, or raise `-n`. Vergo counts each `return true` in an `if` or `switch` before the last statement of the rule. It does not see a condition written as `!valid || ...`, a return inside a loop, or any return in a rule that ends in `return false`.
-- **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule. If the failure needs a monotonic clock reading, the test takes one with `time.Now` and builds its times from it.
+- **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule. If the failure needs a monotonic clock reading, the test takes one with `time.Now` and builds its times from it. If the code waits, the test runs it with a clock that skips such times, from [`testing/synctest`](https://pkg.go.dev/testing/synctest), which needs Go 1.25. If the code never ends, the test gives up after 5 seconds. When no test can repeat the failure, Vergo says why.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
 - **Large numbers can use up the memory**, as in `make([]int, n)`, and that ends the process. Vergo then tries that rule again with numbers from -4096 to 4096 and says so, and goes on with the rules after it.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
 - **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
-Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Numbers, strings and characters in the rule and in the functions of its package that it calls, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. Some inputs also depend on each other: two structs that differ in one field, a sorted list, or the texts `"a:"`, `"b"` and `"a"`, `":b"` when your code mentions `":"`. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. A `*time.Location` is nil, `time.UTC`, `time.Local` or one of two fixed zones. Vergo [writes the code behind other interfaces and functions itself](#code-from-outside). It cannot make other pointers, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
+Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Numbers, strings and characters in the rule and in the functions of its package that it calls, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. Some inputs also depend on each other: two structs that differ in one field, a sorted list, or the texts `"a:"`, `"b"` and `"a"`, `":b"` when your code mentions `":"`. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. A `*time.Location` is nil, `time.UTC`, `time.Local` or one of two fixed zones. Vergo [writes the code behind other interfaces and functions itself](#code-from-outside). A [Protobuf message](#protobuf-messages) works like a struct. Vergo cannot make other pointers, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
 
 The command exits 1 if a rule is broken, skipped or invalid.
+
+### Protobuf messages
+
+A rule can take a message that `protoc-gen-go` generated, such as `*pb.Order`, also inside other inputs and as the result of a made-up store. The failure shows its fields:
+
+```console
+  broken   RuleShippedIsPaid
+
+    RuleShippedIsPaid(o=&pb.Order{Status: pb.Status_SHIPPED, Payment: &pb.Order_Voucher{Voucher: "a"}})
+    = false
+```
+
+- **Every field can be set or missing**, also a `oneof`, an `optional` field and a message inside a message. Enums mostly have one of their declared values, and sometimes a number that has no name, because a newer sender can use one.
+- **A message looks like one that arrived over the network.** Its texts are valid UTF-8, and a list, a map or a `oneof` never holds a nil message. A message that is an input or a field can be nil. Its values are otherwise free, so a `timestamppb.Timestamp` can be out of range.
+- **Messages with the opaque API are skipped**, because only their methods can set the fields. The open API, which `proto2` and `proto3` files use, works.
 
 ### Code from outside
 
@@ -125,7 +147,26 @@ If a rule gets an interface with methods or a function, `vergo try` makes one up
     = false
 ```
 
-Here the rule expected two calls to return the same. A rule that needs this can call once and keep the result. `-save` does not write a Go test for such a failure, because the test would need a type with these methods. `vergo try` skips a rule if it cannot make a result of some method, and does not make up an interface of the standard library that gets a pointer or a slice, such as `io.Reader`. A `context.Context` is `context.Background()` or one that is already canceled. If a method gets a function, `vergo try` calls it up to three times with random arguments, and the failure says with which.
+Here the rule expected two calls to return the same. A rule that needs this can call once and keep the result.
+
+`-save` writes a Go test with a small type that gives the same answers in the same order, and zero values after them:
+
+```go
+func (fake *fakeWarehouse1_5df3918b) Units(string) (r0 int, r1 error) {
+	fake.unitsCalls++
+	switch fake.unitsCalls {
+	case 1:
+		return 0, nil
+	case 2:
+		return 1, nil
+	}
+	return
+}
+```
+
+The answers depend on the order of the calls and not on their arguments. If a fix makes the code call the methods in another order, check that the test still says what you mean.
+
+`vergo try` skips a rule if it cannot make a result of some method, and does not make up an interface of the standard library that gets a pointer or a slice, such as `io.Reader`. A `context.Context` is `context.Background()` or one that is already canceled. If a method gets a function, `vergo try` calls it up to three times with random arguments, and the failure says with which.
 
 `vergo verify` proves rules about such code [for whatever it returns](modules.md#calls-to-code-that-vergo-does-not-know). The report names the calls.
 

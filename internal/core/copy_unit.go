@@ -298,6 +298,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 	if out, ok := u.outsideStmt(s); ok {
 		return out
 	}
+	if out, ok := u.splitIf(s); ok {
+		return out
+	}
 	if out, ok := u.inlined(s); ok {
 		return out
 	}
@@ -1047,6 +1050,9 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 			return e
 		}
 		if e := u.hexExpr(x); e != nil {
+			return e
+		}
+		if e := u.base64Expr(x); e != nil {
 			return e
 		}
 		if e := u.textExpr(x); e != nil {

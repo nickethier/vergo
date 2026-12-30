@@ -310,8 +310,6 @@ func FirstResult(xs []string) string {
 // SameFirst goes over one map twice.
 func SameFirst(m map[string]int) bool { return first(m) == first(Same(m)) }
 
-func MergeSelf(m map[string]int) map[string]int { return Merge(m, m) }
-
 // Vergo tells a nil map from an empty one since milestone 130.
 
 func NilResult(xs []int) bool { return Until(xs, 0) == nil }

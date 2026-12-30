@@ -15,6 +15,12 @@ targets:
     profile: ordered
     spec: less
     proof: cmp/Less.proof
+  # Go's SHA-256 in a form that Vergo can read. See crypto/sha256/sha256.go.
+  - name: sha256-sums
+    package: ./crypto/sha256
+    func: Sums
+    contract: crypto/sha256/Sums.lean
+    proof: crypto/sha256/SumsProof.lean
   - name: binary-little16
     package: encoding/binary
     func: littleEndian.Uint16
@@ -71,6 +77,16 @@ targets:
     func: String
     contract: io/readall/ReadAll.lean
     proof: io/readall/Proof.lean
+  - name: io-read-limited-bytes
+    package: ./io/readall
+    func: LimitedBytes
+    contract: io/readall/LimitedReadAll.lean
+    proof: io/readall/LimitedProof.lean
+  - name: io-read-limited-strings
+    package: ./io/readall
+    func: LimitedString
+    contract: io/readall/LimitedReadAll.lean
+    proof: io/readall/LimitedProof.lean
   - name: bits-add64
     package: math/bits
     func: Add64
@@ -179,6 +195,30 @@ targets:
     proof: slices/IsSorted.proof
     helper_proofs:
       - cmp/Less.proof
+  # Go's slices.CompactFunc in a form that Vergo can read, and the shorter code that
+  # Vergo uses instead. See slices/compact/short.go.
+  - name: slices-compact-func
+    package: ./slices/compact
+    func: Original
+    contract: slices/compact/Compact.lean
+    proof: slices/compact/OriginalProof.lean
+  - name: slices-compact-func-short
+    package: ./slices/compact
+    func: Short
+    contract: slices/compact/Compact.lean
+    proof: slices/compact/ShortProof.lean
+  # Go's slices.Insert in a form that Vergo can read, and the shorter code that Vergo
+  # uses instead. See slices/insert/memory.go.
+  - name: slices-insert
+    package: ./slices/insert
+    func: insert
+    contract: slices/insert/Insert.lean
+    proof: slices/insert/InsertProof.lean
+  - name: slices-insert-short
+    package: ./slices/insert
+    func: Short
+    contract: slices/insert/Short.lean
+    proof: slices/insert/ShortProof.lean
   - name: slices-reverse
     package: slices
     func: Reverse
@@ -299,6 +339,12 @@ targets:
     platforms: [plan9/amd64]
     contract: internal/bytealg/IndexByte.lean
     proof: internal/bytealg/IndexByteProof.lean
+  # The plain Go version of strings.Compare. Every processor has assembly instead.
+  - name: strings-compare
+    package: ./internal/bytealg/compare
+    func: Compare
+    contract: internal/bytealg/compare/Compare.lean
+    proof: internal/bytealg/compare/Proof.lean
   # strings.Index only calls this function.
   - name: strings-index
     package: internal/stringslite

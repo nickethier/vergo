@@ -175,6 +175,9 @@ type fieldRules struct {
 
 	older bool  // Only the values that initialValue accepts can go into a skipped field.
 	newer *bool // set if older would make a difference
+
+	meetsNode   *bool // set if skipSet.linked would make a difference
+	meetsOpaque *bool // set if bareMaps would make a difference
 }
 
 // any reports whether a skipped field can hold any value.
@@ -565,7 +568,7 @@ func (s *skipSet) visit(t types.Type) bool {
 			s.missed = s.missed || (s.mapField(t, f.Type()) || s.parts && isGoMap(f.Type()) && s.partialElement(f.Type())) && !s.outside[key]
 			continue
 		}
-		if s.linked && leadsBack(t, f.Type()) {
+		if leadsBack(t, f.Type()) && s.links() {
 			continue
 		}
 		part := f.Type()

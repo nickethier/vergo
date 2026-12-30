@@ -691,6 +691,10 @@ func RuleLater(x int) bool { return true }
 	if results["RuleLater"].Status != Passed {
 		t.Fatalf("%+v", results["RuleLater"])
 	}
+	hangs := map[string]*Result{"RuleHangs": results["RuleHangs"]}
+	if saved := saveAll(t, dir, ".", hangs); len(saved) != 1 {
+		t.Errorf("RuleHangs is not saved: %+v", results["RuleHangs"].Failure)
+	}
 }
 
 // Code that sleeps or waits for a timer runs with a clock that skips the time.
@@ -723,6 +727,7 @@ func RuleStuck(x uint8) bool { if x == 7 { <-make(chan int) }; return true }
 func RuleForeign(x uint8) bool { if x == 7 { <-never }; return true }
 func RuleLoops(x uint8) bool { time.Sleep(time.Duration(x) * time.Hour); for x == 7 {}; return true }
 func RuleHelper(x uint8) bool { done := make(chan bool); go func() { time.Sleep(time.Hour); done <- x < 100 }(); return <-done }
+func RuleLeaks(x uint8) bool { go func() { <-make(chan int) }(); time.Sleep(time.Hour); return x < 100 }
 `})
 	results := tryAll(t, dir, "example.org/pay/wait")
 	for _, name := range []string{"RuleRetry", "RuleSleeps"} {
@@ -745,6 +750,16 @@ func RuleHelper(x uint8) bool { done := make(chan bool); go func() { time.Sleep(
 	}
 	if r := results["RuleForeign"]; r.Status != Unsupported || !strings.Contains(r.Message, "before the rule ran") {
 		t.Errorf("RuleForeign: %+v %+v", r, r.Failure)
+	}
+	// A test cannot stop code that never ends, and would blame goroutines that
+	// the rule left behind.
+	for name, why := range map[string]string{"RuleLoops": "never ends", "RuleLeaks": "goroutines"} {
+		if r := results[name]; r.Failure == nil || !strings.Contains(r.Failure.NotSaved, why) {
+			t.Errorf("%s: %+v %+v", name, r, r.Failure)
+		}
+	}
+	if saved := saveAll(t, dir, "./wait", results); len(saved) != 3 {
+		t.Errorf("saved %d tests", len(saved))
 	}
 }
 

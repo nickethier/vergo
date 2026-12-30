@@ -15,8 +15,10 @@ See it work
   vergo demo                       watch Vergo find a bug in a small example
 
 Rules written in Go. Only proofs need Lean.
+  vergo scan                       find functions worth a rule and suggest one for each
   vergo rules                      list the RuleXxx functions in your _test.go files
-  vergo try                        look for inputs that break them
+  vergo try                        look for inputs that break them, also in code that
+                                   Vergo cannot model
   vergo verify ./...               prove them for every input
                                    select rules by name with -run REGEXP
 
@@ -32,7 +34,6 @@ Go code tested against a Quint model, for services and protocols. Needs no Lean.
 Your setup and code
   vergo setup                      install Lean and write a skill for coding agents
   vergo doctor                     check your Go, Lean and module setup
-  vergo scan ./...                 find functions worth a rule and suggest one for each
   vergo version                    show the installed version
 
 Rules written in Lean, for what a Go rule cannot say

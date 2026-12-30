@@ -97,6 +97,7 @@ func (g *graph) withMapFields(f *ssa.Function, err error, args ...types.Type) (*
 	other := g.withFields()
 	p, second := other.checked(f, args...)
 	g.refused, g.missedPart = g.refused || other.refused, g.missedPart || other.missedPart
+	g.triedOpaque = other.triedOpaque // It differs from g only in the maps that both would add.
 	if second == nil {
 		return p, nil
 	}

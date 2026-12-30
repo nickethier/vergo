@@ -789,6 +789,9 @@ func (g *graph) changes(prog *ssa.Program, o *types.Var) string {
 	if _, problem := g.variable(v); problem != "" && problem != "its declaration does not give it a constant" {
 		return problem
 	}
+	if by := g.errors.sources.changedBy(o); by != "" {
+		return "package " + by + " can change it"
+	}
 	return ""
 }
 

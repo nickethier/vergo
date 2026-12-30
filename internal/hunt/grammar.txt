@@ -1835,3 +1835,166 @@ for _, <-int> := range <[]int> { <&[]time.Time> = append(<2>, moment(<1>)) }
 for <-time.Time> := <time.Time>; <1>.Before(moment(4)); <1> = <1>.AddDate(0, 0, 1) { <&int>++ }
 if <-int>, <-bool> := slices.BinarySearchFunc(<[]time.Time>, <time.Time>, time.Time.Compare); !<2> { <&int> += <1> }
 switch <time.Time>.Weekday() { case time.Saturday, time.Sunday: ...; default: <&int>++ }
+
+# Structs that options fill, texts of bytes that copies fill, and maps of pointers.
+== queries
+ask => atMost(<int>)
+ask => until(<string>)
+ask => all()
+ask => visits(<int>, <int>)
+ask => func(q *query) { q.N += <int> }
+ask => func(q *query) { q.From = append(q.From, <string>...) }
+ask => func(q *query) { q.To = q.From }
+query => asked(<string>)
+query => asked(<string>, <ask>)
+query => asked(<string>, <ask>, <ask>)
+query => query{From: <[]byte>, N: <int>}
+*query => newQuery(<string>)
+*query => newQuery(<string>, <ask>)
+*query => newQuery(<string>, <ask>, <ask>)
+*query => &query{From: <[]byte>, Next: &visitor{<int>, <int>}}
+query -> string(@.From) + "|" + string(@.To)
+query -> @.N + @.next()*7
+query -> count(@.To == nil) + 2*count(@.From == nil)
+*query -> string(@.From) + "|" + string(@.To)
+*query -> @.N + @.next()*7
+*query -> count(@.To == nil) + 2*count(@.Next == nil)
+[]byte => edge(<[]byte>)
+[]byte => edge(nil)
+[]byte => between(<string>, <[]byte>)
+[]byte => <&query>.To
+[]byte => lastKey
+int => <&query>.next()
+int => <&*query>.N
+int => smallest(map[string]*visitor{"a": {<int>, 1}, <string>: {<int>, 2}})
+<+query> := <query>
+<+*query> := <*query>
+<+query> := query{N: <int>}; <1>.with(<ask>, <ask>); <&int> += <1>.N
+<+*query> := findQuery(<string>, <int>); if <1> != nil { <&int> = <1>.N; ... }
+<+*query> := findQuery(<string>, <int>&7); <&string> = string(<1>.From)
+<&*query>.with(<ask>)
+<&query>.with(<ask>)
+<&*query>.N += <int>
+<&*query>.To = edge(<1>.From)
+<&query>.To = <[]byte>
+<&query>.To = append([]byte(nil), <1>.From...)
+<+string> := <string>; <+[]byte> := make([]byte, len(<1>)); copy(<2>, <1>)
+<+string> := <string>; <+[]byte> := make([]byte, len(<1>)+1); copy(<2>, <1>); <2>[len(<1>)] = 65
+<+string> := <string>; <+[]byte> := make([]byte, len(<1>)+2); copy(<2>, <1>); copy(<2>[len(<1>):], "ab")
+<+string>, <+[]byte> := <string>, <[]byte>; <+[]byte> := make([]byte, len(<1>)+len(<2>)); copy(<3>, <1>); copy(<3>[len(<1>):], <2>)
+<+string>, <+[]byte> := <string>, <[]byte>; <+[]byte> := make([]byte, len(<1>)+len(<2>)); <+int> := copy(<3>, <1>); <4> += copy(<3>[<4>:], <2>)
+<+[]int> := <[]int>; <+[]int> := make([]int, len(<1>)); copy(<2>, <1>); if len(<2>) > 0 { <2>[0] = <int> }
+<+[]int> := <[]int>; if <bool> { <-[]int> := <1>; <1> = make([]int, len(<2>)); copy(<1>, <2>) }; if len(<1>) > 1 { <1>[1]++ }
+{ m := map[string]*visitor{}; for i, s := range <[]string> { m[s] = &visitor{i, len(m)} }; <&int> += smallest(m)&15 + len(m) }
+{ m := map[string]*visitor{}; for _, s := range <[]string> { if m[s] == nil { m[s] = &visitor{} } }; <&int> += len(m) }
+{ m := map[string]int{"a": <int>, <string> + "b": <int>}; most := <int>; for _, v := range m { most = max(most, v) }; <&int> += most }
+{ m := map[string]int{"a": <int>, <string> + "b": <int>}; least, n := <int>, 0; for _, v := range m { n++; if v < least { least = v } }; <&int> += least*5 + n }
+
+== copies
+# A copy of a struct shares its list with the first one.
+box => newBox(<int>)
+box => <box>.copied()
+box => <*box>.copied()
+box => *<*box>
+box => <crate>.box
+box => <crate>.In
+crate => newCrate(<int>)
+*box => ownBox(<int>)
+*box => makeBox(<int>, 1, <int>)
+*box -> sum(@.Xs) + @.N
+crate -> sum(@.Xs) + sum(@.In.Xs)*3 + @.N
+box -> sum(@.Xs) + @.N
+[]int -> sum(@)
+<+box> := <box>
+<+crate> := <crate>
+<+*box> := <*box>
+<+box> := newBox(<int>); <+box> := <1>
+<+box> := newBox(<int>); <+box> := <1>; for <#int> := range <2>.Xs { <2>.Xs[<3>] = <int> }
+<+box> := newBox(<int>); <+box> := <1>; for <#int> := range <1>.Xs { <1>.Xs[<3>] += <int>; <2>.N += <2>.Xs[<3>]; ... }
+<+*box> := ownBox(<int>); <+box> := *<1>; for <#int> := range <2>.Xs { <2>.Xs[<3>] += <int> }
+<+*box> := ownBox(<int>); <+box> := *<1>; for <#int> := range <1>.Xs { <1>.Xs[<3>] += <int>; ... }
+<+*box> := ownBox(<int>); <+box> := <1>.copied(); for <#int> := 0; <3> < 3; <3>++ { <2>.Xs[<3>] -= <int>; if <bool> { break } }
+<+box>, <+error> := boxed(<int>); if <2> == nil { <-box> := <1>; for <#int> := range <3>.Xs { <3>.Xs[<4>] = <int> } }
+<+crate> := newCrate(<int>); <+box> := <1>.box; for <#int> := range <2>.Xs { <2>.Xs[<3>] = <int> }
+<+crate> := newCrate(<int>); <+box> := <1>.In; for <#int> := range <1>.In.Xs { <1>.In.Xs[<3>] = <int> }
+<+crate> := newCrate(<int>); <+crate> := <1>; for <#int> := range <2>.In.Xs { <2>.In.Xs[<3>] = <int>; <2>.Xs[<3>&1]++ }
+for <#int> := range <&box>.Xs { <2>.Xs[<1>] += <int> }
+for <#int> := range <&*box>.Xs { <2>.Xs[<1>] += <int>; ... }
+for <#int> := range <&crate>.Xs { <2>.Xs[<1>] += <int> }
+for range 2 { <&box>.set(0, <int>); ... }
+for range 2 { slices.Reverse(<&box>.Xs); <1>.N++ }
+<+[]int> := <&box>.Xs; for <#int> := range <1> { <1>[<3>] = <int> }
+<+[]int> := <&*box>.Xs; for <#int> := range <1> { <1>[<3>]++ }
+if <bool> { <-box> := <&box>; for <#int> := range <1>.Xs { <1>.Xs[<3>] = <int> } }
+if <bool> { <&box> = <&box> }
+<&box> = <box>
+<&box>.Xs = append(<1>.Xs, <int>)
+<&box>.Xs[0] = <int>
+
+== loans
+# A list that is replaced and changed before a call gets it with a function.
+int => lend(<[]int>, <op>)
+int => lend(<[]int>, func(<-int> int) int { return <1> + <int> })
+int => slices.IndexFunc(<[]int>, func(<-int> int) bool { return <1> > <int> })
+int => len(filter(slices.Clone(<[]int>), func(<-int> int) bool { return <1> > <int> }))
+[]int => mapped(<[]int>, func(<-int> int) int { return <1> - <int> })
+bool => slices.ContainsFunc(<[]int>, func(<-int> int) bool { return <1> == <int> })
+op => adder(<int>)
+[]int -> sum(@)
+[]int -> lend(@, adder(2))
+<&[]int> = append([]int{<int>}, <1>...); <1>[0] = <int>; <&int> = lend(<1>, func(<-int> int) int { return <3> + 1 })
+<&[]int> = append([]int{<int>}, <1>...); <1>[0] += <int>; <&int> = slices.IndexFunc(<1>, func(<-int> int) bool { return <3> == <int> })
+<&[]int> = append(slices.Clone(<1>), <int>); <1>[0]++; <&int> += lend(<1>, <op>)
+<&[]int> = slices.Insert(slices.Clone(<1>), 0, <int>); <1>[0]--; <&int> += lend(<1>, <op>)
+<&[]int> = append([]int{<int>}, <1>...); <1>[0], <1>[len(<1>)-1] = <int>, <1>[0]
+<&[]int> = append([]int{<int>}, <1>...); *(&<1>[0]) = <int>
+<&[]int> = append([]int{1}, <1>...); for <#int> := range <1> { <1>[<2>] += <int> }
+for range 2 { <&[]int> = append([]int{<int>}, <1>...); <1>[0] += <int> }
+if <bool> { <&[]int> = append([]int{1, <int>}, <1>...); <1>[1]++ }
+<&[]int> = make([]int, <int>&3+1); <1>[0] = <int>
+<&[]int> = []int{<int>, 1, 2}; <1>[<int>&1] = <int>
+<&[]int> = <1>[1:]
+<&[]int>[0] = <int>
+<+[]int> := <&[]int>
+<+[]int> := append([]int{1}, <&[]int>...); <1>[0] = <int>; <&[]int> = <1>
+<&int> = lend(<&[]int>, <op>)
+<&int> += lend(<&[]int>, func(<-int> int) int { return <3> * <2>[0] })
+<+int> := lend(<&[]int>, <op>); <2>[0]++
+<+op> := <op>
+
+== holders
+# A struct gets a list that has a name already, and a helper changes it.
+box => box{Xs: <[]int>, N: <int>}
+*box => &box{Xs: <[]int>}
+*box => holding(<[]int>)
+*box => ownBox(<int>)
+*box => flipped(<*box>)
+int => refill(<*box>, <int>)
+[]int => []int{<int>, 1, 2}
+[]int => <*box>.Xs
+[]int -> sum(@)
+[]int -> sum(@) + len(@)
+*box -> sum(@.Xs) + @.N
+box -> sum(@.Xs) + @.N
+<+*box> := holding(<&[]int>); <1>.flip()
+<+*box> := &box{Xs: <&[]int>}; <1>.flip()
+<+*box> := &box{Xs: <&[]int>}; <&int> += refill(<1>, <int>)
+<+*box> := &box{Xs: <&[]int>}; <+*box> := flipped(<1>); <3>.N++
+<+*box> := &box{}; <1>.Xs = <&[]int>; <1>.flip()
+<+box> := box{Xs: <&[]int>}; <1>.flip()
+<+box> := box{Xs: <&[]int>}; fillAll(<1>.Xs, <int>)
+<+*box> := ownBox(<int>); <+box> := *<1>; fillAll(<1>.Xs, <int>)
+<+*box> := ownBox(<int>); <+box> := *<1>; <1>.flip()
+<+*box> := ownBox(<int>); <+[]int> := <1>.Xs; <1>.flip()
+<+[]int> := []int{<int>, 1, 2}; <+*box> := holding(<1>); <2>.flip()
+<+[]int> := []int{<int>, 1, 2}; <+*box> := &box{Xs: <1>}; for range 2 { <2>.flip(); ... }
+<&*box>.flip()
+<&box>.flip()
+if <bool> { <&*box>.flip() }
+swapEnds(append([]int{<int>}, <&[]int>...))
+fillAll(<&[]int>, <int>)
+fillAll(<&*box>.Xs, <int>)
+<&*box>.Xs = <[]int>
+<&*box>.Xs = slices.Clone(<1>.Xs)
+<&*box>.Xs[0] = <int>
+<&[]int> = <[]int>

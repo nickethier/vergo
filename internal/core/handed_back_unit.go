@@ -878,12 +878,24 @@ func (u *handedUnit) kill(p *handedPlace) {
 	if p == nil {
 		return
 	}
+	at := pathOf(p.text)
 	for text := range u.fresh {
-		if text == p.text || strings.HasPrefix(text, p.text+".") {
+		if text == at || strings.HasPrefix(text, at+".") {
 			delete(u.fresh, text)
 			u.killed(text)
 		}
 	}
+}
+
+// pathOf returns the text that fields of the place at text begin with. They are
+// p.Xs, also if the place is (*p).
+func pathOf(text string) string {
+	if inner, ok := strings.CutPrefix(text, "(*"); ok {
+		if inner, ok := strings.CutSuffix(inner, ")"); ok {
+			return inner
+		}
+	}
+	return text
 }
 
 func (u *handedUnit) killed(text string) {

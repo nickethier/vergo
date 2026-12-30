@@ -140,6 +140,9 @@ func (l *lowering) record(t types.Type) string {
 		held := false
 		if _, ok := l.resolve(f.Type()).Underlying().(*types.Map); ok {
 			if l.graph == nil || !l.mapField(t, f.Type()) && (!l.opaqueMaps || opaqueMap(f.Type()) == nil) && (skips == nil || !skips.parts || !skips.partialElement(f.Type())) {
+				if l.graph != nil && opaqueMap(f.Type()) != nil {
+					noteMet(l.meetsOpaque)
+				}
 				return ""
 			}
 			if l.missedMap = !l.fieldMaps; l.missedMap {

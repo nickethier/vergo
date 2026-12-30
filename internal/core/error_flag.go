@@ -39,6 +39,7 @@ const (
 	erasedDigest      // see DigestText
 	erasedErrorText   // see ErrorText
 	erasedSlices      // other bodies, see slice_sources.go
+	erasedContexts    // see contextsText
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
@@ -48,9 +49,9 @@ const errorFlag = "error.nonNil"
 // IsErrorFlag reports whether a result type records only a non-nil error.
 func IsErrorFlag(t string) bool { return t == errorFlag }
 
-func isError(t types.Type) bool {
-	return types.Identical(t, types.Universe.Lookup("error").Type())
-}
+func isError(t types.Type) bool { return types.Unalias(t) == errorType }
+
+var errorType = types.Universe.Lookup("error").Type()
 
 func stringConcat(v *ssa.BinOp) bool {
 	return v.Op == token.ADD && types.Identical(v.Type(), types.Typ[types.String])
@@ -118,12 +119,14 @@ func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
 	case standardCall(c, "errors", "New") && l.messageInput(env, c.Call.Args[0]):
 		l.p.Erased |= erasedNew
 		env[c] = l.newError(l.value(env, c.Call.Args[0]))
+		l.markMade(c, env[c])
 	case errorConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]):
 		// errorfPart has already accepted the other arguments.
 		l.p.Erased |= erasedErrorf
 		if env[c] == nil { // errorStep has done it if the error can wrap another.
 			env[c] = l.newError(nil)
 		}
+		l.markMade(c, env[c])
 	case textConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]) && l.messageOnly(c):
 		l.p.Erased |= erasedSprintf
 	case writesLog(c.Call.StaticCallee()) && !logMethod(c.Call.StaticCallee()):

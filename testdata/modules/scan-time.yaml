@@ -1,0 +1,9 @@
+# Go modules that `go run ./internal/modbench -since VERSION` scans with that
+# version of Vergo and with the current code, to compare the time. They have
+# different kinds of code, and each scan takes long enough to measure. Sums are as
+# in modules.yaml. If a scan may take longer than with the last release, add
+# `slower` with the reason, and remove it after the next release.
+modules:
+  - {path: github.com/prometheus/common, version: v0.74.0, sum: "h1:6iYW8MsYvmEnXFD9zLGgF0qmReaRhs3OMONu1c/nrLI=", about: metrics formats}
+  - {path: github.com/spf13/viper, version: v1.21.0, sum: "h1:x5S+0EU27Lbphp4UKm1C+1oQO+rKx36vfCoaVebLFSU=", about: configuration}
+  - {path: github.com/miekg/dns, version: v1.1.74, sum: "h1:L8cDl5Wp6b/17P0GWzWj1kikjJZ1iGhoqSwcxpM1Vok=", about: DNS messages}

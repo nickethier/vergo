@@ -99,6 +99,7 @@ rules:
   - {name: RuleCodeValue, topic: structs in fields}
   - {name: RuleCodesAll, topic: iterators, false: a code can be empty}
   - {name: RuleCodesAtMostAll, topic: iterators}
+  - {name: RuleCollectKeepsPrice, topic: options and new lists}
   - {name: RuleCompareContactsOpposite, topic: comparing strings}
   - {name: RuleCompareContactsSame, topic: comparing strings}
   - {name: RuleContainsFirst, topic: slices and loops}
@@ -202,6 +203,7 @@ rules:
   - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
   - {name: RuleGreetingNamesGuest, topic: generic types}
+  - {name: RuleGroupWrites, topic: options and new lists}
   - {name: RuleGuestGreetedOnce, topic: objects with a lock or a map}
   - {name: RuleGuestsApart, topic: objects with a lock or a map}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
@@ -254,6 +256,8 @@ rules:
   - {name: RuleLastSaleIsLast, topic: maps that a function builds}
   - {name: RuleLatePickupsFit, topic: lists of times}
   - {name: RuleLatestEitherOrder, topic: times}
+  - {name: RuleLeastPriceNotAbove, topic: options and new lists}
+  - {name: RuleLeastPriceShowsEmpty, topic: options and new lists, false: a price can be the highest number}
   - {name: RuleLeaveGone, topic: lists and recursion}
   - {name: RuleLeaveOne, topic: lists and recursion, false: a customer can wait twice}
   - {name: RuleLeaveOthers, topic: lists and recursion}
@@ -261,6 +265,8 @@ rules:
   - {name: RuleLevelsAtMostCount, topic: lists and recursion}
   - {name: RuleLimitDiscountsInRange, topic: slices and loops}
   - {name: RuleLimitNotNegative, topic: package variables}
+  - {name: RuleLimitOfAnyNumber, topic: loggers and any values}
+  - {name: RuleLimitOfText, topic: loggers and any values}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLineupKeepsAll, topic: insert and compact}
@@ -342,7 +348,7 @@ rules:
   - {name: RuleOrderLabelsDiffer, topic: strings}
   - {name: RuleOrdersPositive, topic: lists and recursion}
   - {name: RuleOtherOrgCannotView, topic: struct values}
-  - {name: RuleOutboxGivesUpLate, topic: contexts and callbacks, false: the store can return an error that wraps both errors of the package}
+  - {name: RuleOutboxGivesUpLate, topic: contexts and callbacks, false: the store can return an error that wraps both errors of the package, lost: "v0.4.1 took the wait between two attempts for a loop without end, and vergo try now skips such waits"}
   - {name: RuleOutboxRetries, topic: contexts and callbacks}
   - {name: RuleOverride, topic: tables and map helpers}
   - {name: RuleOweKeepsAmounts, topic: lists changed in place}
@@ -427,6 +433,15 @@ rules:
   - {name: RuleRackFinds, topic: objects with a lock or a map}
   - {name: RuleRackKeepsOthers, topic: objects with a lock or a map}
   - {name: RuleRackReturnsOnce, topic: objects with a lock or a map}
+  - {name: RuleRangeAllIsOpen, topic: options and new lists}
+  - {name: RuleRangeKeepsOptions, topic: options and new lists}
+  - {name: RuleRangeKeepsOrder, topic: options and new lists, false: an order by key that goes up is no order}
+  - {name: RuleRangeKnownOrder, topic: options and new lists}
+  - {name: RuleRangeLimitWins, topic: options and new lists}
+  - {name: RuleRangeOrderAlone, topic: options and new lists}
+  - {name: RuleRangePrefixEnds, topic: options and new lists, false: a prefix of bytes 0xff has no end}
+  - {name: RuleRangePrefixEndsLater, topic: options and new lists}
+  - {name: RuleRangePrefixHasLimit, topic: options and new lists}
   - {name: RuleRangeStartsCode, topic: strings}
   - {name: RuleReadBitsFits, topic: examples of real code}
   - {name: RuleReadOne, topic: examples of real code}
@@ -501,6 +516,9 @@ rules:
   - {name: RuleSeatFreed, topic: changing elements}
   - {name: RuleSeatTaken, topic: changing elements}
   - {name: RuleSeatsInside, topic: slices and loops}
+  - {name: RuleSectionKeyJoins, topic: options and new lists}
+  - {name: RuleSectionKeyLonger, topic: options and new lists, false: the key can be empty}
+  - {name: RuleSectionKeyStarts, topic: options and new lists}
   - {name: RuleSectionShort, topic: strings}
   - {name: RuleSellKeepsOthers, topic: changing elements}
   - {name: RuleSellNotNegative, topic: changing elements}
@@ -652,8 +670,17 @@ rules:
   - {name: RuleVanRefusesSecondBundle, topic: structs with fields that have no model}
   - {name: RuleVanWeightNotNegative, topic: structs with fields that have no model, false: Load does not check for a negative weight}
   - {name: RuleVarNull, topic: examples of real code}
+  - {name: RuleVariableEndsWithKey, topic: loggers and any values}
+  - {name: RuleVariableHasPrefix, topic: loggers and any values}
   - {name: RuleVisitCounted, topic: lists changed in place}
   - {name: RuleVisitKeepsLatest, topic: times}
+  - {name: RuleVisitorForgets, topic: contexts and callbacks}
+  - {name: RuleVisitorKeepsLanguage, topic: contexts and callbacks, false: the name can be language}
+  - {name: RuleVisitorKeepsOthers, topic: contexts and callbacks}
+  - {name: RuleVisitorLoadsOnce, topic: contexts and callbacks}
+  - {name: RuleVisitorNumberIsNoText, topic: contexts and callbacks}
+  - {name: RuleVisitorReadsBack, topic: contexts and callbacks}
+  - {name: RuleVisitorUnknownToken, topic: contexts and callbacks}
   - {name: RuleVoucherCodeLength, topic: examples of real code}
   - {name: RuleVoucherCodePlain, topic: examples of real code}
   - {name: RuleVoucherLinkLength, topic: examples of real code}

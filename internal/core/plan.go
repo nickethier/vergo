@@ -748,7 +748,7 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	return true
 }
 
-// computes reports whether c returns nothing or only scalars, strings, errors,
+// computes reports whether c returns nothing or only scalars, strings, errors, arrays,
 // slices and structs of those, and takes only these and what root reads. A function that
 // takes fuel allows this in its helpers, and in all that they call.
 func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
@@ -774,7 +774,7 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 				reflect.DeepEqual(x, RenderValue{GoType: x.GoType, LeanType: "List " + entry.LeanType, Element: &entry, Min: "0", Max: strconv.FormatInt(longest, 10)})
 		}
 		v := view{p: &Program{Bits: bits}, machine: true, signed: true}
-		return (carried(x.GoType) || x.GoType == errorFlag || isSlice(x.GoType)) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
+		return (carried(x.GoType) || x.GoType == errorFlag || isSlice(x.GoType) || isArray(x.GoType)) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
 	}
 	binders, loops := c.Binders, c.Adapter == "fuel-step"
 	if loops {

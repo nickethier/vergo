@@ -95,6 +95,9 @@ func (o *ownership) ownMemory(e *Expr) (origin, bool) {
 		return origin{}, false
 	}
 	base, _ := source(e)
+	if sharedList(base) {
+		return origin{}, false
+	}
 	switch base.Op {
 	case "list", "make":
 		return origin{owned: true}, true
@@ -277,6 +280,18 @@ func (o *ownership) withoutSlots(n *Node, tags loopTags, entry bool, found []ste
 		if e.Op == "slot" && whole[e.ID] != nil {
 			return whole[e.ID]
 		}
+		if len(made) != 0 && e.Op != "struct" {
+			// A struct from a call holds the slice without naming it.
+			out := e
+			for _, path := range p.slicePlaces(e.Type) {
+				if x := made[checkKey(p.part(e, path))]; x != nil && path != "" {
+					out = p.withPart(out, path, x)
+				}
+			}
+			if out != e {
+				return out
+			}
+		}
 		if len(e.Args) == 0 {
 			return e
 		}
@@ -300,7 +315,7 @@ func (o *ownership) withoutSlots(n *Node, tags loopTags, entry bool, found []ste
 	m := *n
 	m.Checks, m.Values, m.Cond = all(n.Checks), all(n.Values), change(n.Cond)
 	for i, e := range n.Checks {
-		if made[checkKey(e)] != nil {
+		if len(made) != 0 && e.Op == "call" {
 			made := *e // It runs here. Only the uses of its result change.
 			made.Args = all(e.Args)
 			m.Checks[i] = &made

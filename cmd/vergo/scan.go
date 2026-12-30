@@ -136,22 +136,28 @@ func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, o
 }
 
 func writeSuggestions(out *strings.Builder, s core.Suggestions, stats core.DiscoveryStats) {
-	if len(s.Rules) != 0 {
-		fmt.Fprintf(out, "Start with %s. Each rule below is a guess at what your code should do.\n\n", plural(len(s.Rules), "function"))
+	if len(s.Rules)+len(s.Tried) != 0 {
+		fmt.Fprintf(out, "Start with %s. Each rule below is a guess at what your code should do.\n\n", plural(len(s.Rules)+len(s.Tried), "function"))
 		dirs := map[string]bool{}
-		for i, r := range s.Rules {
+		for i, r := range slices.Concat(s.Rules, s.Tried) {
+			if i == len(s.Rules) {
+				fmt.Fprint(out, triedOnly(len(s.Tried), i != 0), "\n\n")
+			}
 			fmt.Fprintf(out, "%d. %s (%s:%d)\n\n%s\n", i+1, r.Selector, r.Location.File, r.Location.Line, indentRule(r))
 			dirs[path.Dir(r.Location.File)] = true
 		}
 		target := "./..."
 		if len(dirs) == 1 {
-			target = "./" + path.Dir(s.Rules[0].Location.File)
+			for dir := range dirs {
+				target = "./" + dir
+			}
 			if target == "./." {
 				target = "."
 			}
 		}
-		fmt.Fprintf(out, "Put a rule in a _test.go file next to the function and change it to say what you mean.\n"+
-			"  vergo try %s      looks for an input that breaks it\n  vergo verify %s   proves it for every input (needs Lean)\n\n", target, target)
+		fmt.Fprint(out, "Next, put a rule in a _test.go file next to the function and change it to say what you mean. Then run:\n")
+		writeCommands(out, target, len(s.Rules) != 0)
+		fmt.Fprintln(out)
 	}
 	if len(s.Others) != 0 {
 		names := make([]string, len(s.Others))
@@ -159,32 +165,64 @@ func writeSuggestions(out *strings.Builder, s core.Suggestions, stats core.Disco
 			names[i] = fmt.Sprintf("%s (%s:%d)", r.Selector, r.Location.File, r.Location.Line)
 		}
 		lead := "You can also write rules about"
-		if len(s.Rules) == 0 {
+		if len(s.Rules)+len(s.Tried) == 0 {
 			lead = "You can write rules about"
 		}
 		fmt.Fprintf(out, "%s %s.\n\n", lead, strings.Join(names, ", "))
 	}
 	switch {
-	case len(s.Rules)+len(s.Others) != 0:
+	case len(s.Rules)+len(s.Tried)+len(s.Others) != 0:
 	case s.Covered != 0:
 		fmt.Fprintf(out, "Nothing new to suggest. Your rules already call %s that Vergo can model.\n\n", plural(s.Covered, "function"))
-	case stats.Candidates != 0:
-		fmt.Fprint(out, "No rule to suggest. The functions Vergo can model here are too simple to need one, or a Go rule cannot call them yet.\n\n")
+	case stats.Candidates+stats.Blocked != 0:
+		fmt.Fprint(out, "No rule to suggest here. If you know what must be true of a function, write a rule about it. vergo try can often test it even if Vergo cannot model the function.\n\n")
+	}
+}
+
+// triedOnly introduces rules about functions that Vergo cannot model.
+func triedOnly(n int, more bool) string {
+	which, them := "these functions", "them"
+	if n == 1 {
+		which, them = "this function", "it"
+		if more {
+			which = "the next function"
+		}
+	} else if more {
+		which = "the next functions"
+	}
+	return "Vergo cannot model " + which + " yet, so it cannot prove a rule about " + them + ". vergo try can still look for an input that breaks one."
+}
+
+// writeCommands says how to go on with a new rule. Only the second command
+// needs an installation, and only a function with a model has it.
+func writeCommands(out *strings.Builder, target string, provable bool) {
+	fmt.Fprintf(out, "  vergo try %s      looks for an input that breaks it. There is nothing else to install.\n", target)
+	if provable {
+		fmt.Fprintf(out, "  vergo verify %s   tries to prove it for every input. Needs Lean, which vergo setup installs.\n", target)
 	}
 }
 
 // writeNextStep ends the scan of one function with what to do about it.
 func writeNextStep(out *strings.Builder, report core.DiscoveryReport, s core.Suggestions) {
-	for _, r := range s.Rules {
+	for i, r := range slices.Concat(s.Rules, s.Tried) {
+		if i == len(s.Rules) {
+			fmt.Fprintf(out, "\n%s\n", triedOnly(1, false))
+		}
 		fmt.Fprintf(out, "\nA first rule to try. It is a guess at what the function should do.\n\n%s\n", indentRule(r))
+		target := "./" + path.Dir(r.Location.File)
+		if target == "./." {
+			target = "."
+		}
+		fmt.Fprint(out, "Put it in a _test.go file next to the function and change it to say what you mean. Then run:\n")
+		writeCommands(out, target, i < len(s.Rules))
 		return
 	}
 	switch {
 	case len(s.Others) != 0:
-		fmt.Fprintln(out, "\nA Go rule can call this function. Run vergo rules --help to see the form of a rule.")
+		fmt.Fprintln(out, "\nA Go rule can call this function. Run vergo rules --help to see the form of a rule, and vergo try to look for an input that breaks it.")
 		return
-	case s.Covered != 0:
-		fmt.Fprintln(out, "\nA Go rule already calls this function. Run vergo rules to see it.")
+	case s.Covered+s.CoveredBlocked != 0:
+		fmt.Fprintln(out, "\nA Go rule already calls this function. Run vergo rules to see it, and vergo try to look for an input that breaks it.")
 		return
 	}
 	for _, p := range report.Packages {
