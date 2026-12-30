@@ -71,3 +71,16 @@ func TestReturnedSliceSeesWrite(t *testing.T) {
 		}
 	}
 }
+
+// A20 calls Add inside Arg and then reads the result with Sum. Looking up
+// the receiver of Sum used to run both mutations twice in the direct model.
+func TestNestedReceiverRunsOnce(t *testing.T) {
+	for _, arch := range []string{"amd64", "386"} {
+		t.Setenv("GOARCH", arch)
+		p := evalLoad(t, "../hunt/testdata/chained", ".", "A20")
+		q, _ := replayModel(t, p)
+		for _, model := range []*core.Program{p, q} {
+			checkEval(t, model, []core.Value{{Word: 2}, {Word: 2}}, nil, 374)
+		}
+	}
+}

@@ -1113,13 +1113,19 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if out := u.copyExpr(x); out != nil {
 			return out
 		}
+		// Looking up a method can already inline calls in its receiver.
+		// If the call stays as written, generic visits the receiver again.
+		// Discard the speculative statements so each call runs just once.
+		pending := len(u.pending)
 		if v := u.value(x.Fun, false); v != nil {
 			plain := v.code != nil && v.code.fn != nil && v.object == nil && !takesFunctions(v.code.sig)
 			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.copies(v.code.fn) && !u.lends(v, x) && !u.reveals(v, x) && !u.lendsSeveral(v, x) {
 				if !u.c.more.flat || !u.lendsLocal(v, x) {
+					u.pending = u.pending[:pending]
 					break // Nothing changes.
 				}
 				if u.c.stays = true; !u.c.more.calls {
+					u.pending = u.pending[:pending]
 					break // Another copy has the code here, see lastRoot.
 				}
 			}

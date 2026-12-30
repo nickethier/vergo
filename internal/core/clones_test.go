@@ -3,6 +3,7 @@ package core_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -67,30 +68,31 @@ func Map(a, n int) (int, int) {
 	checkEval(t, clone, []core.Value{{Word: 1}, {Word: 4}}, nil, 0, 0)
 }
 
-// A slice that copies fill has to be filled completely and in order. The package
-// fills of internal/hunt/testdata compares the accepted forms with compiled Go.
+// A direct copy can use concatenation only when the copies fill the slice
+// completely and in order. A rule can also unfold the writes. Check the
+// actual bytes, including partial copies and the zeroes left by make.
 func TestFilledLists(t *testing.T) {
 	bodies := map[string]struct {
-		body  string
-		ready bool
+		body string
+		want string
 	}{
-		"Text":      {"x := make([]byte, len(a)); copy(x, a)", true},
-		"Nested":    {"x := make([]byte, len(a)+len(b)); copy(x[copy(x, a):], b)", true},
-		"Lines":     {"x := make([]byte, len(a)+len(b)); copy(x, a); copy(x[len(a):], b)", true},
-		"Counted":   {"x := make([]byte, len(a)+len(b)); n := copy(x, a); n += copy(x[n:], b); if n != len(x) { panic(n) }", true},
-		"Swapped":   {"x := make([]byte, len(a)+len(b)); copy(x[copy(x, b):], a)", false},
-		"Short":     {"x := make([]byte, len(a)+len(b)); copy(x, a)", false},
-		"Longer":    {"x := make([]byte, len(a)+1); copy(x, a)", false},
-		"Other":     {"x := make([]byte, len(b)); copy(x, a)", false},
-		"Between":   {"x := make([]byte, len(a)); a += \"!\"; copy(x, a)", false},
-		"Spare":     {"x := make([]byte, len(a), len(a)+len(b)); copy(x, a)", false},
-		"Old":       {"x := b; x = make([]byte, len(x)); copy(x, x)", false},
-		"Uncounted": {"x := make([]byte, len(a)+len(b)); n := copy(x, a); copy(x[n+1:], b)", false},
+		"Text":      {"x := make([]byte, len(a)); copy(x, a)", "ab"},
+		"Nested":    {"x := make([]byte, len(a)+len(b)); copy(x[copy(x, a):], b)", "abcd"},
+		"Lines":     {"x := make([]byte, len(a)+len(b)); copy(x, a); copy(x[len(a):], b)", "abcd"},
+		"Counted":   {"x := make([]byte, len(a)+len(b)); n := copy(x, a); n += copy(x[n:], b); if n != len(x) { panic(n) }", "abcd"},
+		"Swapped":   {"x := make([]byte, len(a)+len(b)); copy(x[copy(x, b):], a)", "cdab"},
+		"Short":     {"x := make([]byte, len(a)+len(b)); copy(x, a)", "ab\x00\x00"},
+		"Longer":    {"x := make([]byte, len(a)+1); copy(x, a)", "ab\x00"},
+		"Other":     {"x := make([]byte, len(b)); copy(x, a)", "ab"},
+		"Between":   {"x := make([]byte, len(a)); a += \"!\"; copy(x, a)", "ab"},
+		"Spare":     {"x := make([]byte, len(a), len(a)+len(b)); copy(x, a)", "ab"},
+		"Old":       {"x := b; x = make([]byte, len(x)); copy(x, x)", "\x00\x00"},
+		"Uncounted": {"x := make([]byte, len(a)+len(b)); n := copy(x, a); copy(x[n+1:], b)", "ab\x00c"},
 	}
 	var b strings.Builder
 	b.WriteString("package fills\n\n")
 	for name, c := range bodies {
-		b.WriteString("func Rule" + name + "(a string, b []byte) bool { " + c.body + "; return len(x) >= 0 }\n")
+		b.WriteString("func Rule" + name + "(a string, b []byte) bool { " + c.body + "; return string(x) == " + strconv.Quote(c.want) + " }\n")
 	}
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
@@ -99,14 +101,16 @@ func TestFilledLists(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	report, err := core.Rules(dir, nil)
+	report, _, err := core.LoadRules(dir, nil)
 	if err != nil || len(report.Rules) != len(bodies) {
 		t.Fatalf("%d rules, %v, %v", len(report.Rules), err, report.Errors)
 	}
 	for _, r := range report.Rules {
-		if ready := r.Status == core.RuleReady; ready != bodies[strings.TrimPrefix(r.Name, "Rule")].ready {
-			t.Errorf("%s: ready %v, issue %+v", r.Name, ready, r.Issue)
+		if r.Program == nil {
+			t.Errorf("%s: %v", r.Name, r.Issue)
+			continue
 		}
+		checkEval(t, r.Program, []core.Value{{Slice: []uint64{'a', 'b'}}, {Slice: []uint64{'c', 'd'}}}, nil, 1)
 	}
 }
 
