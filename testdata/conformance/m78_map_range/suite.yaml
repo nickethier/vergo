@@ -3,7 +3,7 @@ name: m78_map_range
 features: [stmt.range_map]
 packages:
   - path: example.org/vergo/conformance/m78
-    candidates: [Total, Max, AllPositive, Empty, Set.Names, Some, SameKeys, Smallest, Unknown, Set.Weight, weight, Mean, Either, None, First]
+    candidates: [Total, Max, AllPositive, Empty, Set.Names, Some, SameKeys, Smallest, Unknown, Set.Weight, weight, Mean, Either, None, First, Repeated, Nested, TwoArguments, Local]
     blockers:
       - selector: TwoCalls
         code: unsupported_operation
@@ -12,18 +12,6 @@ packages:
         code: unsupported_operation
         feature: stmt.range_map
       - selector: LoopThenCall
-        code: unsupported_operation
-        feature: stmt.range_map
-      - selector: Repeated
-        code: unsupported_operation
-        feature: stmt.range_map
-      - selector: Nested
-        code: unsupported_operation
-        feature: stmt.range_map
-      - selector: TwoArguments
-        code: unsupported_operation
-        feature: stmt.range_map
-      - selector: Local
         code: unsupported_operation
         feature: stmt.range_map
       - selector: LocalFirst

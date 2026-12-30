@@ -54,7 +54,7 @@
 <p>Install Vergo and run its demo. It takes a few seconds, and shows a payment check whose tests pass and that still allows an enormous refund.</p>
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo demo</code></pre></div>
-<p class="note">This guide needs Vergo v0.4.1 or newer. <code>vergo version</code> shows yours. Older versions <a href="https://github.com/nickethier/vergo/releases/tag/v0.4.1">can report a false rule as proved</a>, so update if you have one.</p>
+<p class="note">This guide needs Vergo v0.5.0 or newer. <code>vergo version</code> shows yours. Older versions <a href="https://github.com/nickethier/vergo/releases/tag/v0.5.0">can report a false rule as proved</a>, so update if you have one.</p>
 </section>
 
 <section id="rule">
@@ -101,7 +101,7 @@ func RulePage(total, size, page int) bool {
 }</code></pre></div>
 <ul>
 <li><strong>The name</strong> starts with <code>Rule</code>, the way a test starts with <code>Test</code>.</li>
-<li><strong>The inputs</strong> are the values that Vergo chooses, such as numbers, booleans, strings, slices and structs.</li>
+<li><strong>The inputs</strong> are the values that Vergo chooses, such as numbers, strings, slices, structs and Protobuf messages.</li>
 <li><strong>The result</strong> is one <code>bool</code>. Return <code>true</code> for inputs that you do not mean to cover, such as a negative page here.</li>
 </ul>
 </section>
@@ -188,7 +188,7 @@ Passed means no failing input was found, not that none exists.</code></pre>
 <li><strong>Run <code>vergo try</code>.</strong> If the rule breaks, decide whether the code or the rule is wrong.</li>
 <li><strong>Fix it,</strong> and keep the failing input as a test with <code>-save</code>.</li>
 </ol>
-<p>You can also pick a function yourself. Good places to start are limits, permissions, prices and state changes. Scan suggests only functions that Vergo can also prove rules about. <code>vergo try</code> goes further. It runs your real code, so it can often test a rule that Vergo cannot prove yet.</p>
+<p>You can also pick a function yourself. Good places to start are limits, permissions, prices and state changes. Scan starts with functions that Vergo can also prove rules about. If it finds fewer than three, it adds others that only <code>vergo try</code> can test, and says so. Try runs your real code, so it does not need a model.</p>
 <p>These commands cover daily use.</p>
 <table class="rows">
 <thead><tr><th>Command</th><th>What it does</th><th>Needs Lean</th></tr></thead>
@@ -225,6 +225,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 <thead><tr><th>Result</th><th>What it means</th><th>What to do</th></tr></thead>
 <tbody>
 <tr><td><strong>passed</strong></td><td><code>vergo try</code> found no failing input. One may still exist.</td><td>Run <code>vergo verify</code>.</td></tr>
+<tr><td><strong>barely tested</strong></td><td><code>vergo try</code> found no failing input, but almost every input returned <code>true</code> before reaching the check.</td><td>Change the rule’s inputs so more of them reach the check, then run <code>vergo try</code> again.</td></tr>
 <tr><td><strong>broken</strong></td><td>Vergo found a real input that makes the rule false.</td><td>Fix the code, or fix the rule if it does not say what you meant.</td></tr>
 <tr><td><strong>proved</strong></td><td>The rule holds for every input, and Lean checked the proof.</td><td>Read any warning. A proved rule can still say too little.</td></tr>
 <tr><td><strong>unproved</strong></td><td>There is no failing input so far, and no proof either.</td><td>Read the reason. This does not mean the code is wrong. Keep the rule, because <code>vergo try</code> still tests it.</td></tr>
@@ -267,7 +268,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@v0.4.1</code></pre></div>
+      - uses: nickethier/vergo@v0.5.0</code></pre></div>
 <p>The check fails when a rule is broken, unproved or blocked. To allow unproved and blocked rules while you start out, set the <code>allow-unproved</code> input to <code>true</code>. The workflow needs no secrets. The <a href="https://github.com/nickethier/vergo/blob/main/docs/github-action.md">action guide</a> covers forks, comments on pull requests and other options, and the README covers <a href="https://github.com/nickethier/vergo/blob/main/README.md#run-in-ci">other CI services</a>.</p>
 </section>
 

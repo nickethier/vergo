@@ -32,13 +32,18 @@ func (l *lowering) visit(at ssa.Instruction, ms ...ssa.Value) error {
 		if named, ok := m.(*ssa.ChangeType); ok {
 			m = named.X
 		}
+		if nilConstant(m) {
+			continue // There is only one order of no entries.
+		}
 		param, ok := m.(*ssa.Parameter)
 		if !ok || l.visits == nil || !slices.Contains(l.f.Params, param) {
 			return l.fail(at, rangeOther)
 		}
 		params = append(params, param)
 	}
-	l.visits[at] = params
+	if params != nil {
+		l.visits[at] = params
+	}
 	return nil
 }
 
@@ -153,6 +158,9 @@ func (l *lowering) nextEntry(env bindings, v *ssa.Next, m *Expr) {
 		{Op: "<", Type: "bool", Args: []*Expr{i, {Op: "len", Type: "int", Args: []*Expr{m}}}},
 		k,
 		{Op: "map-get", Type: elem, Args: []*Expr{m, k}},
+	}
+	if m.Op == "const" && m.Value == "[]" {
+		parts[0] = boolLiteral(false)
 	}
 	for _, use := range *v.Referrers() {
 		if x, ok := use.(*ssa.Extract); ok {

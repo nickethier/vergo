@@ -26,7 +26,8 @@ import (
 // the map, so it counts as a loop, see visit. A sort of all keys, or of all
 // elements, gives one result for every order, because equal numbers and strings
 // cannot be told apart. The names that begin with Any are only for the argument
-// of such a sort, so they are not a visit.
+// of such a sort, so they are not a visit. The names that begin with Made are for
+// a list that the code makes first, see placesKeys.
 const mapSource = `package sort
 
 func MapKeys[M ~map[K]V, K comparable, V any](m M) []K {
@@ -55,6 +56,22 @@ func AnyKeys[M ~map[K]V, K comparable, V any](m M) []K {
 
 func AnyValues[M ~map[K]V, K comparable, V any](m M) []V {
 	var out []V
+	for _, v := range m {
+		out = append(out, v)
+	}
+	return out
+}
+
+func MadeKeys[M ~map[K]V, K comparable, V any](m M) []K {
+	out := make([]K, 0)
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func MadeValues[M ~map[K]V, K comparable, V any](m M) []V {
+	out := make([]V, 0)
 	for _, v := range m {
 		out = append(out, v)
 	}
@@ -93,6 +110,8 @@ const (
 	copyValues  = "MapValues"
 	sortKeys    = "AnyKeys"
 	sortValues  = "AnyValues"
+	madeKeys    = "MadeKeys" // like AnyKeys, but never nil
+	madeValues  = "MadeValues"
 	copyEntries = "MapCopy"
 	sameEntries = "SameMap" // the result of maps.Clone, which nothing writes to
 	// Both fill a map that the statement before made. The result of maps.Clone
@@ -109,6 +128,7 @@ const (
 var libraryNames = strings.NewReplacer(
 	sortPackage+"."+copyKeys, "maps.Keys", sortPackage+"."+sortKeys, "maps.Keys",
 	sortPackage+"."+copyValues, "maps.Values", sortPackage+"."+sortValues, "maps.Values",
+	sortPackage+"."+madeKeys, "range over a map", sortPackage+"."+madeValues, "range over a map",
 	sortPackage+"."+sameEntries, "maps.Clone",
 	"bytes."+readStand, "io.ReadAll", "strings."+readStand, "io.ReadAll",
 	sortPackage+"."+copyEntries, "maps.Copy", sortPackage+"."+fillMade, "maps.Copy", sortPackage+"."+fillClone, "maps.Copy",
@@ -122,7 +142,7 @@ func mapHelper(c *ssa.Call) string {
 	}
 	name, _, _ := strings.Cut(f.Name(), "_")
 	switch name {
-	case copyKeys, copyValues, sortKeys, sortValues, copyEntries, fillMade, fillClone:
+	case copyKeys, copyValues, sortKeys, sortValues, madeKeys, madeValues, copyEntries, fillMade, fillClone:
 		return name
 	}
 	return ""
@@ -205,8 +225,8 @@ func (l *lowering) listMap(env bindings, inst ssa.Instruction) (bool, error) {
 	}
 	name, op := mapHelper(c), mapList
 	switch name {
-	case copyKeys, sortKeys:
-	case copyValues, sortValues:
+	case copyKeys, sortKeys, madeKeys:
+	case copyValues, sortValues, madeValues:
 		op = mapValues
 	default:
 		return false, nil
@@ -380,10 +400,13 @@ func (u *copyUnit) mapStmts(list []ast.Stmt) ([]ast.Stmt, int) {
 	if out := u.sortsKeys(list); out != nil {
 		return []ast.Stmt{out}, 1
 	}
-	if out := u.copiesList(list); out != nil {
-		return []ast.Stmt{out}, 2
+	if out := u.placesKeys(list); out != nil {
+		return out, 3 // The sort comes next.
 	}
-	return nil, 0
+	if out := u.beforeSorts(list); out != nil {
+		return out, 1
+	}
+	return u.copiesList(list)
 }
 
 // copiesMap copies maps.Copy(to, from).

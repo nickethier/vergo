@@ -78,10 +78,11 @@ type copier struct {
 
 // copyPackage holds the copies of functions of one package.
 type copyPackage struct {
-	hexText *types.Func // see hex_text.go
-	pkg     *types.Package
-	files   []*ast.File
-	names   map[string]int
+	hexText     *types.Func            // see hex_text.go
+	base64Texts map[string]*types.Func // by encoding, see base64_text.go
+	pkg         *types.Package
+	files       []*ast.File
+	names       map[string]int
 }
 
 // copyError explains why there is no copy.
@@ -151,6 +152,15 @@ func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args
 		}
 	}()
 	root := c.root(src, decl, obj, args)
+	if g.printer == nil {
+		g.printer, g.failed = &copyPrinter{}, map[copyPrint]failedCopy{}
+	}
+	if about.print = g.printer.print(c); !c.outlines.wanted() {
+		if known, ok := g.failed[about.print]; ok {
+			about.failed = known.err
+			return known.fn, about, nil
+		}
+	}
 	for _, p := range c.order {
 		f.Prog.CreatePackage(p.pkg, p.files, c.info, false)
 	}

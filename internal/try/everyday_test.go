@@ -37,6 +37,8 @@ func OrderRef(s string) string {
 	return s[len("order-") : len(s)-len("-eu")]
 }
 
+func Slug(s string) string { return strings.ToLower(strings.ToUpper(s)) }
+
 func Email(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
 func Host(address string) string {
@@ -127,6 +129,7 @@ func RuleOrderRef(s string) bool { return pay.OrderRef(s) != "" }
 func RuleEmailsDiffer(a, b string) bool {
 	return a == b || len(a) < 3 || len(b) < 3 || pay.Email(a) != pay.Email(b)
 }
+func RuleSlugIgnoresCase(s string) bool { return pay.Slug(s) == strings.ToLower(s) }
 func RuleHost(address string) bool { return !strings.Contains(pay.Host(address), "@") }
 func RuleShipping(weight, cents int) bool {
 	return pay.Shipping(weight, cents) != 0 || weight < 2500 || cents > 7500
@@ -157,7 +160,7 @@ func TestEverydayRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found.Rules) != 16 {
+	if len(found.Rules) != 17 {
 		t.Fatalf("found %d rules", len(found.Rules))
 	}
 	search := func(seed uint64) map[string]string {
@@ -193,11 +196,12 @@ func TestEverydayRules(t *testing.T) {
 	}
 	// These have more than one simplest input, all of them this short.
 	for name, most := range map[string]int{
-		"RulePathsDiffer":  len(`RulePathsDiffer(a="", b="/", c="", d="/", e="", f="")`),
-		"RuleRoutesDiffer": len(`RuleRoutesDiffer(a=pay.Route{Host: "|"}, b=pay.Route{Path: "|"})`),
-		"RuleLabelsDiffer": len(`RuleLabelsDiffer(a="a", b="aa", c="aa", d="a")`),
-		"RuleRowsDiffer":   len(`RuleRowsDiffer(a=[]string{",", ""}, b=[]string{"", ","})`),
-		"RuleWeigh":        len("RuleWeigh(xs=[]uint8{0, 1}, ys=[]uint8{1, 0})"),
+		"RulePathsDiffer":     len(`RulePathsDiffer(a="", b="/", c="", d="/", e="", f="")`),
+		"RuleRoutesDiffer":    len(`RuleRoutesDiffer(a=pay.Route{Host: "|"}, b=pay.Route{Path: "|"})`),
+		"RuleLabelsDiffer":    len(`RuleLabelsDiffer(a="a", b="aa", c="aa", d="a")`),
+		"RuleRowsDiffer":      len(`RuleRowsDiffer(a=[]string{",", ""}, b=[]string{"", ","})`),
+		"RuleSlugIgnoresCase": len(`RuleSlugIgnoresCase(s="\u212a")`),
+		"RuleWeigh":           len("RuleWeigh(xs=[]uint8{0, 1}, ys=[]uint8{1, 0})"),
 	} {
 		if len(calls[name]) > most {
 			t.Errorf("%s is not simple: %s", name, calls[name])

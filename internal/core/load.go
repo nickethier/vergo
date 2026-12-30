@@ -157,7 +157,7 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, zones: g.zones, program: g.program, errors: g.errors, askedNil: g.askedNil, nilLists: g.nilLists, unknown: g.unknown, loggers: g.loggers, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, zones: g.zones, program: g.program, errors: g.errors, askedNil: g.askedNil, nilLists: g.nilLists, unknown: g.unknown, loggers: g.loggers, linked: g.linked, older: g.older, newer: g.newer, inlined: g.inlined, meetsNode: g.meetsNode, meetsOpaque: g.meetsOpaque, active: map[*ssa.Function]bool{}}
 }
 
 // root leaves out what code stores in skipped fields only in a function that has
@@ -225,7 +225,12 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 			return q, nil
 		}
 		if p, err = g.withLists(f, err, args); err != nil {
-			return g.withSmallSteps(f, err, args)
+			p, err = g.withSmallSteps(f, err, args)
+		}
+		if err != nil {
+			if q, other := g.unfoldedRoot(f); q != nil && other == nil {
+				return q, nil
+			}
 		}
 	}
 	return p, err
@@ -284,15 +289,22 @@ func (g *graph) lowerCopy(f, other *ssa.Function, about elementCalls, generic bo
 	if about.large {
 		if small, _, err := g.specialized(f, generic, more, args, true); small != nil && err == nil {
 			h := g.fresh()
-			h.rule, h.copied = g.rule, true
+			h.rule, h.copied, h.inlined = g.rule, true, more.flat
 			if p, err := h.direct(small); err == nil {
 				return p, nil
 			}
 		}
 	}
+	if about.failed != nil {
+		return nil, about.failed
+	}
 	h := g.fresh()
-	h.rule, h.copied = g.rule, true
-	return h.direct(other)
+	h.rule, h.copied, h.inlined = g.rule, true, more.flat
+	p, err := h.direct(other)
+	if err != nil {
+		g.failed[about.print] = failedCopy{other, err}
+	}
+	return p, err
 }
 
 // stopsAtElement reports whether the root itself has an address of an element
@@ -330,10 +342,17 @@ func laterLine(original, copied error) bool {
 }
 
 // direct tries the model that describes writes first. It uses the others only for
-// a function that this model rejects, so that they change no earlier model.
+// a function that this model rejects, so that they change no earlier model. An
+// attempt with lists and trees would repeat the others if none of them met a type
+// that it treats differently.
 func (g *graph) direct(f *ssa.Function, args ...types.Type) (*Program, error) {
+	outer, meets := g.meetsNode, false
+	g.meetsNode = &meets
 	p, err := g.unlinked(f, args...)
-	if err == nil || g.linked || g.pointers || g.unknown != nil || !usesLinked(f) {
+	if g.meetsNode = outer; meets {
+		noteMet(outer)
+	}
+	if err == nil || g.linked || g.pointers || g.unknown != nil || !meets || !usesLinked(f) {
 		return p, err
 	}
 	h := g.fresh()
@@ -400,6 +419,11 @@ func (g *graph) withInterfaces(f *ssa.Function, err error, args ...types.Type) (
 		}
 		if set == nil || trust && len(set.trusted)+len(set.foreign) == 0 {
 			continue
+		}
+		if trust && i > start {
+			if first := []*variantSet{plain, asked}[i/2]; !first.trustMatters(set) {
+				continue // It would fail in the same way.
+			}
 		}
 		h := g.fresh()
 		h.rule, h.pointers, h.variants = g.rule, true, set
@@ -535,9 +559,17 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	g.start = f
 	if g.nilLists {
-		g.nils = newNilPlan(f)
+		g.nils = g.code().nilPlan(f)
 	}
+	outer, meets := g.meetsOpaque, false
+	g.meetsOpaque = &meets
 	p, err := g.lower(f, false, args...)
+	if meets {
+		noteMet(outer)
+	}
+	if err == nil && g.variants != nil {
+		g.variants.partly = true // Validate and the checks below look at every interface.
+	}
 	if err == nil && g.unknown != nil && !hasHoles(f.Prog) {
 		err = p.threadWorld(true, map[*Program]bool{})
 	}
@@ -597,6 +629,7 @@ type graph struct {
 	copied      bool          // the root is a copy made by specialized
 	small       bool          // copies have code after branches in functions of its own, see long_branches.go
 	lists       bool          // copies follow calls that return lists of functions, see returned_lists.go
+	inlined     bool          // the copy has the code of functions that change a local struct, see repeats
 	owned       bool          // the root is in a package made by ownedRoot
 	zones       bool          // locations have a model, see time_zones.go
 	unknown     *ssa.Function // the root, if calls to unknown code have a model
@@ -638,7 +671,12 @@ type graph struct {
 	missedPart  bool                     // Code uses a skipped field that fieldParts would model.
 	older       bool                     // see fieldRules
 	newer       *bool                    // see fieldRules
+	meetsNode   *bool                    // see fieldRules
+	meetsOpaque *bool                    // see fieldRules
 	fieldParts  bool                     // Structs can hold lists and maps of structs that have skipped fields.
+	printer     *copyPrinter             // of the copies that known makes
+	failed      map[copyPrint]failedCopy // those without a model
+	triedOpaque bool                     // withOpaqueMaps has made its attempt.
 	opaqueMaps  bool                     // Maps can have elements without a model. See opaqueMap.
 	heldMaps    bool                     // Methods can write to them, see held_maps.go.
 	innerMaps   bool                     // Maps in maps can change too, see inner_maps.go.
@@ -658,7 +696,7 @@ type graph struct {
 }
 
 func (g *graph) fieldRules() fieldRules {
-	return fieldRules{zones: g.zones, maps: g.fieldMaps, bareMaps: g.opaqueMaps, unknown: g.unknown != nil, loggers: g.loggers, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
+	return fieldRules{zones: g.zones, maps: g.fieldMaps, bareMaps: g.opaqueMaps, unknown: g.unknown != nil, loggers: g.loggers, parts: g.fieldParts, older: g.older, newer: g.newer, meetsNode: g.meetsNode, meetsOpaque: g.meetsOpaque, variants: g.variants}
 }
 
 type bindings map[ssa.Value]*Expr
@@ -1643,14 +1681,8 @@ func (l *lowering) plainValue(env bindings, v ssa.Value) *Expr {
 		}
 		return l.zeroRecord(typ)
 	}
-	if c, ok := v.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.String {
-		return &Expr{Op: "const", Type: "string", Value: hex.EncodeToString([]byte(constant.StringVal(c.Value)))}
-	}
-	if c, ok := v.(*ssa.Const); ok && c.Value != nil && float(l.typ(c.Type())) {
-		return floatConstant(l.typ(c.Type()), c.Value)
-	}
-	if c, ok := v.(*ssa.Const); ok && c.Value != nil && (c.Value.Kind() == constant.Int || c.Value.Kind() == constant.Bool) {
-		return &Expr{Op: "const", Type: l.typ(c.Type()), Value: c.Value.ExactString()}
+	if c, ok := v.(*ssa.Const); ok {
+		return constantOf(c.Value, l.typ(c.Type()))
 	}
 	return nil
 }
@@ -1760,8 +1792,10 @@ func (l *lowering) bindCallee(target callable, borrow, invoke bool, callback, li
 
 func (l *lowering) finishCall(e *Expr, id int) {
 	e.Op, e.ID = "call", id
-	if l.unknown != nil {
-		e.Site = l.nextCall() // Two equal calls can return different things. numberSites makes it final.
+	if l.unknown != nil || l.p.Records[e.Type].Pointer {
+		// Two equal calls can return different things, and a test of one returned
+		// pointer says nothing about the other. numberSites makes it final.
+		e.Site = l.nextCall()
 	}
 	if len(l.p.callee(id).Results) != 1 {
 		e.Type = "tuple"
@@ -2639,6 +2673,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				return l.walkSegment(b, b.Succs[i], env, checks, stores)
 			}
+			if yes, ok := l.taken(cond); ok {
+				l.decided = true
+				i := 0
+				if !yes {
+					i = 1
+				}
+				return l.walkSegment(b, b.Succs[i], env, checks, stores)
+			}
 			if there, ok := l.presence(env, v.Cond); ok {
 				l.decided = true
 				i := 0
@@ -2656,6 +2698,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				if l.nils != nil {
 					l.facts = learnItems(l.facts, cond, edge == 0)
+				}
+				if l.repeats() {
+					l.facts = append(slices.Clip(l.facts), errorFact{cond, edge == 0})
 				}
 				return l.walk(b, b.Succs[edge], path, nil)
 			})

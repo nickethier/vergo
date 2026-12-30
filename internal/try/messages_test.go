@@ -129,7 +129,16 @@ func RuleGift(o *pb.Order) bool     { if o == nil { return true }; g, ok := o.Pa
 func RuleVoucher(o *pb.Order) bool  { if o == nil { return true }; v, ok := o.Payment.(*pb.Order_Voucher); return !ok || v.Voucher == "" }
 func RuleLoaded(s Store) bool       { o, err := s.Load("a"); return err != nil || o == nil || len(o.Items) == 0 }
 func RuleBoxed(b Boxed) bool        { return b.note < 9 }
-func RuleAnswer(a *Answer) bool     { return a == nil || a.Payment == nil || a.Status != pb.Status_PAID }
+func RuleAnswerGift(a *Answer) bool {
+	if a == nil || a.Status != pb.Status_PAID { return true }
+	_, gift := a.Payment.(*pb.Order_Gift)
+	return !gift
+}
+func RuleAnswerVoucher(a *Answer) bool {
+	if a == nil || a.Status != pb.Status_PAID { return true }
+	_, voucher := a.Payment.(*pb.Order_Voucher)
+	return !voucher
+}
 func RuleClosed(c *pb.Closed) bool  { return true }
 
 // What arrives in a message has no nil parts and only valid text.
@@ -163,16 +172,17 @@ func TestMessages(t *testing.T) {
 	dir := setup(t, messageFiles)
 	results := tryAll(t, dir, "example.org/pay/till")
 	for name, want := range map[string]string{
-		"RuleNil":     "RuleNil(o=nil)",
-		"RuleItems":   "RuleItems(o=&pb.Order{Items: []*pb.Item{&pb.Item{}, &pb.Item{Cents: 9}}})",
-		"RuleExtras":  `RuleExtras(o=&pb.Order{Extras: map[string]*pb.Item{"a": &pb.Item{Cents: 9}}})`,
-		"RuleLimit":   "RuleLimit(o=&pb.Order{Limit: &[]int64{0}[0]})",
-		"RuleParent":  "RuleParent(o=&pb.Order{Parent: &pb.Order{Status: pb.Status_REFUNDED}})",
-		"RuleGift":    "RuleGift(o=&pb.Order{Payment: &pb.Order_Gift{Gift: &pb.Item{Cents: 3}}})",
-		"RuleVoucher": `RuleVoucher(o=&pb.Order{Payment: &pb.Order_Voucher{Voucher: "a"}})`,
-		"RuleLoaded":  "RuleLoaded(s=Store whose Load returns &pb.Order{Items: []*pb.Item{&pb.Item{}}}, nil)",
-		"RuleBoxed":   "RuleBoxed(b=Boxed{note: 9})",
-		"RuleAnswer":  "RuleAnswer(a=&Answer{Status: pb.Status_PAID, Payment: &pb.Order_Voucher{}})",
+		"RuleNil":           "RuleNil(o=nil)",
+		"RuleItems":         "RuleItems(o=&pb.Order{Items: []*pb.Item{&pb.Item{}, &pb.Item{Cents: 9}}})",
+		"RuleExtras":        `RuleExtras(o=&pb.Order{Extras: map[string]*pb.Item{"a": &pb.Item{Cents: 9}}})`,
+		"RuleLimit":         "RuleLimit(o=&pb.Order{Limit: &[]int64{0}[0]})",
+		"RuleParent":        "RuleParent(o=&pb.Order{Parent: &pb.Order{Status: pb.Status_REFUNDED}})",
+		"RuleGift":          "RuleGift(o=&pb.Order{Payment: &pb.Order_Gift{Gift: &pb.Item{Cents: 3}}})",
+		"RuleVoucher":       `RuleVoucher(o=&pb.Order{Payment: &pb.Order_Voucher{Voucher: "a"}})`,
+		"RuleLoaded":        "RuleLoaded(s=Store whose Load returns &pb.Order{Items: []*pb.Item{&pb.Item{}}}, nil)",
+		"RuleBoxed":         "RuleBoxed(b=Boxed{note: 9})",
+		"RuleAnswerGift":    "RuleAnswerGift(a=&Answer{Status: pb.Status_PAID, Payment: &pb.Order_Gift{Gift: &pb.Item{}}})",
+		"RuleAnswerVoucher": "RuleAnswerVoucher(a=&Answer{Status: pb.Status_PAID, Payment: &pb.Order_Voucher{}})",
 	} {
 		if r := results[name]; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
 			t.Errorf("%s: %+v %+v, want %s", name, r, r.Failure, want)
@@ -186,7 +196,7 @@ func TestMessages(t *testing.T) {
 	if r := results["RuleClosed"]; r.Status != Unsupported || !strings.Contains(r.Message, "opaque API") {
 		t.Errorf("RuleClosed: %+v", r)
 	}
-	if saved := saveAll(t, dir, "./till", results); len(saved) != 10 {
+	if saved := saveAll(t, dir, "./till", results); len(saved) != 11 {
 		t.Errorf("saved %d tests", len(saved))
 	}
 }

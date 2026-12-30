@@ -58,6 +58,7 @@ type variantSet struct {
 	foreign map[string]string // types of other packages that break it
 	errors  *errorQuestions   // nil if an error is only a flag
 	code    *codeIndex        // for what is known about types, or nil
+	partly  bool              // An attempt met an interface that can hold types besides the listed ones.
 	writes  bool              // A function sets a field behind a pointer that it got, or stores to a map.
 	// apart holds types whose contents have no model in an interface, see
 	// apartFromHolders. It is nil in the first attempt.
@@ -296,7 +297,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 	src := g.errors.sources
 	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}, code: g.code()}
 	if answers {
-		s.errors = &errorQuestions{texts: g.texts}
+		s.errors = &errorQuestions{texts: g.texts, root: f}
 	}
 	asked := g.texts // Another model has failed because a function needs a message.
 	seen := map[*ssa.Function]bool{}
@@ -317,8 +318,12 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 		}
 	}
 	var invoked []*ssa.CallCommon
+	root := f
 	var visit func(*ssa.Function)
 	visit = func(f *ssa.Function) {
+		if answers && len(seen) != 0 && f != nil && (f == root || f == root.Origin()) {
+			s.errors.root, s.errors.made = nil, nil
+		}
 		if f == nil || f.Pkg == nil || seen[f] || work < 0 || f.Pkg.Pkg.Path() == "fmt" || answers && f.Pkg.Pkg.Path() == "errors" {
 			return
 		}
@@ -626,9 +631,32 @@ func (r Record) knownKind(facts []errorFact, kind *Expr, n int) (is, known bool)
 	return true, true // Only n is left.
 }
 
+// variantOf returns the record of interface x to code that depends on whether its
+// list of types is complete.
+func (l *lowering) variantOf(x *Expr) Record {
+	r := l.p.Records[x.Type]
+	if !r.Sealed && l.variants != nil {
+		l.variants.partly = true
+	}
+	return r
+}
+
+// trustMatters reports whether an attempt with set can differ from one with plain
+// that failed. The two list the same types if trust only says that some lists are
+// complete.
+func (plain *variantSet) trustMatters(set *variantSet) bool {
+	if plain == nil || plain.partly || (plain.errors == nil) != (set.errors == nil) {
+		return true
+	}
+	if a, b := plain.errors, set.errors; a != nil && !(slices.Equal(a.vars, b.vars) && slices.Equal(a.is, b.is) && slices.Equal(a.as, b.as) && a.leaves == b.leaves && a.texts == b.texts) {
+		return true
+	}
+	return !maps.EqualFunc(plain.types, set.types, slices.Equal)
+}
+
 // knownKind reports whether the path knows if interface x has Kind n.
 func (l *lowering) knownKind(x *Expr, n int) (is, known bool) {
-	return l.p.Records[x.Type].knownKind(l.facts, l.field(x, variantKind), n)
+	return l.variantOf(x).knownKind(l.facts, l.field(x, variantKind), n)
 }
 
 // interfaceOf returns the model of v if it is an interface that has one.
@@ -793,7 +821,7 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 				return nil, true, nil
 			}
 		}
-		if l.p.Records[x.Type].Sealed {
+		if l.variantOf(x).Sealed {
 			n, err := l.sealedStep(b, j, v, x, env, checks, stores)
 			return n, n != nil || err != nil, err
 		}

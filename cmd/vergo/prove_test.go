@@ -881,6 +881,13 @@ func big(m map[int]int) bool {
 	return false
 }
 
+func pick(m map[string]bool) string {
+	for k := range m {
+		return k
+	}
+	return ""
+}
+
 func active(m map[string]bool) int {
 	n := 0
 	for _, on := range m {
@@ -909,11 +916,11 @@ func RuleBig(m map[int]int, k int) bool           { return m[k] <= 10 || big(m) 
 func RuleActive(m map[string]bool) bool           { return active(m) <= len(m) }
 func RuleFalseMost(m map[string]uint8, k string) bool { return m[k] == most(m) }
 func RuleFalseActive(m map[string]bool) bool      { return active(m) == len(m) }
-func RuleTwice(m map[string]bool) bool            { return active(m) == active(m) }
+func RulePick(m map[string]bool) bool             { return pick(m) == pick(m) }
 `
 
 func TestVerifyMapRangeRules(t *testing.T) {
-	if proveShopRules(t, mapRangeSource, mapRangeRules, 9, "RuleTwice") {
+	if proveShopRules(t, mapRangeSource, mapRangeRules, 9, "RulePick") {
 		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
 	}
 }
@@ -986,7 +993,7 @@ func RuleStage(c *config) bool            { return c == nil || stage(c) == c.lab
 func RuleAnyDev(cs []*config) bool        { return !anyDev(cs) || len(cs) > 0 }
 func RuleFalseStage(c *config) bool       { return stage(c) != "" }
 func RuleFalseLen(c config) bool          { return len(c.labels) < 2 }
-func RuleLabel(c config, k string) bool   { d := c; d.label(k, "a"); return c.labels[k] == "a" }
+func RuleLabel(c, d config, k string) bool { d.label(k, "a"); return c.labels[k] == "a" }
 `
 
 func TestVerifyMapFieldRules(t *testing.T) {

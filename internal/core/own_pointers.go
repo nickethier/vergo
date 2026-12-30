@@ -49,6 +49,168 @@ func (src *packageSource) ownPointer(decl ast.Node, s ast.Stmt) (*types.Var, ast
 	return v, lit
 }
 
+// madePointer is ownPointer for a call of a function that returns a new struct:
+//
+//	q := NewQueue()
+//
+// Nothing else has the pointer, so a copy of what it leads to is as good. If the
+// function can also return nil, the next statement has to follow the pointer. The
+// copy then panics a little earlier than Go, which only code that recovers can
+// tell, so there may be none in moreCopies.nils.
+func (t *sourceTable) madePointer(src *packageSource, decl ast.Node, s ast.Stmt, nils bool) (*types.Var, *ast.CallExpr) {
+	x, ok := s.(*ast.AssignStmt)
+	if !ok || x.Tok != token.DEFINE || len(x.Lhs) != 1 || len(x.Rhs) != 1 {
+		return nil, nil
+	}
+	id, ok := x.Lhs[0].(*ast.Ident)
+	if !ok {
+		return nil, nil
+	}
+	v, _ := src.info.Defs[id].(*types.Var)
+	c, ok := ast.Unparen(x.Rhs[0]).(*ast.CallExpr)
+	if !ok || v == nil || !src.fixedPointer(decl, v) {
+		return nil, nil
+	}
+	made, orNil := t.returnsLiteral(staticFunction(src.info, ast.Unparen(c.Fun)))
+	if !made || orNil && !(nils && surelyFollows(src.info, nextStatement(decl, s), v)) {
+		return nil, nil
+	}
+	return v, c
+}
+
+// returnsLiteral reports whether every return statement of f, which has no other
+// result, gives the address of a composite literal, or nil.
+func (t *sourceTable) returnsLiteral(f *types.Func) (made, orNil bool) {
+	if f == nil || f.Signature().Results().Len() != 1 || !isPointerType(f.Signature().Results().At(0).Type()) || len(typeParameters(f)) != 0 {
+		return false, false
+	}
+	src, decl := t.declaration(f)
+	if decl == nil || decl.Body == nil {
+		return false, false
+	}
+	other := false
+	ast.Inspect(decl.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.DeferStmt:
+			other = true // It can recover, or change the result.
+		case *ast.ReturnStmt:
+			if len(x.Results) != 1 {
+				other = true
+				return false
+			}
+			if src.info.Types[x.Results[0]].IsNil() {
+				orNil = true
+				return false
+			}
+			e, address := partAddress(x.Results[0])
+			if !address {
+				other = true
+				return false
+			}
+			_, lit := ast.Unparen(e).(*ast.CompositeLit)
+			made, other = true, other || !lit
+		}
+		return true
+	})
+	return made && !other, orNil
+}
+
+// nextStatement returns the statement after s in the same block, or nil.
+func nextStatement(decl ast.Node, s ast.Stmt) ast.Stmt {
+	var next ast.Stmt
+	ast.Inspect(decl, func(n ast.Node) bool {
+		var list []ast.Stmt
+		switch x := n.(type) {
+		case *ast.BlockStmt:
+			list = x.List
+		case *ast.CaseClause:
+			list = x.Body
+		case *ast.CommClause:
+			list = x.Body
+		}
+		if i := slices.Index(list, s); i >= 0 && i+1 < len(list) {
+			next = list[i+1]
+		}
+		return next == nil
+	})
+	return next
+}
+
+// surelyFollows reports whether s panics, or does not end, if the pointer v is nil.
+func surelyFollows(info *types.Info, s ast.Stmt, v *types.Var) bool {
+	switch x := s.(type) {
+	case *ast.IfStmt:
+		if x.Init != nil && follow(info, x.Init, v) || follow(info, x.Cond, v) {
+			return true
+		}
+		block, _ := x.Else.(*ast.BlockStmt)
+		if block == nil || len(block.List) == 0 || len(x.Body.List) == 0 {
+			return false
+		}
+		return surelyFollows(info, x.Body.List[0], v) && surelyFollows(info, block.List[0], v)
+	case *ast.AssignStmt, *ast.ExprStmt, *ast.IncDecStmt, *ast.ReturnStmt:
+		return follow(info, x, v)
+	}
+	return false
+}
+
+// follow reports whether n always reads or writes a field of the struct behind v.
+func follow(info *types.Info, n ast.Node, v *types.Var) bool {
+	names := func(e ast.Expr) bool {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		return ok && info.Uses[id] == v
+	}
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BinaryExpr:
+			if x.Op == token.LAND || x.Op == token.LOR {
+				found = found || follow(info, x.X, v)
+				return false // Go may not run the right side.
+			}
+		case *ast.CallExpr:
+			if builtinName(info, x) == "len" || builtinName(info, x) == "cap" {
+				return false // It can be a constant, for the length of an array.
+			}
+		case *ast.SelectorExpr:
+			sel := info.Selections[x]
+			found = found || sel != nil && sel.Kind() == types.FieldVal && names(x.X)
+		case *ast.StarExpr:
+			found = found || names(x.X)
+		}
+		return !found
+	})
+	return found
+}
+
+// recovers reports whether f, or code that it can call, has a defer statement or
+// calls something that Vergo does not find in the source.
+func (t *sourceTable) recovers(f *types.Func, seen map[*types.Func]bool) bool {
+	if f = f.Origin(); seen[f] {
+		return false
+	}
+	seen[f] = true
+	src, decl := t.declaration(f)
+	if decl == nil || decl.Body == nil {
+		return false
+	}
+	found := defers(decl.Body)
+	ast.Inspect(decl.Body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && !found {
+			if g, ok := src.info.Uses[id].(*types.Func); ok {
+				r := g.Signature().Recv()
+				found = r != nil && types.IsInterface(r.Type()) || sameModule(f.Pkg(), g.Pkg()) && t.recovers(g, seen)
+			}
+		}
+		return !found
+	})
+	return found
+}
+
 // fixedPointer reports whether v is a pointer to a declared struct that never
 // changes, so that every use of it means the same struct.
 func (src *packageSource) fixedPointer(decl ast.Node, v *types.Var) bool {
@@ -92,6 +254,10 @@ func (u *copyUnit) ownPointers(s ast.Stmt) ([]ast.Stmt, bool) {
 	}
 	if v, lit := u.src.ownPointer(u.decl, s); v != nil && u.states[v].state == nil && u.revealed[v] == nil {
 		return []ast.Stmt{u.ownStruct(v, u.expr(lit), s.Pos())}, true
+	}
+	if v, c := u.c.table.madePointer(u.src, u.decl, s, u.c.more.nils); v != nil && u.states[v].state == nil && u.revealed[v] == nil {
+		from := u.c.star(u.expr(c), derefType(u.typ(v.Type(), s.Pos())), s.Pos())
+		return []ast.Stmt{u.ownStruct(v, from, s.Pos())}, true
 	}
 	return nil, false
 }

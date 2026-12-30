@@ -151,6 +151,37 @@ func (l *lowering) newMap(env bindings, v ssa.Value) *Expr {
 	return e
 }
 
+// lastEntry returns what a map has at key if the path has just written or deleted
+// that key, or nil. A path often knows the type in an interface that it has stored,
+// and whether a slice in it is nil. Other models keep the lookup. Those of functions
+// can have proofs, and an append to a slice in a map must show where it comes from.
+func (l *lowering) lastEntry(m, key *Expr) (value, has *Expr) {
+	_, elem, _ := mapType(m.Type)
+	if !l.rule && l.nils == nil || !l.p.Records[elem].Variant && l.p.elementSlices(elem) {
+		return nil, nil
+	}
+	same := checkKey(key)
+	for {
+		switch {
+		case m.Op == "map-entry" && checkKey(m.Args[0]) == same:
+			return m.Args[1], boolLiteral(true)
+		case m.Op == "map-delete" && checkKey(m.Args[1]) == same:
+			return l.zeroField(elem, map[string]*Expr{}), boolLiteral(false)
+		case m.Op == "map-entry" && differ(m.Args[0], key):
+			m = m.Args[2]
+		case m.Op == "map-delete" && differ(m.Args[1], key):
+			m = m.Args[0]
+		default:
+			return nil, nil
+		}
+	}
+}
+
+// differ reports whether two keys are different constants.
+func differ(a, b *Expr) bool {
+	return a.Op == "const" && b.Op == "const" && a.Type == b.Type && a.Value != b.Value
+}
+
 // mapInput lowers a lookup in a map that is an input.
 func (l *lowering) mapInput(env bindings, v *ssa.Lookup) bool {
 	if _, local := v.X.(*ssa.Const); local {
@@ -164,14 +195,17 @@ func (l *lowering) mapInput(env bindings, v *ssa.Lookup) bool {
 	if !ok {
 		return false
 	}
-	value := &Expr{Op: "map-get", Type: elem, Args: []*Expr{m, key}}
+	value, has := l.lastEntry(m, key)
+	if value == nil {
+		value, has = &Expr{Op: "map-get", Type: elem, Args: []*Expr{m, key}}, &Expr{Op: "map-has", Type: "bool", Args: []*Expr{m, key}}
+	}
 	if !v.CommaOk {
 		env[v] = value
 		return true
 	}
 	for _, use := range *v.Referrers() {
 		if x, ok := use.(*ssa.Extract); ok && x.Index == 1 {
-			env[x] = &Expr{Op: "map-has", Type: "bool", Args: []*Expr{m, key}}
+			env[x] = has
 		} else if ok {
 			env[x] = value
 		}

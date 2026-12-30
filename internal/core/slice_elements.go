@@ -38,6 +38,8 @@ type elementCalls struct {
 	large     bool              // A copy with outlined branches would be smaller.
 	variables []string          // package variables with functions, see function_tables.go
 	reads     []string          // variables of Go's library that a copy lists by name, see library_stands.go
+	print     copyPrint         // equal for equal copies
+	failed    error             // why an equal copy has no model, if Vergo has tried one
 	reserves  token.Pos         // a statement that moved a slice to larger memory, if any, see reserved_capacity.go
 }
 

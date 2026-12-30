@@ -37,6 +37,7 @@ type sourceTable struct {
 	lists     map[*types.Func]map[types.Object]bool // see changedLists
 	elements  map[types.Object]bool                 // see onlyElements
 	returned  map[*types.Func]returnedPointer       // see made_pointers.go
+	base64    *bool                                 // see knowsBase64
 }
 
 type packageSource struct {
@@ -112,6 +113,8 @@ type copyReason struct {
 	branches  bool // It has many branches in a row, see long_branches.go.
 	lists     bool // It calls a function that returns a list of functions, see returned_lists.go.
 	changed   bool // It calls a function that changes a list of its caller, see changed_lists.go.
+	makes     bool // It passes the address of a struct that another function made, see own_pointers.go.
+	orders    bool // It loops over a map that it gets, see any_order.go.
 	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
 }
 
@@ -135,10 +138,11 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		return copyReason{}
 	}
 	found, parts, texts, locks, reserves, reveals, lends, writes, contexts, chains, lists, changed, branches, generic := false, false, false, false, false, false, false, len(writtenSlices(src.info, decl.Body)) != 0, false, false, false, false, longBranches(decl), len(typeParameters(f)) != 0
+	orders, makes := false, false
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		contexts = contexts || n != nil && asksContext(src.info, n)
-		texts = texts || n != nil && (asksDigest(src.info, n) || hexCall(src.info, n) != nil)
+		texts = texts || n != nil && (asksDigest(src.info, n) || hexCall(src.info, n) != nil || base64Call(src.info, n) != nil)
 		switch x := n.(type) {
 		case *ast.ValueSpec:
 			reveals = reveals || x.Type != nil && hidesPointer(src.info.TypeOf(x.Type)) && slices.ContainsFunc(x.Values, func(e ast.Expr) bool { return structPointer(src.info.TypeOf(e)) != nil })
@@ -149,12 +153,17 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			}
 			if v, _ := src.ownPointer(decl, x); v != nil {
 				lends = true
+			} else if !makes {
+				v, _ := t.madePointer(src, decl, x, true)
+				makes = v != nil
+				lends = lends || makes
 			}
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
 		case *ast.RangeStmt:
 			found = found || isFunctionType(src.info.TypeOf(x.X))
-			generic = generic || ownMapLoop(src.info, x, decl.Body)
+			own := ownMapLoop(src.info, x, decl.Body)
+			generic, orders = generic || own, orders || !own && ownMapLoop(src.info, x, decl)
 		case *ast.DeferStmt:
 			if lit, ok := ast.Unparen(x.Call.Fun).(*ast.FuncLit); ok {
 				called[lit] = true
@@ -191,6 +200,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
 					found, parts, texts, locks, reserves, reveals, lends, writes, contexts, chains, lists, changed, branches, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, lends || r.lends, writes || r.writes, contexts || r.contexts, chains || r.chains, lists || r.lists, changed || r.changed || len(t.changedLists(g)) != 0, branches || r.branches, generic || r.generic
+					orders, makes = orders || r.orders, makes || r.makes
 				} else if copiesTexts(g.Pkg()) {
 					texts = texts || t.reason(g).texts
 				} else if reservesTexts(g.Pkg()) {
@@ -211,9 +221,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !o.IsField() && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && holdsTable(o.Type())
 			}
 		}
-		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !chains || !lists || !changed || !branches || !generic
+		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !chains || !lists || !changed || !branches || !generic || !orders || !makes
 	})
-	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, chains: chains, lists: lists, changed: changed, branches: branches, generic: generic}
+	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, chains: chains, lists: lists, changed: changed, branches: branches, generic: generic, orders: orders, makes: makes}
 	return t.uses[f]
 }
 

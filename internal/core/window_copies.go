@@ -336,16 +336,6 @@ func holdsNoMemory(t types.Type) bool {
 	return false
 }
 
-func defers(decl *ast.FuncDecl) bool {
-	found := false
-	ast.Inspect(decl, func(n ast.Node) bool {
-		_, ok := n.(*ast.DeferStmt)
-		found = found || ok
-		return !found
-	})
-	return found
-}
-
 // onlyElements reports whether f uses its parameter p only to read and change its
 // elements, for its length, and for functions that do the same with it.
 func (t *sourceTable) onlyElements(f *types.Func, p types.Object) bool {

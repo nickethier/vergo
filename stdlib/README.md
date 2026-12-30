@@ -1,6 +1,6 @@
 # Proofs about Go's own library
 
-These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are three exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr), [`io.ReadAll`](#reading-everything) and [numbers in `fmt`](#numbers-in-fmt). When your code calls one of these functions, the proof is a reason to trust it.
+These are rules for functions of Go's standard library, with proofs that the functions follow them. Most of them are about the source in the Go release that you have installed. A few are about a copy of it with small edits, because Vergo cannot read the original. The table says which, and a test makes each copy again from the installed release. When your code calls one of these functions, the proof is a reason to trust it.
 
 ## Check them
 
@@ -24,6 +24,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 |---|---|---|
 | `cmp` | `cmp-compare` | `Compare` returns -1, 0 or 1 as `uint64` numbers are ordered |
 | | `cmp-less` | `Less` is the order of `uint64` numbers |
+| `crypto/sha256` | `sha256-sums` | The checksum is the one that the standard FIPS 180-4 defines, for a message of any length. So it depends only on the bytes, not on how they are divided over calls of `Write`, and a call of `Sum` does not change later results. The code always returns, without a panic. This is about [Go's source with a few changes](#sha-256), not about the assembly that runs on most processors |
 | `encoding/binary` | `binary-little16`, `binary-little32`, `binary-little64` | Reading a number puts the first byte last, and panics if there are too few bytes |
 | | `binary-big16`, `binary-big32`, `binary-big64` | The same with the first byte first |
 | `errors` | `errors-new` | `New` never returns nil. It returns a pointer to a new struct |
@@ -34,6 +35,8 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `bytealg-index-byte` | `IndexByteString` returns the first position of a byte, or -1 |
 | `io` | `io-read-all-bytes` | `ReadAll` on a `bytes.Reader` always returns, with every byte that the reader has left and no error. It leaves the reader at its end. This is about [Go's source with a few changes](#reading-everything) |
 | | `io-read-all-strings` | The same for a `strings.Reader` |
+| | `io-read-limited-bytes` | `ReadAll` on `io.LimitReader(r, n)`, where r is a `bytes.Reader`, always returns, with the next n bytes, or all that are left if there are fewer, and no error. It moves r past exactly these bytes. This too is about [Go's source with a few changes](#reading-everything) |
+| | `io-read-limited-strings` | The same for a `strings.Reader` |
 | `math` | `math-floor` | `Floor` returns the largest whole number that is not above x, with the sign of x. Infinities and NaN stay as they are |
 | | `math-ceil` | `Ceil` returns the smallest whole number that is not below x, in the same way |
 | | `math-trunc` | `Trunc` drops the fraction, in the same way |
@@ -50,11 +53,16 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `slices-sort-stable-func` | `SortStableFunc` always ends, and returns the same elements in the order of the comparison. Elements that compare as equal keep their order. [More below](#sorting-other-types) |
 | | `slices-is-sorted` | `IsSorted` is true exactly for lists of `uint64` in order |
 | | `slices-binary-search` | `BinarySearch` finds the first place for a number in a sorted `[]uint64` |
+| | `slices-compact-func` | `CompactFunc` always returns, without a panic. It keeps the first element, and each other one unless it is equal to the one before it in the list that the function got. This holds for any comparison, also for one that contradicts itself. It covers `Compact` too, and is about [Go's source with a few changes](#removing-repeated-elements) |
+| | `slices-compact-func-short` | The same for the shorter code that Vergo puts in place of `CompactFunc` |
+| | `slices-insert` | `Insert` returns the elements before the place `i`, the new ones, and the rest, also if the new elements are in the same memory as the slice. It panics exactly if there is no place `i`. This is about [Go's source with a few changes](#inserting-into-a-slice) |
+| | `slices-insert-short` | The shorter code that Vergo uses for `Insert` in rules gives the same |
 | | `slices-reverse` | `Reverse` reverses a `[]uint64` |
 | | `slices-compare`, `slices-contains`, `slices-equal`, `slices-index`, `slices-max`, `slices-min` | Each matches its definition on lists of `uint64` |
 | `strconv` | `strconv-itoa` | `Itoa` always returns the decimal text: the digits without a zero in front, after a minus sign if the number is negative |
 | | `strconv-quote` | `Quote` always returns, without a panic, a text that starts and ends with a double quote. This covers each text s for which `3*len(s)` fits an `int`: for a longer one, Go can panic. The proof does not say what is between the quotes |
 | `strings` | `strings-cut-prefix`, `strings-cut-suffix` | `CutPrefix` and `CutSuffix` return the rest and whether the affix was there |
+| | `strings-compare` | `Compare` returns -1, 0 or 1 in the order of `<` and `==`, for texts of any length. This is about the plain Go version. [Every processor uses assembly instead](#functions-written-in-assembly) |
 | | `strings-index` | `Index` returns the first position of a text of any length, or -1. The function that does this is `Index` in `internal/stringslite` |
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
@@ -111,12 +119,12 @@ Two things are left to assume: that no other package replaces `strconv.ErrSyntax
 
 ## Reading everything
 
-`io.ReadAll` reads into the room that is left behind the end of a slice. Vergo knows the bytes of a slice, but not how much room is behind them. So the two targets for `ReadAll` are not about Go's source as it is, but about [a copy](io/readall/bytes.go) with a few small changes. For example, the copy keeps the size of a block in a variable. The loop, the sizes that it asks for and the final joining are Go's own. [readall.go](io/readall/readall.go) lists every change and says why the result stays the same.
+`io.ReadAll` reads into the room that is left behind the end of a slice. Vergo knows the bytes of a slice, but not how much room is behind them. So the four targets for `ReadAll` are not about Go's source as it is, but about [a copy](io/readall/bytes.go) with a few small changes. For example, the copy keeps the size of a block in a variable. The loop, the sizes that it asks for and the final joining are Go's own. [readall.go](io/readall/readall.go) lists every change and says why the result stays the same.
 
 How do we know that the copy is right?
 
-- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. It fails if a character differs. `TestReadAllSource` runs it on every pull request.
-- The same test compares the copy with Go's `io.ReadAll`, for lengths around the ends of the blocks.
+- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. `io.LimitedReader` is one of them. It fails if a character differs. `TestReadAllSource` runs it on every pull request.
+- The same test compares the copy with Go's `io.ReadAll`, for lengths and limits around the ends of the blocks.
 - That each change keeps the result is our argument. Lean does not check it.
 
 Go can make a block larger than `ReadAll` asks for, and does so in different ways from release to release. The proof covers every choice. It covers every length and every position of the reader:
@@ -124,14 +132,16 @@ Go can make a block larger than `ReadAll` asks for, and does so in different way
 - After `Seek`, a reader can be past its end. The result is then empty, and the reader stays where it is.
 - No method makes the position negative. If it were, Go would panic, and the proof says so.
 
+With `io.LimitReader(r, n)`, the proof covers every limit n of type `int64`. With a limit of zero or less, the result is empty and nothing moves. Otherwise the reader r stops right behind the bytes in the result, so the code can go on reading there.
+
 The proof does not cover
 
-- other readers, such as a file
+- other readers, such as a file, or a limit on top of another limit
 - running out of memory
 - a program that changes the bytes while `ReadAll` runs
 - whether an empty result is nil. The test checks that it is not
 
-When a rule of yours calls `io.ReadAll` on one of these readers, Vergo [assumes](../docs/modules.md) what the proof says: the same bytes, no error, and the same position afterwards.
+When a rule of yours calls `io.ReadAll` on one of these readers, Vergo [assumes](../docs/modules.md) what the proof says: the same bytes, no error, and the same position and limit afterwards.
 
 ## Numbers in fmt
 
@@ -148,6 +158,76 @@ The proof is about [number.go](fmt/number/number.go), which is a part of Go's `f
 
 These steps come before the code in the proof, and Vergo still assumes them: `fmt` reads the format, finds the type of the argument, and passes on the number and the width.
 
+### The message of fmt.Errorf
+
+Vergo assumes that the message of an error from `fmt.Errorf` is the text that `fmt.Sprintf` writes, with `%w` in place of `%v`. There is no target for this, but `TestErrorfSource` checks it on every pull request. Both functions run the same code. In the installed Go release, `%w` differs from `%v` in two places only: `fmt` notes which argument it was, and it writes `%!w(...)` for something that is not an error, or for nil. What `fmt.Sprintf` writes is still an assumption, except for whole numbers.
+
+## Removing repeated elements
+
+`slices.Compact` and `slices.CompactFunc` move elements down in the same loop in which they read them. Vergo cannot read this code when your program calls it, so it uses [shorter code](../internal/core/slice_sources.go) that copies the list first, and assumes that both give the same result. Two targets support this. `slices-compact-func` is about Go's code and `slices-compact-func-short` is about the shorter code. Both follow the same rule, which leaves one possible result, so the two return the same elements.
+
+Go's code is [compact.go](slices/compact/compact.go), after three edits:
+
+- the function works on a copy of its argument, and gets the comparison as a table
+- the second name for a part of the list, `s2`, is gone: `s2[i]` is written as `s[from+i]`, which is the same place in memory
+- `clear` is a loop
+
+[compact_test.go](slices/compact/compact_test.go) has every edit, with the reason why the result stays the same. Lean does not check these reasons. The test makes the file again from the installed Go release and fails if a character differs. It also compares both functions with Go on 200,000 lists. `TestCompactShort` checks that the shorter code is the one that Vergo uses.
+
+**Other types and `Compact`.** The proof is about `uint32` numbers, but the comparison is a table with any answers. Take any list and any comparison. Give each element its position as a number, and put the answers of the comparison into the table. The code only moves elements and compares them, so it makes the same moves. As the table can hold any answers, this covers comparisons that are not transitive, and floats, where NaN is not equal to itself. `Compact` is the same code with `==` as the comparison, which the test checks. This argument is ours, and Lean does not check it. The table must fit in a list, so it covers lists of up to 3 billion elements on a 64-bit processor, and up to 46,340 on a 32-bit one.
+
+What is not covered:
+
+- a comparison that panics, that changes the list or anything else, or that gives different answers for the same two elements
+- what is left in the list behind the result. Go sets those elements to zero. Vergo refuses code that reads them later
+- whether an empty result is nil
+
+## Inserting into a slice
+
+`slices.Insert(s, i, v...)` works in place if the array behind `s` has room. The new elements can be in the same array, as in `slices.Insert(s, 1, s[2:4]...)`, even in a place that `Insert` overwrites on the way. Go's code compares addresses to find this case, and then uses three reversals. Vergo knows the elements of a slice, but not where they are or how much room is behind them.
+
+So the target `slices-insert` is about [a copy](slices/insert/insert.go) in which the memory is a list. A slice is a part of this list, with a place, a length and a capacity. Every `s[i:]`, `copy` and `append` of Go's source becomes a call of a small function that does the same with these parts. [memory.go](slices/insert/memory.go) has these functions and says why the result stays the same. The branches, the comparison of the places, and the order of the steps are Go's own.
+
+The proof covers slices that share memory in any way, and slices that share none. It says two things:
+
+- The result has the elements of `s` before `i`, those of `v`, and the rest of `s`, as they were before the call. `Insert` panics exactly if `i` is negative or larger than the length of `s`.
+- Nothing else in the memory changes: neither what is before `i` nor what is behind the last element of the result.
+
+[A test](slices/insert/insert_test.go) makes the copy again from the installed Go release and fails if a character differs. It also compares the result and the memory with Go's `slices.Insert`, for every way to put two short slices into one array. That each change keeps the result is our argument. Lean does not check it.
+
+When a rule of yours calls `slices.Insert`, Vergo puts [shorter code](../internal/core/slice_sources.go) in its place. The target `slices-insert-short` is about that code. Its proof gives the same elements and the same panics, so the two proofs together say that the shorter code is right.
+
+The proofs do not cover
+
+- the capacity of the result, or whether an empty result is nil
+- running out of memory
+- slices whose lengths together do not fit an `int`
+
+The proofs are about elements of type `uint64`. The code only moves elements and never looks at them, so it does the same for every type. This too is our argument.
+
+## SHA-256
+
+When your code makes a checksum with `crypto/sha256`, Vergo [assumes](../docs/modules.md) only that the same bytes have the same checksum. The target `sha256-sums` proves more about Go's own Go code. [Its rule](crypto/sha256/Sums.lean) writes down SHA-256 as the standard [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) defines it, and says that the code returns exactly that.
+
+The code in the proof writes any number of pieces, of any lengths, to one hash, and asks for the checksum after each piece. Every one of these checksums is that of the bytes written so far.
+
+The proof is about [digest.go](crypto/sha256/digest.go), which is Go's source after a few edits:
+
+- the bytes that wait for a full block are in a text, where Go's source has an array and a count
+- the padding and the result are slices that grow, where Go's source fills arrays
+- the call that notes the use of an approved algorithm is left out
+
+[sha256_test.go](crypto/sha256/sha256_test.go) has every edit, with the reason why the result stays the same. Lean does not check these reasons. The test makes the file again from the installed Go release and fails if a character differs. It also compares the checksums with `crypto/sha256`, for messages in thousands of divisions and up to several hundred thousand bytes.
+
+The proof does not cover
+
+- **the assembly** that Go runs on amd64, arm64 and most other processors, often with special instructions for SHA-256. It replaces the function that works on the blocks. We assume that it gives the same answers
+- the steps from `sha256.Sum256` and `sha256.New` to this code. They are short, but can also hand the work to BoringCrypto if a program was built for that
+- saving and restoring the state of a hash, SHA-224 and other hash functions
+- whether two messages can have the same checksum. No proof can rule that out
+
+The standard defines no checksum for messages of 2<sup>61</sup> bytes or more. For these, the rule says what Go does: it keeps the lowest 64 bits of the length.
+
 ## Functions written in assembly
 
 A proof is about Go code. On most processors Go computes `math.Floor`, `math.Ceil` and `math.Trunc` in assembly instead, or with a single instruction, which Vergo cannot read. The Go code runs on processors for which there is no assembly. That is why these three targets name `linux/mips64le`, which has a 64-bit `uint`, and `linux/arm`, which has a 32-bit one.
@@ -161,6 +241,17 @@ The searches in strings are similar. When your code searches a string, Vergo [tr
 - **`bytealg-count`** covers the Go code that runs on WebAssembly, 32-bit x86 and a few others. For other processors, such as amd64 and arm64, we assume that the assembly gives the same answers.
 - **`bytealg-index-byte`** covers the Go code that runs on Plan 9 for amd64. All other common platforms use assembly, and we assume that it gives the same answers.
 - **`strings-index`** covers processors for which Go has no assembly to search for a longer text, such as riscv64 and 32-bit x86 and Arm. The code there finds single bytes with `IndexByteString`, which is assembly, so the proof assumes that this returns the first position. On amd64, arm64, loong64, ppc64 and s390x, `strings.Index` takes a different path through the same function and also calls assembly for longer texts. The proof does not cover that path.
+
+`strings.Compare` calls assembly on every processor that Go supports today. Go's source also has a plain Go version, for processors that have no assembly yet. **`strings-compare`** proves that this version returns exactly what Vergo [trusts](../docs/milestones/milestone-127.md). It says what the assembly is meant to do, but it is no proof about code that runs on your computer. [compare.go](internal/bytealg/compare/compare.go) has the version without any change except that it is all in one package. A test there makes the file again from the installed Go release, and compares it with `strings.Compare` on about 700,000 pairs of texts.
+
+## What has no proof
+
+Vergo makes these assumptions about Go's library too. They have no proof, and tests compare some of them with Go.
+
+- **Package `context`** behaves as documented. Its code is plain Go, but it works with goroutines, channels, timers and locks, which Vergo has no model of. For a context without a deadline, a proof of the steps under the lock is thinkable, but not of the order in which other goroutines run them.
+- **A time zone** gives the same answer for the same moment, without a panic. The search in its table is plain Go. It only reads, and Go does not change a zone after it has loaded it, so the same question has the same answer. That the search does not panic needs two more facts, which could be proved one day: loading refuses a file whose table points to a missing zone, and the code for the rule at the end of a file, such as `CET-1CEST,M3.5.0,M10.5.0/3`, handles every text.
+- **`binary.Read` for a struct** sets the fields in order. It finds the fields with package `reflect` while the program runs, which Vergo cannot read. Numbers do not need this assumption.
+- **`maps.Clone`, `os.Getenv` and package `log`** depend on Go's runtime or on the system.
 
 ## Add a proof
 
