@@ -442,7 +442,7 @@ func (g *graph) sliceChoice(x *ssa.Slice) *choice {
 	if low < 0 || low > high || high > d.length {
 		return nil
 	}
-	part := &data{typ: d.typ, set: d.set, length: high - low, parts: map[int]*data{}}
+	part := &data{typ: d.typ, set: d.set, cut: d.cut || high < d.length, length: high - low, parts: map[int]*data{}}
 	for i, p := range d.parts {
 		if int64(i) >= low && int64(i) < high {
 			part.parts[i-int(low)] = p

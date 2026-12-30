@@ -282,10 +282,10 @@ func (u *copyUnit) mustInline(v *functionValue, e *ast.CallExpr) bool {
 func (u *copyUnit) passesWriter(a ast.Expr) bool {
 	switch a := ast.Unparen(a).(type) {
 	case *ast.FuncLit:
-		return u.writesOutside(u.literal(a, false))
+		return u.passesOn(u.literal(a, false))
 	case *ast.Ident:
 		if known := u.holds(a); known != nil {
-			return u.anyWritesOutside(known)
+			return slices.ContainsFunc(known.elements, func(v *functionValue) bool { return v.code != nil && u.passesOn(v) })
 		}
 	case *ast.CallExpr:
 		if !isFunctionType(u.src.info.TypeOf(a)) {
@@ -299,9 +299,45 @@ func (u *copyUnit) passesWriter(a ast.Expr) bool {
 			u.found = map[ast.Expr]*functionValue{}
 		}
 		u.found[a] = v
-		return v.code != nil && u.writesOutside(v)
+		return v.code != nil && u.passesOn(v)
 	}
 	return false
+}
+
+// passesOn reports whether a function that gets v goes inline. With more.flat, it
+// is enough that v keeps the address of a variable.
+func (u *copyUnit) passesOn(v *functionValue) bool {
+	return u.writesOutside(v) || u.c.more.flat && v.keepsAddress()
+}
+
+func (v *functionValue) keepsAddress() bool {
+	return slices.ContainsFunc(v.captures, func(c capture) bool { return c.pointee() != nil && c.part == nil })
+}
+
+// splitIf writes "if a && f(g) { … }" as two statements if g is a function. The
+// code of f can then go before the second one, see canHoist.
+func (u *copyUnit) splitIf(s ast.Stmt) ([]ast.Stmt, bool) {
+	x, ok := s.(*ast.IfStmt)
+	if !ok || !u.c.more.flat || x.Else != nil {
+		return nil, false
+	}
+	both, ok := ast.Unparen(x.Cond).(*ast.BinaryExpr)
+	if !ok || both.Op != token.LAND {
+		return nil, false
+	}
+	info, passes := u.src.info, false
+	ast.Inspect(both.Y, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok && !info.Types[c.Fun].IsType() {
+			f := staticFunction(info, callee(c))
+			passes = passes || f != nil && takesFunctions(f.Signature())
+		}
+		return !passes
+	})
+	if !passes {
+		return nil, false
+	}
+	inner := &ast.IfStmt{If: x.If, Cond: both.Y, Body: x.Body}
+	return u.stmt(&ast.IfStmt{If: x.If, Init: x.Init, Cond: both.X, Body: &ast.BlockStmt{Lbrace: x.Body.Lbrace, List: []ast.Stmt{inner}, Rbrace: x.Body.Rbrace}}), true
 }
 
 func (u *copyUnit) anyWritesOutside(known *functionVar) bool {

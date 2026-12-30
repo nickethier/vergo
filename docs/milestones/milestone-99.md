@@ -127,7 +127,7 @@ The [rules benchmark](../rule-coverage.md) gets seven functions and 13 rules in 
 | Captured, Deferred, Cleared, Address | A write in a closure or a deferred call, or through a pointer |
 | Write, Remove, Empty, WriteCopy, WriteResult | A write to a map of the caller, or to one that a call returned |
 | FirstOwn, FirstInCall, FirstResult | The order of a map that the function made |
-| SameFirst, MergeSelf | Two loops over one map, which can have different orders |
+| SameFirst | Two loops over one map, which can have different orders |
 | NilResult, NilSame, Lazy | The model cannot tell a nil map from an empty one |
 | SharedRoom, TwoMaps | One slice under two keys or in two maps, with an append to each |
 | NotStored | An append to an element that does not go back into the map |

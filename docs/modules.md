@@ -390,6 +390,15 @@ l.entries = open
 
 These work too: a write to a list that a function made, as in `parts := strings.Split(s, "."); parts[0] = "x"`, a local array as a buffer, as in `var buf [64]byte` with `append(buf[:0], s...)`, the bytes of a text, as in `b := []byte(s); b[i] = '-'`, and an array of counters that a loop changes.
 
+`copy` can fill a new slice, also from a string and in several steps:
+
+```go
+out := make([]byte, len(section)+len(key))
+copy(out[copy(out, section):], key)
+```
+
+The copies have to fill it completely and in order ([Milestone 140](milestones/milestone-140-results.md)).
+
 Two lists can share memory in Go, and then a change to one shows in the other. A model has only the elements, so Vergo checks that no such change is visible. It rejects the function otherwise:
 
 - `append to a slice that something else may reach`: two elements or variables may have the same list. Copy it first with `slices.Clone`.
@@ -941,6 +950,20 @@ for _, check := range checks { … }
 - A package variable can hold a list, a table of rules or a map with functions, if the code of the package never changes it. The report lists it as an assumption.
 - Methods can add functions to a struct that the function made, as in `mux.Handle("size", size)` or `chain.Use(trim).Use(lower)`. The code can then only use its fields and call its methods. It cannot copy the struct, pass it to another function or use it in a function literal.
 
+Options often write to one struct. It can be a local variable, as in `opt(&f)` or `f.apply(opts)`, or the result of a function that returns the address of a new struct, or nil:
+
+```go
+func InRange(key string, opts ...RangeOption) RangeQuery {
+	f := RangeQuery{from: []byte(key)}
+	for _, opt := range opts {
+		opt(&f)
+	}
+	return f
+}
+```
+
+[Milestone 140](milestones/milestone-140-results.md) has an example.
+
 A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. A list or map of functions that grows in a loop is rejected, and so is a function that comes back beside another result. [Milestone 94](milestones/milestone-94.md) and [Milestone 116](milestones/milestone-116.md) have examples and proofs.
 
 ### Loop over an iterator
@@ -1022,9 +1045,9 @@ func Can(role Role, action string) bool { return slices.Contains(grants[role], a
 
 The slices of one table can have up to 1,024 elements together. The code can read them, copy them and pass them to functions that only read them. [Milestone 107](milestones/milestone-107.md) has examples and proofs.
 
-Nothing else in the package can write the variable, take its address, or return or pass on a slice or map from it. If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
+Nothing else in the package can write the variable, take its address, or return or pass on a map from it. A slice of numbers, strings or Booleans can be returned, kept in a struct and passed on, if the code of the package never writes its elements ([Milestone 140](milestones/milestone-140-results.md)). If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
 
-The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
+The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, for a slice that other packages get from a function or a struct, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
 
 ## Maps from the caller
 
@@ -1072,6 +1095,8 @@ sort.Strings(names)
 A pass can read and write the other map at its own key, or at any key if every pass stores the same constant or adds to whole numbers there. The loop must not end early, change the map that it goes over, or read what another pass wrote. Vergo rejects `lower[strings.ToLower(name)] = v`, for example, because two names can give one key, and Go picks the one that comes last.
 
 In a rule, the same holds for a loop over a parameter. A rule can therefore call `Total(m)` twice, or with a map that it made, if the order makes no difference in `Total`.
+
+A loop can also look for the least or the greatest number, as in `if n < least { least = n }` or `most = max(most, n)`. It cannot keep the key of that number too, because two keys can have the same one. The elements can be pointers to structs that the function made, as in `all[key] = &Item{Price: price}`. [Milestone 140](milestones/milestone-140-results.md) has examples.
 
 ### Copy a map and sort its keys
 

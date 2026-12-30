@@ -105,7 +105,9 @@ type copyReason struct {
 	reveals   bool // It passes a pointer to a struct as an interface, see revealed.go.
 	contexts  bool // It asks a context or waits for a timer, see contexts.go.
 	lends     bool // It passes the address of a local variable, see more_copies.go.
+	makes     bool // It passes the address of a struct that another function made, see own_pointers.go.
 	writes    bool // It changes elements of a slice in a local variable, see more_copies.go.
+	orders    bool // It loops over a map that it gets, see any_order.go.
 	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
 }
 
@@ -129,6 +131,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		return copyReason{}
 	}
 	found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic := false, false, false, false, false, false, false, len(writtenSlices(src.info, decl.Body)) != 0, false, len(typeParameters(f)) != 0
+	orders, makes := false, false
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		contexts = contexts || n != nil && asksContext(src.info, n)
@@ -143,12 +146,17 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			}
 			if v, _ := src.ownPointer(decl, x); v != nil {
 				lends = true
+			} else if !makes {
+				v, _ := t.madePointer(src, decl, x, true)
+				makes = v != nil
+				lends = lends || makes
 			}
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
 		case *ast.RangeStmt:
 			found = found || isFunctionType(src.info.TypeOf(x.X))
-			generic = generic || ownMapLoop(src.info, x, decl.Body)
+			own := ownMapLoop(src.info, x, decl.Body)
+			generic, orders = generic || own, orders || !own && ownMapLoop(src.info, x, decl)
 		case *ast.DeferStmt:
 			if lit, ok := ast.Unparen(x.Call.Fun).(*ast.FuncLit); ok {
 				called[lit] = true
@@ -182,6 +190,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
 					found, parts, texts, locks, reserves, reveals, lends, writes, contexts, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, lends || r.lends, writes || r.writes, contexts || r.contexts, generic || r.generic
+					orders, makes = orders || r.orders, makes || r.makes
 				} else if copiesTexts(g.Pkg()) {
 					texts = texts || t.reason(g).texts
 				} else if reservesTexts(g.Pkg()) {
@@ -202,9 +211,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !o.IsField() && o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && holdsTable(o.Type())
 			}
 		}
-		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !generic
+		return !found || !parts || !texts || !locks || !reserves || !reveals || !lends || !writes || !contexts || !generic || !orders || !makes
 	})
-	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, generic: generic}
+	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, lends: lends, writes: writes, contexts: contexts, generic: generic, orders: orders, makes: makes}
 	return t.uses[f]
 }
 

@@ -481,6 +481,7 @@ vergo TestPlacedRules 60
 vergo TestPortRules 467
 vergo TestProjectHelperDAG 8
 vergo TestProjectModules 7
+vergo TestRangeRules 60
 vergo TestReadOnlyReceiverVerification 11
 vergo TestReaderRules 45
 vergo TestRecursionRules 505

@@ -406,10 +406,7 @@ func (u *copyUnit) mapStmts(list []ast.Stmt) ([]ast.Stmt, int) {
 	if out := u.beforeSorts(list); out != nil {
 		return out, 1
 	}
-	if out := u.copiesList(list); out != nil {
-		return []ast.Stmt{out}, 2
-	}
-	return nil, 0
+	return u.copiesList(list)
 }
 
 // copiesMap copies maps.Copy(to, from).

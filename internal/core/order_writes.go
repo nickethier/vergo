@@ -130,6 +130,9 @@ func (c *orderCheck) writesMap(at *ast.IndexExpr, how string) bool {
 	if !ok || !foundAgain(m.Key()) || !c.total(at.Index) || !c.u.apart(o, c.loop.X) {
 		return false
 	}
+	if _, pointers := m.Elem().Underlying().(*types.Pointer); pointers && !ownMapLoop(c.u.src.info, c.loop, c.u.decl.Body) {
+		return false // map_range.go models a loop over a parameter that makes the structs.
+	}
 	p := &c.placed
 	p.name(o)
 	if old, ok := p.maps[o]; ok && old != how {
@@ -426,9 +429,13 @@ func (u *copyUnit) isInput(id *ast.Ident) bool {
 	return ok && u.input(o) && isMapType(u.typ(o.Type(), id.Pos()))
 }
 
-// input reports whether o is a parameter that keeps its value.
+// input reports whether o is a parameter or the receiver, and keeps its value.
 func (u *copyUnit) input(o *types.Var) bool {
-	for _, f := range u.decl.Type.Params.List {
+	fields := u.decl.Type.Params.List
+	if u.decl.Recv != nil {
+		fields = append(slices.Clip(fields), u.decl.Recv.List...)
+	}
+	for _, f := range fields {
 		for _, id := range f.Names {
 			if u.src.info.Defs[id] == o {
 				return u.keepsValue(o)

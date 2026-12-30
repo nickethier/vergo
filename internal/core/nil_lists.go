@@ -332,6 +332,11 @@ func (l *lowering) made(env bindings, v ssa.Value) *Expr {
 // madeHere returns what made is for a value that is never nil, or that gets its
 // memory in a way that says so. Such a value is the same in each pass of a loop.
 func (l *lowering) madeHere(v ssa.Value) (made, known bool) {
+	if _, slice := v.Type().Underlying().(*types.Slice); slice {
+		if c := l.choice(v); c != nil && c.key == nil && !c.other.opaque {
+			return c.other.set, true // From the declaration of a package variable.
+		}
+	}
 	switch v := v.(type) {
 	case *ssa.Const:
 		return false, v.IsNil()

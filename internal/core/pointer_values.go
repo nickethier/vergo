@@ -601,6 +601,10 @@ func (l *lowering) addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) 
 			if l.variants == nil {
 				return v
 			}
+		case *ssa.MapUpdate:
+			if v.Value != addr || v.Key == addr {
+				return v
+			}
 		case *ssa.BinOp, *ssa.Phi, *ssa.Return:
 		default:
 			return v

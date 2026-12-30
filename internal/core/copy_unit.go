@@ -298,6 +298,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 	if out, ok := u.outsideStmt(s); ok {
 		return out
 	}
+	if out, ok := u.splitIf(s); ok {
+		return out
+	}
 	if out, ok := u.inlined(s); ok {
 		return out
 	}
