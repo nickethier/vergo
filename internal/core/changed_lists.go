@@ -372,8 +372,12 @@ func (g *graph) listRoot(f *ssa.Function, args []types.Type, err error) *Program
 	if !r.changed && !(owned && slices.ContainsFunc([]string{"something else may reach", "may have overwritten", "store to "}, about)) {
 		return nil
 	}
-	if !g.rule && (about("is not modeled") || about("unsupported local storage or address use") && about(" = ")) {
-		return nil // About a field, or a store to one. Copies of a large function take seconds each.
+	// A copy can inline a helper that changes a slice. Skip that work in
+	// scans when the failure concerns an unknown method, a nil comparison,
+	// an unsupported field or a store to one. A rule can supply more context.
+	if !g.rule && (about(unknownTypes) || about(nilSlice) || about("is not modeled") ||
+		about("unsupported local storage or address use") && about(" = ")) {
+		return nil
 	}
 	if args == nil {
 		args = defaultArguments(obj.Signature())
