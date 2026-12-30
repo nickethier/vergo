@@ -833,9 +833,13 @@ In Lean such an error is a structure, like any other [interface](#interfaces-and
 
 If such an error comes from outside the checked code, `errors.Is`, `errors.As` and `fmt.Errorf` can call methods that Vergo has not seen. Vergo assumes that they always return, change nothing and answer the same each time. The report says so where it matters.
 
+You can check that a function returns the very error it received, as in `err == findErr`. When neither error is known, Vergo assumes that errors from outside the checked code hold values that Go can compare and that equal themselves. Reports name this assumption (`comparable_errors`). Two different errors can have the same message. The proof compares their identities.
+
+A comparison with nil or a known package variable needs no such assumption. You can also make an error in the rule with `boom := errors.New("boom")` and compare the result with `boom`.
+
 Vergo rejects:
 
-- A comparison of two errors of which neither is known: a package variable, nil, a number, string or Boolean of your own error type, or an error that the rule makes with `errors.New` or `fmt.Errorf`. Two unknown errors can both hold a slice, and then `==` panics. So `err == findErr` with an input `findErr` is rejected. Give the code an error that the rule makes, such as `boom := errors.New("boom")`, and write `err == boom`. The comparison has to be in the rule itself.
+- A comparison that needs the new assumption if the module declares an error type that can make equality panic or fail for a value compared with itself. Examples include a slice of messages and a struct with a floating-point field. Vergo also refuses this model when it cannot track the identity of an error made inside the code.
 - `errors.As` with an interface, `errors.Join` and `errors.Unwrap`.
 - A read of an error inside a value that the code looks for, as in `step.Err` after `errors.As(err, &step)`.
 

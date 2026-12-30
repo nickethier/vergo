@@ -264,6 +264,15 @@ func (c call) answers(p *core.Program) func(core.Answer) core.Value {
 	records := map[string]core.Record{}
 	allRecords(p, records)
 	r, detailed := records["record:error"]
+	// huntAnswer keeps one error per method and result across calls.
+	offsets := map[string]uint64{}
+	if r.Identity != 0 {
+		next := uint64(1)
+		for _, method := range slices.Sorted(maps.Keys(c.Answers)) {
+			offsets[method] = next
+			next += uint64(len(c.Answers[method]))
+		}
+	}
 	skipped := map[string]bool{}
 	for id, r := range records {
 		for _, f := range r.Skipped {
@@ -278,12 +287,16 @@ func (c call) answers(p *core.Program) func(core.Answer) core.Value {
 			return core.Value{} // The driver's context has no values.
 		}
 		var parts []core.Value
-		for _, x := range c.Answers[a.Call] {
+		for i, x := range c.Answers[a.Call] {
 			if slices.ContainsFunc(x.In, func(f string) bool { return skipped[f] }) {
 				continue
 			}
 			if detailed && x.Error {
-				parts = append(parts, flat(outside(records, r, x.Value.Word != 0))...)
+				v := outside(records, r, x.Value.Word != 0)
+				if r.Identity != 0 && x.Value.Word != 0 {
+					v.Fields[r.Identity].Word = offsets[a.Call] + uint64(i)
+				}
+				parts = append(parts, flat(v)...)
 			} else if len(x.In) != 0 && nilField(records, x.In[len(x.In)-1]) {
 				parts = append(parts, core.Value{Word: x.Value.Word}, x.Value)
 			} else {

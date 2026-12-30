@@ -141,3 +141,20 @@ func RuleFalseKinds(n int32, s string) bool    { return error(Code(n)) == error(
 func TestErrorEqualityRules(t *testing.T) {
 	proveRules(t, comparedErrors, comparedErrorRules, strings.Count(comparedErrorRules, "\nfunc Rule"))
 }
+
+func TestOutsideErrorRules(t *testing.T) {
+	proveRules(t, comparedErrors, `package pay
+import "errors"
+func RuleReturned(id string, e error) bool {
+ _, got := (Manager{Failing{e}}).Load(id)
+ return id == "" && got == ErrEmpty || id != "" && got == e
+}
+func RuleGuarded(e error) bool {
+ if e == nil || e == errors.ErrUnsupported { return true }
+ _, got := (Manager{Failing{e}}).Load("a")
+ return got == e
+}
+func RuleFalseEqual(a,b error) bool { return a == b }
+func RuleFalseDistinct(a,b error) bool { return a == nil || b == nil || a != b }
+`, 4)
+}

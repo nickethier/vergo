@@ -294,9 +294,9 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 	src := g.errors.sources
 	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}, code: g.code()}
 	if answers {
-		s.errors = &errorQuestions{texts: g.texts, root: f}
+		s.errors = &errorQuestions{texts: g.texts, identities: g.identities, root: f}
 	}
-	asked := g.texts // Another model has failed because a function needs a message.
+	asked := g.texts || g.identities // Another model has failed because a function needs more information about an error.
 	seen := map[*ssa.Function]bool{}
 	work := variantWork
 	interfaces := map[string]types.Type{}
@@ -416,6 +416,9 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 		return nil, trusts, asks
 	}
 	if answers {
+		if g.identities && !s.canTrackErrors(seen) {
+			return nil, trusts, asks
+		}
 		held := s.types[errorRecord]
 		chains := slices.DeleteFunc(slices.Clone(held), func(t types.Type) bool { return !wraps(t) })
 		leaves := slices.DeleteFunc(slices.Clone(held), wraps)

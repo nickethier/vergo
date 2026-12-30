@@ -35,6 +35,8 @@ type sourceTable struct {
 	hands     map[*types.Func]bool           // see handsOver
 	looks     map[types.Object]bool          // see looksAt
 	changes   map[types.Object]bool          // see changesPointer
+
+	comparableErrors *bool // see safeErrors
 }
 
 type packageSource struct {
