@@ -60,6 +60,9 @@ type variantSet struct {
 	code    *codeIndex        // for what is known about types, or nil
 	partly  bool              // An attempt met an interface that can hold types besides the listed ones.
 	writes  bool              // A function sets a field behind a pointer that it got, or stores to a map.
+	// apart holds types whose contents have no model in an interface, see
+	// apartFromHolders. It is nil in the first attempt.
+	apart map[string][]types.Type
 }
 
 // variantKey names the record of an interface type. It is empty for a type
@@ -519,7 +522,7 @@ func (l *lowering) variantRecord(t types.Type) string {
 	used := map[string]bool{"Kind": true}
 	for _, held := range l.variants.types[key] {
 		alt := VariantType{Type: types.TypeString(held, (*types.Package).Path)}
-		if typ := l.variantField(held); typ != "" {
+		if typ := l.variantField(held); typ != "" && !l.variants.isApart(key, held) {
 			name := variantName(held)
 			base := name
 			for n := 2; used[name]; n++ {

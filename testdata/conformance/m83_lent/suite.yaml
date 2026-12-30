@@ -3,14 +3,11 @@ name: m83_lent
 features: [type.pointer, type.interface, func.call, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m83
-    candidates: [Again, Asserted, Checked, Cursor.ReadByte, Cursor.take, Drain, Empty, Ends, Number, Odd, Open, Own, Payload, Read, Second, Skip, advance, checked, header, left, number, one, pair, position]
+    candidates: [Again, Asserted, Checked, Cursor.ReadByte, Cursor.take, Drain, Empty, Ends, Number, Odd, Open, Own, Payload, Read, Second, Shared, Skip, advance, checked, header, left, number, one, pair, position]
     blockers:
       - selector: Kept
         code: unsupported_callee
         feature: func.call
-      - selector: Shared
-        code: unsupported_operation
-        feature: type.pointer
       - selector: Unordered
         code: unsupported_operation
         feature: func.call

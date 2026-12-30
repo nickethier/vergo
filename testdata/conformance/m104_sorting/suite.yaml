@@ -3,7 +3,7 @@ name: m104_sorting
 features: [func.call, func.closure, type.slice, type.struct]
 packages:
   - path: example.org/vergo/conformance/m104
-    candidates: [Table.Sort, Board, ByCompare, Floats, Letters, Lowest, Near, Numbers, Ranked, Ranking, Settled, SortInts, Ties, Words, byPoints, places, points, rowsOf]
+    candidates: [Table.Sort, Board, ByCompare, Floats, Letters, Lowest, Near, Numbers, Part, Ranked, Ranking, Settled, SortInts, Ties, Words, byPoints, places, points, rowsOf]
     blockers:
       - selector: Caller
         code: unsupported_extraction
@@ -12,9 +12,6 @@ packages:
         code: unsupported_operation
         feature: type.slice
       - selector: Other
-        code: unsupported_operation
-        feature: type.slice
-      - selector: Part
         code: unsupported_operation
         feature: type.slice
       - selector: Reversed

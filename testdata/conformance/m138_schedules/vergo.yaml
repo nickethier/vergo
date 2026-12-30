@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: next-run
+    package: example.org/vergo/conformance/m138
+    func: NextRun
+    contract: verify/NextRun.lean
+    proof: verify/NextRunProof.lean
+  - name: first-problem
+    package: example.org/vergo/conformance/m138
+    func: FirstProblem
+    contract: verify/FirstProblem.lean
+    proof: verify/FirstProblemProof.lean
+  - name: joined
+    package: example.org/vergo/conformance/m138
+    func: Joined
+    contract: verify/Joined.lean
+    proof: verify/JoinedProof.lean
+  - name: record-types
+    package: example.org/vergo/conformance/m138
+    func: RecordTypes
+    contract: verify/RecordTypes.lean
+    proof: verify/RecordTypesProof.lean
+  - name: answered
+    package: example.org/vergo/conformance/m138
+    func: Answered
+    contract: verify/Answered.lean
+    proof: verify/AnsweredProof.lean

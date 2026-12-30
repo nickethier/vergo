@@ -23,6 +23,7 @@ func TestLentStructs(t *testing.T) {
 		"Odd":     {"text", []string{"word"}, 7},
 		"Checked": {"text", []string{"word"}, 7},
 		"Drain":   {"cursor", []string{"word", "cursor"}, 28},
+		"Shared":  {"text", []string{"int"}, 7},
 	}, func(kind string, cells []uint64) (core.Value, string) {
 		n := len(cells) - 1
 		first, second := "word", "word"
@@ -36,7 +37,6 @@ func TestLentStructs(t *testing.T) {
 
 func TestLentStructUses(t *testing.T) {
 	for name, want := range map[string]string{
-		"Shared":    "unsupported local storage or address use",
 		"Kept":      "unsupported receiver use: last = c",
 		"Unordered": "Go does not order a field read",
 	} {

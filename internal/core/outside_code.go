@@ -110,6 +110,9 @@ func calledNames(calls []string) (plain, callbacks []string, contexts bool) {
 		if asked && question == askedType[len("·"):] {
 			continue // It runs no code.
 		}
+		if isRandom(name) {
+			continue // See RandomNumbersAssumption.
+		}
 		plain = append(plain, name)
 		if asked && question == askedTimes[len("·"):] {
 			callbacks = append(callbacks, name)

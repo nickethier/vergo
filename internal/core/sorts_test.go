@@ -27,7 +27,6 @@ func TestSortUses(t *testing.T) {
 		"Caller":   "store to a slice that something else may reach",
 		"Changing": "a comparison that changes an element or takes its address",
 		"Other":    "a comparison that uses i for something other than an element of the slice that it sorts",
-		"Part":     "slices.Sort of a slice that is not a variable or a field",
 		"Reversed": "sort.Reverse",
 		"Shared":   "use of elements that an earlier append or store may have overwritten",
 		"Shares":   "sort.Slice: a comparison that can panic",

@@ -257,6 +257,7 @@ core TestWriterFailureSite 5
 core TestWriterOracle 13
 hunt TestLean 8
 hunt TestPackages 330
+hunt TestPackagesMore 450
 hunt TestShrink 12
 rulebench TestPinsMatchRules 8
 try TestCrash 9
@@ -315,6 +316,7 @@ vergo TestConformance/m127_functions 80
 vergo TestConformance/m127_library 200
 vergo TestConformance/m127_maps 60
 vergo TestConformance/m12_conditional_mutation 143
+vergo TestConformance/m138_schedules 175
 vergo TestConformance/m13_control_flow 138
 vergo TestConformance/m14_typed_collections 134
 vergo TestConformance/m15_strings 241

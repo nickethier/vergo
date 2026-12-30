@@ -73,7 +73,7 @@ func TestNativeLent(t *testing.T) {
 	for _, data := range [][]byte{nil, {7}, {200, 100}, {1, 2, 3}, {0x80, 0}, {5, 0x81, 1, 9}, {0xff, 0xff, 0xff, 1}} {
 		for name, f := range map[string]any{
 			"Payload": Payload, "Ends": Ends, "Number": Number, "Own": Own, "Read": Read,
-			"Empty": Empty, "Again": Again, "Odd": Odd, "Checked": Checked,
+			"Empty": Empty, "Again": Again, "Odd": Odd, "Checked": Checked, "Shared": Shared,
 		} {
 			observe(name, f, data)
 		}
@@ -83,7 +83,7 @@ func TestNativeLent(t *testing.T) {
 	}
 }
 
-// TestShared shows why a function cannot lend one struct twice.
+// TestShared shows that both names of a struct lent twice are for one struct.
 func TestShared(t *testing.T) {
 	if Shared(nil) != 2 {
 		t.Fatal("expected both names to change the same struct")

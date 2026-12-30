@@ -78,7 +78,10 @@ func (u *copyUnit) start() {
 	u.refs, u.known = map[types.Object]*types.Var{}, map[types.Object]*functionVar{}
 	u.constants, u.labels = map[types.Object]int64{}, map[types.Object]*types.Label{}
 	u.values, u.jumps = map[types.Object]*types.TypeAndValue{}, map[types.Object]loopLabels{}
-	u.pointees = map[types.Object]*types.Var{}
+	u.pointees, u.targets = map[types.Object]*types.Var{}, map[ast.Expr]*types.Var{}
+	if u.names == nil {
+		u.names = map[types.Object]*listName{}
+	}
 	u.sites, u.positions, u.objects = map[types.Object]*variableSite{}, map[types.Object]*listPosition{}, map[types.Object]*functionObject{}
 	u.chained = map[ast.Expr]*functionObject{}
 	u.owned, u.parts = map[*types.Var]bool{}, map[types.Object]*structPart{}
@@ -122,7 +125,7 @@ func (u *copyUnit) variable(o *types.Var) *types.Var {
 	if _, ok := u.constants[o]; ok {
 		u.fail(o.Pos(), "the index of a loop over functions is used in a way that Vergo does not follow: "+o.Name())
 	}
-	if u.values[o] != nil || u.pointees[o] != nil {
+	if u.values[o] != nil || u.pointees[o] != nil || u.names[o].isField() {
 		u.fail(o.Pos(), "a parameter that always has the same value is used in a way that Vergo does not follow: "+o.Name())
 	}
 	if !within(u.node, o.Pos()) {
@@ -190,13 +193,17 @@ func (u *copyUnit) block(list []ast.Stmt) []ast.Stmt {
 	}
 	out := []ast.Stmt{}
 	for i := 0; i < len(list); i++ {
-		if done, n := u.mapStmts(list[i:]); n != 0 {
+		done, n := u.mapStmts(list[i:])
+		if n == 0 {
+			done, n = u.filled(list[i:])
+		}
+		if n != 0 {
 			out = append(out, done...)
 			i += n - 1
 			continue
 		}
 		s := list[i]
-		done := u.stmt(s)
+		done = u.stmt(s)
 		out = append(out, done...)
 		// Code after a decided "if f == nil { return }" may be about a function
 		// that there is not. Go never runs it.
@@ -204,7 +211,7 @@ func (u *copyUnit) block(list []ast.Stmt) []ast.Stmt {
 			break
 		}
 	}
-	return out
+	return u.smallSteps(out)
 }
 
 // leaves reports whether s is a block that ends by leaving it.
@@ -244,11 +251,14 @@ func (u *copyUnit) inner(loop bool, f func()) {
 // stmt copies a statement. Code that has to run before it comes first, see
 // inline.go.
 func (u *copyUnit) stmt(s ast.Stmt) []ast.Stmt {
-	pending, roots := u.pending, u.roots
-	defer func() { u.pending, u.roots = pending, roots }()
-	u.pending, u.roots = nil, evaluated(s)
+	pending, roots, lists := u.pending, u.roots, u.lists
+	defer func() { u.pending, u.roots, u.lists = pending, roots, lists }()
+	u.pending, u.roots, u.lists = nil, evaluated(s), nil
 	guards := u.c.outlines.guards
-	before := u.chain(s)
+	before := append(u.chain(s), u.makePointers(s)...)
+	if l, ok := s.(*ast.LabeledStmt); ok && u.c.lists && u.writesOutLoop(l.Stmt) {
+		u.roots = evaluated(l.Stmt) // The copy has no label there.
+	}
 	out := u.plainStmt(s)
 	if u.c.outlines.on && u.c.outlines.guards != guards {
 		switch s.(type) {
@@ -279,6 +289,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 	}
 	if out, ok := u.ownPointers(s); ok {
 		return out
+	}
+	if u.secondName(s) {
+		return nil
 	}
 	if out, ok := u.keepsElement(s); ok {
 		return out
@@ -495,6 +508,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 		if u.inside != nil && !u.unfollowed {
 			return u.leaveWith(x)
 		}
+		if out := u.namesResults(x); out != nil {
+			return one(out)
+		}
 	case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 		if s, ok := x.(*ast.SwitchStmt); ok {
 			if reads := u.outlined(s); reads != nil {
@@ -629,7 +645,7 @@ func (u *copyUnit) declareTable(o *types.Var, e ast.Expr, pos token.Pos) []ast.S
 // can be a variable of the code around a call that goes inline.
 func (u *copyUnit) reassigned(v *types.Var) bool {
 	for p := u; p != nil; p = p.inside {
-		if o := p.origin[v]; o != nil {
+		if o := p.origin[v]; o != nil && p.names[o] == nil {
 			return p.uses.assigned[o] > 1
 		}
 	}
@@ -985,6 +1001,9 @@ func (u *copyUnit) length(e ast.Expr) (int64, bool) {
 func (u *copyUnit) expr(e ast.Expr) ast.Expr { return u.copied(e).(ast.Expr) }
 
 func (u *copyUnit) copied(n ast.Node) ast.Node {
+	if e, ok := n.(ast.Expr); ok && u.targets[e] != nil {
+		return u.addressOf(u.targets[e], e.Pos()).expr()
+	}
 	switch x := n.(type) {
 	case ast.Stmt:
 		if b, ok := x.(*ast.BlockStmt); ok {
@@ -1091,10 +1110,24 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if out := u.setSearch(x); out != nil {
 			return out
 		}
+		if out := u.copyExpr(x); out != nil {
+			return out
+		}
+		// Looking up a method can already inline calls in its receiver.
+		// If the call stays as written, generic visits the receiver again.
+		// Discard the speculative statements so each call runs just once.
+		pending := len(u.pending)
 		if v := u.value(x.Fun, false); v != nil {
 			plain := v.code != nil && v.code.fn != nil && v.object == nil && !takesFunctions(v.code.sig)
-			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.copies(v.code.fn) && !u.lends(v, x) && !u.reveals(v, x) {
-				break // Nothing changes.
+			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.copies(v.code.fn) && !u.lends(v, x) && !u.reveals(v, x) && !u.lendsSeveral(v, x) {
+				if !u.c.more.flat || !u.lendsLocal(v, x) {
+					u.pending = u.pending[:pending]
+					break // Nothing changes.
+				}
+				if u.c.stays = true; !u.c.more.calls {
+					u.pending = u.pending[:pending]
+					break // Another copy has the code here, see lastRoot.
+				}
 			}
 			if u.mustInline(v, x) {
 				return u.inlineCall(v, x)
@@ -1168,6 +1201,9 @@ func (u *copyUnit) ident(id *ast.Ident) ast.Expr {
 	}
 	if v := u.values[o]; v != nil {
 		return u.c.constant(v.Value, v.Type, id.Pos())
+	}
+	if name := u.names[o]; name.isField() {
+		return name.path(id.Pos())
 	}
 	if i, ok := u.constants[o]; ok {
 		return u.c.constant(constant.MakeInt64(i), types.Typ[types.Int], id.Pos())

@@ -34,6 +34,9 @@ type stateField struct {
 type stateRef struct {
 	state *sharedState
 	from  *types.Var
+	// field is the variable in the source if it is not the one that the code
+	// names, see listName.
+	field types.Object
 }
 
 // share finds the variables of this copy that belong in a struct.
@@ -50,6 +53,11 @@ func (u *copyUnit) share() {
 				elements[o] = o.Pos()
 			}
 		}
+		if u.c.more.lists {
+			for _, o := range u.lentLists(body) {
+				elements[o] = o.Pos()
+			}
+		}
 	}
 	if len(u.uses.changed)+len(elements) == 0 {
 		return
@@ -57,7 +65,7 @@ func (u *copyUnit) share() {
 	info := u.src.info
 	var shared []*types.Var
 	add := func(id *ast.Ident) {
-		if o, ok := info.Defs[id].(*types.Var); ok && (u.uses.changed[o] || elements[o].IsValid()) && !holdsFunctions(o.Type()) {
+		if o, ok := info.Defs[id].(*types.Var); ok && u.names[o] == nil && (u.uses.changed[o] || elements[o].IsValid()) && !holdsFunctions(o.Type()) {
 			if _, ok := u.typ(o.Type(), o.Pos()).Underlying().(*types.Struct); !ok {
 				shared = append(shared, o)
 			}
@@ -92,6 +100,9 @@ func (u *copyUnit) share() {
 		for _, id := range f.Names {
 			add(id)
 		}
+	}
+	for _, id := range u.sharedResults() {
+		add(id)
 	}
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -141,6 +152,41 @@ func (u *copyUnit) source() ([]*ast.Field, *ast.BlockStmt) {
 	return params, u.decl.Body
 }
 
+// sharedResults are the named results that can be in the struct. Its fields start
+// as zero, as the results do. A deferred call could change a result after the
+// return, so there are none in a function with defer.
+func (u *copyUnit) sharedResults() []*ast.Ident {
+	if !u.c.more.lists || u.node != ast.Node(u.decl) || u.inside != nil || u.returns || len(u.gives) != 0 || u.decl.Type.Results == nil || defers(u.decl) {
+		return nil
+	}
+	var out []*ast.Ident
+	for _, f := range u.decl.Type.Results.List {
+		out = append(out, f.Names...)
+	}
+	if slices.ContainsFunc(out, func(id *ast.Ident) bool { return id.Name == "_" }) {
+		return nil
+	}
+	return out
+}
+
+// namesResults adds the results to a return without them, if one is in the
+// struct.
+func (u *copyUnit) namesResults(x *ast.ReturnStmt) ast.Stmt {
+	names := u.sharedResults()
+	if len(x.Results) != 0 || !slices.ContainsFunc(names, func(id *ast.Ident) bool { return u.states[u.src.info.Defs[id]].state != nil }) {
+		return nil
+	}
+	out := &ast.ReturnStmt{Return: x.Return}
+	for _, id := range names {
+		if o := u.src.info.Defs[id]; u.states[o].state != nil {
+			out.Results = append(out.Results, u.load(o, x.Pos()))
+		} else {
+			out.Results = append(out.Results, u.c.use(u.variable(o.(*types.Var)), x.Pos()))
+		}
+	}
+	return out
+}
+
 // stateAddress is the address of the struct with a variable.
 func (u *copyUnit) stateAddress(ref stateRef, pos token.Pos) capture {
 	if isPointerType(ref.from.Type()) {
@@ -151,7 +197,7 @@ func (u *copyUnit) stateAddress(ref stateRef, pos token.Pos) capture {
 
 func (u *copyUnit) reach(state *sharedState, from *types.Var) {
 	for o := range state.fields {
-		u.states[o] = stateRef{state, from}
+		u.states[o] = stateRef{state: state, from: from}
 	}
 }
 
@@ -164,7 +210,7 @@ func (u *copyUnit) whole(b *ast.BlockStmt) *ast.BlockStmt {
 	var first []ast.Stmt
 	for _, f := range params {
 		for _, id := range f.Names {
-			if o := u.src.info.Defs[id]; o != nil && u.states[o].state != nil {
+			if o := u.src.info.Defs[id]; o != nil && u.names[o] == nil && u.states[o].state != nil {
 				first = append(first, u.store(o, u.c.use(u.vars[o], b.Lbrace), b.Lbrace))
 			}
 		}
@@ -208,6 +254,9 @@ func (u *copyUnit) load(o types.Object, pos token.Pos) ast.Expr {
 		u.fail(pos, "a function literal that Vergo does not follow uses "+o.Name()+", which a function literal changes")
 	}
 	ref := u.states[o]
+	if ref.field != nil {
+		o = ref.field
+	}
 	field := ref.state.fields[o]
 	e := &ast.SelectorExpr{X: u.c.use(ref.from, pos), Sel: u.c.use(field, pos)}
 	tv := u.c.addressable()

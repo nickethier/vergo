@@ -34,6 +34,7 @@ type elementCalls struct {
 	shares    bool              // Literals can share variables, see allHanded.
 	locks     bool              // The copies leave out calls of Lock and Unlock.
 	slices    bool              // The copies have code of slice_sources.go.
+	stays     bool              // see copier
 	large     bool              // A copy with outlined branches would be smaller.
 	variables []string          // package variables with functions, see function_tables.go
 	reads     []string          // variables of Go's library that a copy lists by name, see library_stands.go

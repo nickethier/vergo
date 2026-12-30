@@ -3,7 +3,7 @@ name: m95_held
 features: [type.slice, type.struct, func.method]
 packages:
   - path: example.org/vergo/conformance/m95
-    candidates: [NewSet, Set.Add, Set.Has, Set.set, Set.copied, Pair, Cart.SetQty, Cart.Clear, Cart.Swap]
+    candidates: [NewSet, Set.Add, Set.Has, Set.set, Set.copied, Pair, Returned, Cart.SetQty, Cart.Clear, Cart.Swap]
     blockers:
       - selector: Shared
         code: unsupported_extraction
@@ -12,9 +12,6 @@ packages:
         code: unsupported_extraction
         feature: type.slice
       - selector: Tail
-        code: unsupported_extraction
-        feature: type.slice
-      - selector: Returned
         code: unsupported_extraction
         feature: type.slice
       - selector: Twice
