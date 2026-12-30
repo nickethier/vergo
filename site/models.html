@@ -57,7 +57,7 @@
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo setup -quint -lean=false -guide=false</code></pre></div>
 <p>Setup supports Linux and macOS. It shows its plan and asks first. Quint is a download of up to 140 MB. It needs neither Node nor Java, and this guide does not need Lean.</p>
-<p class="note">This guide needs Vergo v0.4.1 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
+<p class="note">This guide needs Vergo v0.5.0 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
 </section>
 
 <section id="code">
@@ -224,7 +224,9 @@ Created seat_mbt_test.go and added seat-model and seat-go to vergo.yaml.
 The model has 4 actions: hold, paid, release, wait. Its invariant held in 1000 random runs.
 When the test finds a bug, vergo regress add keeps the steps in testdata/seat.</code></pre>
 <p><code>-omit</code> names the variables that only the model needs. The code has no <code>minutes</code> or <code>paying</code> to compare.</p>
-<p>The command also prints two others that add Vergo’s test library to your module. Run them.</p>
+<p>Run the two commands that <code>vergo connect</code> prints to add the test library to your module. These commands match Vergo v0.5.0.</p>
+<div class="block"><pre tabindex="0"><code data-lang="sh">go get github.com/nickethier/vergo/pkg@v0.5.0
+go mod tidy</code></pre></div>
 <p>The new file has a <code>TODO</code> wherever it needs you: start your code, call it for each action, and read its state back. Here is the file with those parts filled in.</p>
 <p class="name">seat_mbt_test.go</p>
 <div class="block"><pre id="seat-driver" tabindex="0"><code data-lang="go">package box
@@ -485,7 +487,7 @@ func (s *Seat) current() string {
 <h2>Check pull requests</h2>
 <p>If you already use the <a href="guide.html#ci">GitHub Action</a> for rules, one more setting runs your models as well.</p>
 <p class="name">.github/workflows/vergo.yml, the last step</p>
-<div class="block"><pre tabindex="0"><code data-lang="yaml">      - uses: nickethier/vergo@v0.4.1
+<div class="block"><pre tabindex="0"><code data-lang="yaml">      - uses: nickethier/vergo@v0.5.0
         with:
           quint: true</code></pre></div>
 <p>When the code and a model disagree, the summary shows the steps that led there. It also names every changed model, because a weaker model is easier to pass.</p>
