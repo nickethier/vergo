@@ -49,9 +49,9 @@ const errorFlag = "error.nonNil"
 // IsErrorFlag reports whether a result type records only a non-nil error.
 func IsErrorFlag(t string) bool { return t == errorFlag }
 
-func isError(t types.Type) bool {
-	return types.Identical(t, types.Universe.Lookup("error").Type())
-}
+func isError(t types.Type) bool { return types.Unalias(t) == errorType }
+
+var errorType = types.Universe.Lookup("error").Type()
 
 func stringConcat(v *ssa.BinOp) bool {
 	return v.Op == token.ADD && types.Identical(v.Type(), types.Typ[types.String])

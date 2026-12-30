@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/hex"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -29,6 +30,8 @@ type data struct {
 	parts  map[int]*data // fields or elements, or the values of keys, by position
 	keys   []*ssa.Const  // the keys of a map
 	tuples []*data       // the keys of a map if they are structs, see tupleLookup
+
+	listed *choice // see elements
 }
 
 func zeroData(t types.Type) *data {
@@ -511,6 +514,9 @@ type choice struct {
 
 func (c *choice) each(part func(*data) *data) *choice {
 	out := &choice{key: c.key, keys: c.keys, other: part(c.other), index: c.index, length: c.length}
+	if len(c.cases) != 0 {
+		out.cases = make([]*data, 0, len(c.cases))
+	}
 	for _, d := range c.cases {
 		out.cases = append(out.cases, part(d))
 	}
@@ -700,7 +706,7 @@ func (l *lowering) literal(d *data) *Expr {
 	case typ == errorFlag:
 		return &Expr{Op: "const", Type: typ, Value: strconv.FormatBool(d.err)}
 	case d.value != nil:
-		return l.value(nil, ssa.NewConst(d.value, d.typ))
+		return constantOf(d.value, typ)
 	case !d.set:
 		return l.zeroField(typ, map[string]*Expr{})
 	}
@@ -754,8 +760,9 @@ func (l *lowering) choose(env bindings, c *choice) *Expr {
 	}
 	e := &Expr{Op: "lookup", Type: typ, Args: []*Expr{key}}
 	other, same := l.literal(c.other), true
+	typeOfKeys := l.typ(c.key.Type())
 	for i, d := range c.cases {
-		k, x := l.value(nil, ssa.NewConst(c.keys[i], c.key.Type())), l.literal(d)
+		k, x := constantOf(c.keys[i], typeOfKeys), l.literal(d)
 		if k == nil || x == nil || other == nil || x.Op != "const" || other.Op != "const" {
 			return nil
 		}
@@ -768,6 +775,19 @@ func (l *lowering) choose(env bindings, c *choice) *Expr {
 	}
 	e.Args = append(e.Args, other)
 	return e
+}
+
+// constantOf writes a constant of type t, or gives nil if Vergo has no such value.
+func constantOf(c constant.Value, t string) *Expr {
+	switch {
+	case c.Kind() == constant.String:
+		return &Expr{Op: "const", Type: "string", Value: hex.EncodeToString([]byte(constant.StringVal(c)))}
+	case float(t):
+		return floatConstant(t, c)
+	case c.Kind() == constant.Int || c.Kind() == constant.Bool:
+		return &Expr{Op: "const", Type: t, Value: c.ExactString()}
+	}
+	return nil
 }
 
 // fixedValue is the constant that v always has, if it only reads package

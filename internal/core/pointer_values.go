@@ -295,7 +295,16 @@ func (s *skipSet) models(holder, t types.Type) bool {
 	if !s.values && s.variants.covers(t) {
 		return !s.reachesStruct(t, types.Unalias(holder))
 	}
-	return modeledField(t, s.pointer) || s.maps && s.mapField(holder, t) || s.bareMaps && opaqueMap(t) != nil || s.unknown && isDependency(t) || s.loggers && isLogger(t) || s.parts && (s.maps || !isGoMap(t)) && s.partialElement(t)
+	if modeledField(t, s.pointer) || s.maps && s.mapField(holder, t) || s.unknown && isDependency(t) || s.loggers && isLogger(t) || s.parts && (s.maps || !isGoMap(t)) && s.partialElement(t) {
+		return true
+	}
+	if opaqueMap(t) == nil {
+		return false
+	}
+	if !s.bareMaps {
+		noteMet(s.meetsOpaque)
+	}
+	return s.bareMaps
 }
 
 // isAddress reports whether v names a place inside another variable, so it is
@@ -504,7 +513,7 @@ func (l *lowering) findAddresses() error {
 			for _, use := range uses {
 				for _, store := range stores {
 					// n.Next = n makes a list without an end.
-					if follows(store, use, a.Block()) || store == use && l.skips != nil && l.skips.linked {
+					if follows(store, use, a.Block()) || store == use && l.skips != nil && l.skips.links() {
 						return l.fail(store, "store to a local variable after its address was used")
 					}
 				}

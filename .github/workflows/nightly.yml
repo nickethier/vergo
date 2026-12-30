@@ -278,6 +278,36 @@ jobs:
           echo "The last release is $last."
           go run ./internal/rulebench -since "$last" -part "${{ matrix.part }}"
 
+  # Both versions run on the same machine, so its speed does not matter.
+  scan-time:
+    name: compare scan time with the last release (go 1.27.5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The last release is a tag of an earlier commit.
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Confirm local Go 1.27.5
+        run: sh .github/workflows/confirm-go.sh "1.27.5"
+
+      - name: Scan with both versions and compare
+        run: |
+          set -eu
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+          echo "The last release is $last."
+          go run ./internal/modbench -since "$last"
+
   # Each night tries new functions, because the seed is the number of the run.
   # The report names the seed that repeats a finding.
   hunt:
