@@ -36,6 +36,7 @@ import (
 //     entry, such as return false or { found = true; break }, and
 //   - what a pass changes outside of the loop is the same constant every time, or
 //     a sum of whole numbers, or the like. With a break, only what comes right before it.
+//     For maps and lists, see order_writes.go.
 type orderCheck struct {
 	u       *copyUnit
 	loop    *ast.RangeStmt
@@ -43,6 +44,8 @@ type orderCheck struct {
 	breaks  bool
 	changes map[types.Object]string // what the loop does to each variable
 	loose   bool                    // a change that does not come right before a break
+	sorted  []types.Object          // the lists that the code sorts right after the loop
+	placed  placed
 }
 
 // ownMapLoop reports whether x loops over a map that a call returns or that a
@@ -75,13 +78,22 @@ func foundAgain(t types.Type) bool {
 
 // anyOrder copies a loop over a map if its order makes no difference, or returns
 // nil.
-func (u *copyUnit) anyOrder(x *ast.RangeStmt) []ast.Stmt {
-	if !u.c.generic || !ownMapLoop(u.src.info, x, u.decl.Body) {
+func (u *copyUnit) anyOrder(x *ast.RangeStmt) []ast.Stmt { return u.anyOrderBefore(x, nil) }
+
+func (u *copyUnit) anyOrderBefore(x *ast.RangeStmt, sorted []types.Object) []ast.Stmt {
+	if !u.c.generic {
 		return nil
 	}
-	c := &orderCheck{u: u, loop: x, exits: map[string]bool{}, changes: map[types.Object]string{}}
+	own := ownMapLoop(u.src.info, x, u.decl.Body)
+	if id, ok := ast.Unparen(x.X).(*ast.Ident); !own && (!ok || !u.isInput(id)) {
+		return nil
+	}
+	c := &orderCheck{u: u, loop: x, exits: map[string]bool{}, changes: map[types.Object]string{}, sorted: sorted}
 	if !c.block(x.Body.List) || len(c.exits) > 1 || c.breaks && c.loose || !c.unread() {
 		return nil
+	}
+	if out := c.copiesAll(); out != nil || !own && !u.c.more.orders {
+		return out // See map_range.go for the other loops over a parameter.
 	}
 	info, pos := u.src.info, x.Pos()
 	from := u.expr(x.X)
@@ -128,10 +140,15 @@ func (u *copyUnit) keysOf(m *types.Var, t types.Type, id *ast.Ident, x *ast.Rang
 }
 
 func (c *orderCheck) block(list []ast.Stmt) bool {
-	for i, s := range list {
+	for i := 0; i < len(list); i++ {
+		s := list[i]
 		// { found = true; break }
 		if n := len(list) - 1; i <= n && isBreak(list[n]) && !slices.ContainsFunc(list[i:n], func(s ast.Stmt) bool { _, ok := s.(*ast.AssignStmt); return !ok }) {
 			return c.leaves(list[i:n])
+		}
+		if i+1 < len(list) && c.places(s, list[i+1]) {
+			i++
+			continue
 		}
 		if !c.stmt(s) {
 			return false
@@ -206,17 +223,22 @@ func (c *orderCheck) stmt(s ast.Stmt) bool {
 			return true
 		}
 		o := c.outer(x.X)
-		return o != nil && c.adds(o, "+")
+		return o != nil && c.adds(o, "+") || c.writes(x)
+	case *ast.ExprStmt:
+		return c.writes(x)
 	case *ast.AssignStmt:
 		if x.Tok == token.DEFINE || c.inner(x.Lhs) {
 			if x.Tok != token.DEFINE && x.Tok != token.ASSIGN && !totalOperator(token.Token(x.Tok+token.ADD-token.ADD_ASSIGN)) {
 				return false
 			}
+			if a, ok := ast.Unparen(x.Rhs[0]).(*ast.TypeAssertExpr); ok && len(x.Lhs) == 2 && len(x.Rhs) == 1 {
+				return c.total(a.X) // s, ok := v.(string)
+			}
 			return !slices.ContainsFunc(x.Lhs, func(e ast.Expr) bool { return !isIdent(e) }) && c.allTotal(x.Rhs)
 		}
 		o, what := c.change(x)
 		if o == nil {
-			return false
+			return c.writes(x)
 		}
 		if x.Tok != token.ASSIGN {
 			return c.total(x.Rhs[0]) && c.adds(o, what)
@@ -327,7 +349,7 @@ func (c *orderCheck) unread() bool {
 			return false
 		}
 	}
-	return true
+	return c.settledWrites(named)
 }
 
 func (c *orderCheck) allTotal(list []ast.Expr) bool {
@@ -375,6 +397,16 @@ func (c *orderCheck) total(e ast.Expr) bool {
 	case *ast.IndexExpr:
 		m, ok := info.TypeOf(x.X).Underlying().(*types.Map)
 		return ok && foundAgain(m.Key()) && c.total(x.X) && c.total(x.Index)
+	case *ast.CompositeLit:
+		if _, ok := info.TypeOf(x).Underlying().(*types.Struct); !ok {
+			return false
+		}
+		return !slices.ContainsFunc(x.Elts, func(e ast.Expr) bool {
+			if kv, ok := e.(*ast.KeyValueExpr); ok {
+				e = kv.Value
+			}
+			return !c.total(e)
+		})
 	case *ast.CallExpr:
 		if info.Types[x.Fun].IsType() {
 			_, from := info.TypeOf(x.Args[0]).Underlying().(*types.Basic)

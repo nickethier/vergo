@@ -634,6 +634,13 @@ rules:
   - {name: RuleVarNull, topic: examples of real code}
   - {name: RuleVisitCounted, topic: lists changed in place}
   - {name: RuleVisitKeepsLatest, topic: times}
+  - {name: RuleVisitorForgets, topic: contexts and callbacks}
+  - {name: RuleVisitorKeepsLanguage, topic: contexts and callbacks, false: the name can be language}
+  - {name: RuleVisitorKeepsOthers, topic: contexts and callbacks}
+  - {name: RuleVisitorLoadsOnce, topic: contexts and callbacks}
+  - {name: RuleVisitorNumberIsNoText, topic: contexts and callbacks}
+  - {name: RuleVisitorReadsBack, topic: contexts and callbacks}
+  - {name: RuleVisitorUnknownToken, topic: contexts and callbacks}
   - {name: RuleVoucherCodeLength, topic: examples of real code}
   - {name: RuleVoucherCodePlain, topic: examples of real code}
   - {name: RuleVoucherLinkLength, topic: examples of real code}

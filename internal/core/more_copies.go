@@ -25,7 +25,6 @@ import (
 // that gets the address of a local variable where the call is, see inline.go.
 // The code then uses the variable itself, so nothing gets its address. What is
 // left are pointers that nothing writes through.
-
 //
 // Another copy is for a slice in a local variable that code both replaces and
 // changes, as in
@@ -36,17 +35,26 @@ import (
 // The copy moves the variable to a struct, see shared_state.go. The stores are
 // then those of held_slices.go.
 
+// The last one is only for rules. A function has a loop over a parameter, and a caller
+// gives it a map of its own, or a run calls it twice with one map:
+//
+//	func Names(m map[string]int) []string { for k := range m { ... } ... }
+//
+// A model with one order for the loop needs a map whose order is an input. If the
+// order makes no difference, the copy does not have one.
+
 // moreCopies says what a copy does for a function that has no other model.
 type moreCopies struct {
 	flat   bool // It has the code of functions that change a local struct.
 	writes bool // It moves slices with stores to their elements to a struct.
 	inputs bool // It copies the structs behind the pointers that a rule gets, see own_pointers.go.
+	orders bool // Loops over a parameter with a map have no order either, see any_order.go.
 	shares bool // Literals for code from outside share the variables around them, see allHanded.
 }
 
 // help reports whether such a copy can differ from the original.
 func (m moreCopies) help(r copyReason) bool {
-	return m.flat && r.lends || m.writes && r.writes || m.inputs
+	return m.flat && r.lends || m.writes && r.writes || m.inputs || m.orders
 }
 
 // lastRoot tries these copies. It returns nil if none helps. A scan looks at many
@@ -80,7 +88,16 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 			return p
 		}
 	}
+	if g.rule && ordered(err) {
+		return g.lastCopy(f, moreCopies{orders: true, shares: true}, args)
+	}
 	return nil
+}
+
+// ordered reports whether err can be about a loop over a map that is not a
+// parameter, or about two loops over one.
+func ordered(err error) bool {
+	return slices.ContainsFunc([]string{rangeOther, rangeTwice, rangeInCallee, "unsupported loop map payload"}, func(s string) bool { return strings.Contains(err.Error(), s) })
 }
 
 func (g *graph) lastCopy(f *ssa.Function, more moreCopies, args []types.Type) *Program {

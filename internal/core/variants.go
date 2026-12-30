@@ -293,7 +293,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 	src := g.errors.sources
 	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}, code: g.code()}
 	if answers {
-		s.errors = &errorQuestions{texts: g.texts}
+		s.errors = &errorQuestions{texts: g.texts, root: f}
 	}
 	asked := g.texts // Another model has failed because a function needs a message.
 	seen := map[*ssa.Function]bool{}
@@ -314,8 +314,12 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 		}
 	}
 	var invoked []*ssa.CallCommon
+	root := f
 	var visit func(*ssa.Function)
 	visit = func(f *ssa.Function) {
+		if answers && len(seen) != 0 && f != nil && (f == root || f == root.Origin()) {
+			s.errors.root, s.errors.made = nil, nil
+		}
 		if f == nil || f.Pkg == nil || seen[f] || work < 0 || f.Pkg.Pkg.Path() == "fmt" || answers && f.Pkg.Pkg.Path() == "errors" {
 			return
 		}

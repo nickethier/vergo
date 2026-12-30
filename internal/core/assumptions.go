@@ -439,6 +439,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedReadStruct != 0 {
 		out["erased."+path+".binary.Read"] = path + readStructTrust
 	}
+	if p.Erased&erasedContexts != 0 {
+		out["erased."+path+".context"] = contextsText
+	}
 	if p.Erased&erasedSlices != 0 {
 		out["erased."+path+".slices"] = path + sliceTrust
 	}

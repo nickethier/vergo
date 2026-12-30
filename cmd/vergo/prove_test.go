@@ -909,7 +909,13 @@ func RuleBig(m map[int]int, k int) bool           { return m[k] <= 10 || big(m) 
 func RuleActive(m map[string]bool) bool           { return active(m) <= len(m) }
 func RuleFalseMost(m map[string]uint8, k string) bool { return m[k] == most(m) }
 func RuleFalseActive(m map[string]bool) bool      { return active(m) == len(m) }
-func RuleTwice(m map[string]bool) bool            { return active(m) == active(m) }
+func first(m map[string]bool) string {
+	for k := range m {
+		return k
+	}
+	return ""
+}
+func RuleTwice(m map[string]bool) bool { return first(m) == first(m) }
 `
 
 func TestVerifyMapRangeRules(t *testing.T) {
@@ -986,7 +992,7 @@ func RuleStage(c *config) bool            { return c == nil || stage(c) == c.lab
 func RuleAnyDev(cs []*config) bool        { return !anyDev(cs) || len(cs) > 0 }
 func RuleFalseStage(c *config) bool       { return stage(c) != "" }
 func RuleFalseLen(c config) bool          { return len(c.labels) < 2 }
-func RuleLabel(c config, k string) bool   { d := c; d.label(k, "a"); return c.labels[k] == "a" }
+func RuleLabel(c, d config, k string) bool { d.label(k, "a"); return c.labels[k] == "a" }
 `
 
 func TestVerifyMapFieldRules(t *testing.T) {

@@ -26,7 +26,6 @@ func TestErrorValuesRejections(t *testing.T) {
 		"Counts":    strings.ReplaceAll(harmless, "%s", "parsing.counting"),
 		"Spins":     strings.ReplaceAll(harmless, "%s", "*parsing.spinning"),
 		"Passed":    strings.ReplaceAll(harmless, "%s", "parsing.counting"),
-		"Computed":  "comparison of two errors",
 		"Kept":      "unsupported local storage or address use",
 		"Is":        "errors.Is with a target that is no known package variable",
 	} {
