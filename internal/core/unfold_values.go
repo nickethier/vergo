@@ -218,6 +218,10 @@ func (u *unfolder) code(v *foldValue, pos token.Pos) foldCode {
 			return u.rootContext(v)
 		}
 		u.fail(pos, "a context with a value goes where Vergo cannot follow it")
+	case typeVal:
+		// We can compare two known types, but cannot emit a reflect.Type
+		// for a comparison with a type known only at run time.
+		u.fail(pos, "a reflect.Type value goes where Vergo cannot follow it")
 	case listVal:
 		u.fail(pos, "a list of pointers or functions goes where Vergo cannot follow it")
 	case lostVal:

@@ -8,7 +8,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Reliability and consolidation
 
-The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. Next comes the [Protobuf crash](https://github.com/nickethier/vergo/issues/369).
+The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. When a [Protobuf rule](https://github.com/nickethier/vergo/issues/369) compares a known type with a type read from a message, Vergo reports the unsupported operation and continues checking the other rules. The next [compiler cleanup](https://github.com/nickethier/vergo/issues/386) separates the reasons for retrying a translation from the words used to explain them.
 
 ### Standard-library coverage and map results
 
