@@ -9,3 +9,65 @@ E2–4 share the scalar group. A Goal encodes a universally quantified boolean f
 E4 exposes package internal/proofbench/logic with Lower(*core.Program) (proofbench.Goal,error) and Source(proofbench.Goal) (string,error). Source is a closed Lean proposition. Use fully qualified explicit Bool and BitVec operations, with the same binder names x0, x1 etc as E3. Reject unsupported features. E2 and E3 use a single Lean script internal/proofbench/Worker.lean via lean --run, line-delimited JSON Request/Response and no unsolicited output. Modes text, direct and compare. Compare independently builds both goals, requires definitional equality and reports equal or error. Text and direct use the same proof strategy and isolated environment. Return checked only on reference kernel success, unproved on unsuccessful proof search, error on malformed inputs or backend failure. Failed search never proves a counterexample. All JSON arrays including empty args must be non-null.
 
 Measure monotonic elapsed nanoseconds. Compare process per request vs warm worker using identical payloads and proof settings. Exclude one warmup per case and mode from steady-state medians. Record repetitions, stable case IDs, payload bytes, outcome, wall duration, goal build, proof construction and kernel checking when available. Account for worker startup independently. Include representation equivalence outside measured calls. Do not pool different case populations or report unsupported cases as successes.
+
+## Reproduce
+
+Run these commands sequentially from the repository root on Linux, with Go 1.26.12 and Lean 4.22.0 on PATH. The opt-in baseline creates a new output file, so choose an unused directory. The first pass can spend several minutes compiling proof libraries.
+
+```sh
+out=$(mktemp -d)
+go test -count=1 ./internal/proofbench/...
+VERGO_E1_OUT="$out/baseline.jsonl" go test -count=1 -timeout=30m -v -run '^TestProofBaseline$' ./cmd/vergo
+go test -count=1 -run '^$' -bench '^BenchmarkProofSource$' -benchtime=100x -benchmem ./cmd/vergo > "$out/render.txt"
+go run ./internal/proofbench/run -repeat 10 -fresh 2 > "$out/scalar.jsonl"
+```
+
+Trust only reviewed benchmark inputs. The workflow executes Go code and Lean metaprograms. No production command consumes these records.
+
+### E1 production baseline
+
+The harness loads one rule per call. This deliberately excludes parallel prebuilding and package-wide batching. The cold pass starts with empty Vergo library caches, preserves the normal Go build cache and shares libraries across the suite. The warm pass reuses that process. Each row records a single observation. A broken input found by Go avoids Lean. Model bytes come from a separate rendering after timing. The independent source benchmark times model rendering separately from contract, quick proof, fallback templates and project construction. It excludes Lean execution.
+
+Load includes package loading, SSA construction and semantic lowering. Try includes the native runner. Prove includes source generation, per-module Lean execution and any fallback. The prelude ends at the first callback. Each module interval ends at the next callback or return. Audit also includes final inspection and cleanup. These boundaries do not distinguish Lean import, elaboration, tactics and kernel time inside a production module.
+
+### E2–4 controlled scalar comparison
+
+The runner compiles the Lean worker once outside the timed path. Launch uses a one-line import and a ping. The process imports Lean and initializes a base environment for the requests. It does more work at startup than a minimal Lean command. A wrong proposition must fail comparison before all six matched pairs pass definitional equality. Each subsequent request starts with the same base environment. Trials alternate the order of the two encodings.
+
+Both representations travel together. Only the mode changes. Wall time covers writing the request through decoding the reply. It excludes marshaling the request, launch and teardown. Start time covers process creation through the ping reply. The fresh cost is start plus wall per record. Build measures syntax checks, parsing and elaboration or direct construction and type checks. Proof includes tactic execution and certificate processing. Check is the final declaration check alone. Lean's bv_decide uses compiled evaluation and can introduce auxiliary declarations, so this last interval is only part of validation. The Lean compiler is in the trust boundary.
+
+Lower and render times are totals over count iterations after model loading. They measure the restricted scalar translation. The digest identifies the goal DAG. A direct/text match checks two encodings of that DAG. Neither establishes the correctness of the shared lowering. The independent native Go comparison tests the finite inputs listed in logic/logic_test.go. The overflow control requires an actual counterexample diagnostic. A timeout or other search failure cannot satisfy it.
+
+## Pilot results
+
+The [baseline](testdata/observations/baseline.jsonl) matched all ten expectations on both passes. Nine rules proved and the Go runner found RuleOverflow(1, 255) each time. No timeouts occurred with the two-minute rule limit, which excludes library compilation. The measured models for proved rules ranged from 3,831 to 8,060 bytes.
+
+Median seconds per proved case, with one observation per rule per pass. Each column is an independent median. Audit is part of prove.
+
+| Group | Pass | Cases | Wall | Load | Try | Prove | Audit |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Scalar | Cold | 5 | 9.409 | 1.566 | 1.555 | 6.121 | 2.844 |
+| Scalar | Warm | 5 | 6.725 | 0.934 | 0.648 | 5.153 | 2.363 |
+| Service | Cold | 4 | 32.796 | 2.560 | 3.293 | 25.826 | 2.857 |
+| Service | Warm | 4 | 6.914 | 1.191 | 0.629 | 5.200 | 2.175 |
+
+The library interval fell from 141.355 to 0.151 seconds for RuleSumEmpty and from 37.616 to 0.033 seconds for RuleWithdrawNeverNegative. Other caches and concurrent work also varied during E1. The [Go source benchmark](testdata/observations/render.txt) took 0.30–2.32 ms per model and 0.68–2.02 ms per template set across the corpus. Removing those Go writes alone would save little on these rules.
+
+The [scalar run](testdata/observations/scalar.jsonl) followed E1. Lean rejected a deliberate mismatch and accepted all six matching pairs as definitionally equal. Both encodings checked all five true propositions and reported a counterexample for the unguarded overflow rule. RuleGuarded expresses the no-overflow precondition in the function body. This tests an implication without implementing modular contract inference.
+
+A separate test compared the DAG evaluator with compiled Go on 262,267 inputs across the six rules. It exhausts the four byte-pair domains and both Boolean inputs and samples 121 boundary pairs for the 64-bit rule. Loops, mutable storage and general Go semantics remain outside this evaluator.
+
+Median milliseconds for the five true scalar goals, ten measured trials per goal and encoding after warmup. Wall includes protocol overhead. The individual phases have separate medians.
+
+| Persistent mode | Build | Proof | Final check | Wall |
+|---|---:|---:|---:|---:|
+| Text | 3.469 | 58.537 | 1.587 | 71.131 |
+| Direct | 0.889 | 63.516 | 2.846 | 66.820 |
+
+Pairing by rule and trial, direct construction saved a median 2.148 ms and was faster in 45 of 50 builds. Whole requests saved a median 1.837 ms with 29 of 50 faster. The result varied by rule. RuleMax went from 109.2 to 113.7 ms while RuleInverse64 went from 64.1 to 54.5 ms. The data support a construction saving and leave the total benefit uncertain. Across the six goals the median per-call cost of lowering was 24.79 µs and rendering was 2.53 µs, using the average of 200 calls for each goal.
+
+Fresh workers took a median 3,441.75 ms including startup for ten checked text requests (two per goal). Startup alone had a median of 3,351.81 ms. The persistent worker paid initialization once and then served the same text goals in a median 71.13 ms. This comparison measures the lifecycle of this particular worker. E1 uses different modules, proof strategies and audit steps, so these figures cannot predict an end-to-end Vergo speedup.
+
+## Next experiment
+
+Reuse a Lean process for the existing production modules. Hold the source, fallback behavior, audit and allowed axioms fixed. Compare cold and warm batches, including library builds and worker restarts. Require identical outcomes and evidence checks, including after a failure or timeout. Keep the typed DAG for investigating alternative proof strategies and leave production verification unchanged until that comparison exists.

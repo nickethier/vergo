@@ -1,0 +1,26 @@
+goos: linux
+goarch: amd64
+pkg: github.com/nickethier/vergo/cmd/vergo
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkProofSource/RuleInverse/model-9   	     100	    369503 ns/op	   88792 B/op	     643 allocs/op
+BenchmarkProofSource/RuleInverse/templates-9         	     100	   1494606 ns/op	   77460 B/op	     293 allocs/op
+BenchmarkProofSource/RuleMax/model-9                 	     100	    300359 ns/op	   65722 B/op	     602 allocs/op
+BenchmarkProofSource/RuleMax/templates-9             	     100	    744660 ns/op	   72242 B/op	     253 allocs/op
+BenchmarkProofSource/RuleGuarded/model-9             	     100	    678755 ns/op	   90085 B/op	     686 allocs/op
+BenchmarkProofSource/RuleGuarded/templates-9         	     100	   1454314 ns/op	   76111 B/op	     282 allocs/op
+BenchmarkProofSource/RuleOverflow/model-9            	     100	    347690 ns/op	   79645 B/op	     599 allocs/op
+BenchmarkProofSource/RuleOverflow/templates-9        	     100	   1482577 ns/op	   76240 B/op	     291 allocs/op
+BenchmarkProofSource/RuleInverse64/model-9           	     100	    509698 ns/op	   90441 B/op	     636 allocs/op
+BenchmarkProofSource/RuleInverse64/templates-9       	     100	   1666397 ns/op	   76927 B/op	     292 allocs/op
+BenchmarkProofSource/RuleFlip/model-9                	     100	    301549 ns/op	   57498 B/op	     508 allocs/op
+BenchmarkProofSource/RuleFlip/templates-9            	     100	    686163 ns/op	   72145 B/op	     248 allocs/op
+BenchmarkProofSource/RuleClosedNotEditable/model-9   	     100	    513481 ns/op	   59843 B/op	     544 allocs/op
+BenchmarkProofSource/RuleClosedNotEditable/templates-9         	     100	   1676411 ns/op	   71693 B/op	     246 allocs/op
+BenchmarkProofSource/RuleWithdrawNeverNegative/model-9         	     100	   1021559 ns/op	  141162 B/op	    1255 allocs/op
+BenchmarkProofSource/RuleWithdrawNeverNegative/templates-9     	     100	   1110730 ns/op	   72906 B/op	     263 allocs/op
+BenchmarkProofSource/RuleSumEmpty/model-9                      	     100	   1347277 ns/op	  262380 B/op	    2003 allocs/op
+BenchmarkProofSource/RuleSumEmpty/templates-9                  	     100	   2231680 ns/op	   42381 B/op	     269 allocs/op
+BenchmarkProofSource/RuleContainsFirst/model-9                 	     100	   2313452 ns/op	  285838 B/op	    2121 allocs/op
+BenchmarkProofSource/RuleContainsFirst/templates-9             	     100	   2011317 ns/op	   43009 B/op	     282 allocs/op
+PASS
+ok  	github.com/nickethier/vergo/cmd/vergo	18.279s
