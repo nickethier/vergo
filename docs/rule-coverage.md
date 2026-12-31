@@ -89,7 +89,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleAnyBarcodeReadsBack` | binary messages | broken | a barcode has only 24 bits |
 | `RuleBarcodeKeepsRest` | binary messages | proved |  |
 | `RuleBarcodeReadsBack` | binary messages | proved |  |
-| `RuleBodyHasWidth` | binary messages | unproved | Lean was still looking for a proof when the limit of 5m was over. The rule may still be true. A longer -timeout allows more time. |
+| `RuleBodyHasWidth` | binary messages | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
 | `RuleClosed` | binary messages | proved |  |
 | `RuleFirstByte` | binary messages | proved |  |
 | `RuleFirstWeightReadsFour` | binary messages | proved |  |
