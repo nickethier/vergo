@@ -8,7 +8,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Logical IR and proof engines
 
-The [verification architecture](architecture.md) makes a validated plan the common input to proof engines. L0 defines the [shared contracts](logical-contracts.md) and trust model. The remaining stages are planned. After L1, split condition generation and checker development. Keep production Lean verification authoritative during comparison.
+The [verification architecture](architecture.md) makes a validated plan the common input to proof engines. L0 established the [shared contracts](logical-contracts.md) in [#408](https://github.com/nickethier/vergo/pull/408). L1 adds [validated scalar obligations](../internal/logic/README.md), canonical identities and concrete evaluation. L2 condition generation and L4 certificate checking can now proceed independently. Keep production Lean verification authoritative during comparison.
 
 | Stage | Deliverable | Requires |
 |---|---|---|
