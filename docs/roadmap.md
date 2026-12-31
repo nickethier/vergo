@@ -16,7 +16,7 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 | [L1 #400](https://github.com/nickethier/vergo/issues/400) | Build a validated, canonical logical IR | L0 |
 | [L2 #401](https://github.com/nickethier/vergo/issues/401) | Generate scalar verification conditions and caller obligations | L1 |
 | [L3 #402](https://github.com/nickethier/vergo/issues/402) | Check logical obligations with fresh and persistent Lean | L2 |
-| [L4 #403](https://github.com/nickethier/vergo/issues/403) | Implement the native certificate checker | L1 |
+| [L4 #403](https://github.com/nickethier/vergo/issues/403) | [Check v1 native certificates](native-certificates.md) with a bounded Go kernel | L1 |
 | [L5 #404](https://github.com/nickethier/vergo/issues/404) | Produce native proofs for scalar goals | L2, L4 |
 | [L6 #405](https://github.com/nickethier/vergo/issues/405) | Replay native certificates in Lean | L3, L5 |
 | [L7 #406](https://github.com/nickethier/vergo/issues/406) | Reuse checked obligations incrementally | L6 |
