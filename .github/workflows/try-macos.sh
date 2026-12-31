@@ -20,8 +20,6 @@ grep " $name.tar.gz\$" checksums.txt | shasum -a 256 -c -
 tar -xzf "$name.tar.gz"
 "$name/vergo" version | tee version.txt
 grep -qF "vergo $tag " version.txt
-"$name/vergo" demo >demo.txt || { cat demo.txt; exit 1; }
-grep "passed  RuleCanRefund" demo.txt
 cd - >/dev/null
 
 go build -o "$work/bin/vergo" ./cmd/vergo
@@ -34,9 +32,9 @@ grep -q "Installed Lean" "$work/setup.txt"
 grep -q "Built the proof library" "$work/setup.txt"
 test -f "$work/module/.claude/skills/vergo/SKILL.md"
 
-echo "== The demo proves its fix"
-"$vergo" demo >"$work/demo.txt" || { cat "$work/demo.txt"; exit 1; }
-grep "proved  RuleCanRefund" "$work/demo.txt"
+echo "== The refund example proves its fix"
+(cd examples/rules/refund && "$vergo" verify ./...) >"$work/refund.txt" || { cat "$work/refund.txt"; exit 1; }
+grep "proved  RuleCanRefund" "$work/refund.txt"
 
 echo "== Verify proves a rule and finds a broken one"
 (cd testdata/action/good && "$vergo" verify ./...)

@@ -51,7 +51,7 @@ jobs:
       - name: Check the platform
         run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
 
-      - name: Run the release, setup, demo and verify
+      - name: Run the release, setup, refund example and verify
         run: sh .github/workflows/try-macos.sh
 
       # The page has the results on Linux. A rule that is settled there must be

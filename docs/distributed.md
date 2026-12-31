@@ -5,7 +5,7 @@ Vergo can check a Go service against a Quint model. The model chooses the order 
 ## Quint testing
 
 Run `vergo setup -quint -lean=false -guide=false` to [install Quint](setup.md#the-quint-install)
-for Vergo. In a fresh Go module, run [`vergo init-quint`](quint-testing.md#start-in-a-fresh-module)
+for Vergo. Then run the [deadline example](../examples/models/deadline)
 to reproduce a missed deadline, repair it and save the reviewed execution.
 If you have a model already, [`vergo connect`](quint-testing.md#connect-your-own-model)
 writes the Go test that runs it against your code.

@@ -11,4 +11,6 @@ __pycache__/
 /testdata/action/model/.vergo/
 /examples/distributed/raft/.vergo/
 /examples/distributed/grpc/.vergo/
+/examples/rules/refund/.vergo/
+/examples/models/deadline/.vergo/
 /stdlib/.vergo/

@@ -1,6 +1,10 @@
 # Vergo examples
 
-Run these examples from the repository root with Go 1.26.12 and Lean 4.22.0 on PATH.
+The [examples index](../examples/README.md) lists every runnable folder.
+Start with the [refund rule](../examples/rules/refund) or the
+[deadline model](../examples/models/deadline).
+
+The Lean contracts below run from the repository root with Go 1.26.12 and Lean 4.22.0 on PATH.
 Build the local CLI first with `go build -o ./vergo ./cmd/vergo`.
 For a project of your own, start with the [module guide](modules.md). The [command list](commands.md) covers the whole CLI.
 

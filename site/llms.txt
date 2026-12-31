@@ -1,0 +1,50 @@
+# Vergo
+
+> Vergo checks that Go code follows a written rule for every input, and that a
+> Go service agrees with a Quint model on the runs it tries. A proof is strong
+> evidence. Keep ordinary tests too.
+
+This file lists the pages a coding agent needs. The site is
+https://nickethier.github.io/vergo/. The source is
+https://github.com/nickethier/vergo.
+
+## Site
+
+- [Home](https://nickethier.github.io/vergo/): what Vergo does
+- [Rules guide](https://nickethier.github.io/vergo/guide.html): find a bug, fix it, prove the fix
+- [Models guide](https://nickethier.github.io/vergo/models.html): test a seat hold against a Quint model
+- [Rules or models](https://nickethier.github.io/vergo/choose.html): which check to use
+- [Raft](https://nickethier.github.io/vergo/raft.html): three hashicorp/raft servers against a model
+
+## Docs
+
+- [README](https://github.com/nickethier/vergo/blob/main/README.md): install, first rule, first model
+- [Commands](https://github.com/nickethier/vergo/blob/main/docs/commands.md): every command
+- [Setup](https://github.com/nickethier/vergo/blob/main/docs/setup.md): Lean, Quint, and the agent skill
+- [Go rules](https://github.com/nickethier/vergo/blob/main/docs/rules.md): write, try and prove a rule
+- [Quint testing](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md): connect a model to Go code
+- [Distributed services](https://github.com/nickethier/vergo/blob/main/docs/distributed.md): networks, clocks and crashes
+- [Contracts in Lean](https://github.com/nickethier/vergo/blob/main/docs/modules.md): properties a Go rule cannot say
+- [Examples guide](https://github.com/nickethier/vergo/blob/main/docs/examples.md): Lean contract examples
+- [GitHub Action](https://github.com/nickethier/vergo/blob/main/docs/github-action.md): check rules on a pull request
+- [Language coverage](https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md): the Go that Vergo models
+
+## Examples
+
+- [Index](https://github.com/nickethier/vergo/blob/main/examples/README.md): every runnable example
+- [Refund rule](https://github.com/nickethier/vergo/blob/main/examples/rules/refund/README.md): wrapping addition, then a proof
+- [Deadline model](https://github.com/nickethier/vergo/blob/main/examples/models/deadline/README.md): a missed poll, then a fix
+- [Scalars](https://github.com/nickethier/vergo/blob/main/examples/scalars/README.md): capacity checks in Lean
+- [Reservation](https://github.com/nickethier/vergo/blob/main/examples/reservation/README.md): a pool across every sequence of calls
+- [Payment](https://github.com/nickethier/vergo/blob/main/examples/distributed/payment/README.md): pay once over HTTP
+- [gRPC](https://github.com/nickethier/vergo/blob/main/examples/distributed/grpc/README.md): a reservation on a broken connection
+- [Outbox](https://github.com/nickethier/vergo/blob/main/examples/distributed/outbox/README.md): a durable transfer
+- [Fenced lease](https://github.com/nickethier/vergo/blob/main/examples/distributed/fenced/README.md): an expired writer
+- [Raft](https://github.com/nickethier/vergo/blob/main/examples/distributed/raft/README.md): three servers, lost messages, restarts
+
+## Agent skill
+
+- [Skill](https://github.com/nickethier/vergo/blob/main/skills/vergo/SKILL.md): how an agent runs Vergo and reports results
+- [Rules](https://github.com/nickethier/vergo/blob/main/skills/vergo/references/rules.md): write a rule and help a proof
+- [Models](https://github.com/nickethier/vergo/blob/main/skills/vergo/references/models.md): connect a Quint model
+- [Lean](https://github.com/nickethier/vergo/blob/main/skills/vergo/references/lean.md): contracts and proofs
