@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -15,6 +16,12 @@ var stepsModule = newLibrary("RuleSteps", &ruleSteps, arithmeticModule)
 
 //go:embed rule_ends.lean
 var ruleEnds string
+
+//go:embed rule_readers.lean
+var ruleReaders string
+
+// readersModule sums up what each function does to a reader that it gets.
+var readersModule = newLibrary("RuleReaders", &ruleReaders, stepsModule)
 
 var endsModules sync.Map // from *proofLibrary to *proofLibrary
 
@@ -31,18 +38,24 @@ var unfolding = regexp.MustCompile(`(?m)^  try simp only \[(.*)\]$`)
 // withSteps adds an attempt to a proof, before all others. It takes a second or
 // two if it fails, and then the rest of the proof has as many steps as without it.
 // With loops it first follows a few passes, which proves rules about loops that a
-// constant limits. In code that reads messages, it then goes past each loop with
-// any result of it.
+// constant limits. In code that reads messages or moves a cursor, it first sums up
+// what each function does to a reader. At last it goes past each loop with any
+// result of it, if the code reads messages.
 func withSteps(model, contract, proof string, library libraries, loops bool) (string, libraries) {
 	if strings.Contains(contract, "def ruleHolds") {
 		return proof, library
 	}
+	// A function of package strings or path has its own library instead.
+	readers := readsMessages(model) || handsOnCursor(model) && !strings.Contains(proof, "\nlink_")
 	var values []string
 	result := caseResult(model, contract)
 	last := "  | contradiction | omega | ((repeat' split_if) <;> first | omega | settle)))\n"
 	if loops {
 		values, result = modelDefinitions(model), "Step.done.injEq"
 		steps := "    | run_steps [" + strings.Join(values, ", ") + "]\n"
+		if readers {
+			steps = "    | run_readers [" + strings.Join(values, ", ") + "]\n" + steps
+		}
 		if readsMessages(model) {
 			steps += "    | run_past_loops [" + strings.Join(values, ", ") + "]\n"
 		}
@@ -60,6 +73,9 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 		}
 		if strings.Contains(model, "def indexByte ") {
 			values = append([]string{"index_absent", "index_here", "index_head", "index_later"}, values...)
+		}
+		if readers {
+			proof = strings.Replace(proof, names[0], "  try run_readers ["+strings.Join(values, ", ")+"]\n"+names[0], 1)
 		}
 		steps := "run_steps ["
 		if packsBytes(model) {
@@ -82,7 +98,12 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 		module, name = endsModule(library[0]), "RuleEnds"
 	}
 	proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport "+name+"\n", 1)
-	return beforeTheorem(proof, last), append(library[:len(library):len(library)], module)
+	library = append(library[:len(library):len(library)], module)
+	if readers {
+		proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport RuleReaders\n", 1)
+		library = append(library, readersModule)
+	}
+	return beforeTheorem(proof, last), library
 }
 
 // readsMessages reports whether a model reads binary messages, through a reader or
@@ -90,6 +111,46 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 // in between. Elsewhere this is rare, and trying it takes a few seconds.
 func readsMessages(model string) bool {
 	return strings.Contains(model, "GoRecords.«Reader") || strings.Contains(model, "Endian»")
+}
+
+var (
+	recordDefinition = regexp.MustCompile(`(?s)structure GoRecords\.«([^»]+)» where\n(.*?)  deriving`)
+	recordField      = regexp.MustCompile(`(?m)^  («[^»]+») : (List |Int$)`)
+	modelCondition   = regexp.MustCompile(`\(if (.*?) then `)
+)
+
+// handsOnCursor reports whether functions of a model get and return a struct with a
+// list and a position in it, which their code compares with the length of the list.
+func handsOnCursor(model string) bool {
+	for _, record := range recordDefinition.FindAllStringSubmatch(model, -1) {
+		var lists, numbers []string
+		for _, f := range recordField.FindAllStringSubmatch(record[2], -1) {
+			if f[2] == "Int" {
+				numbers = append(numbers, "."+f[1])
+			} else {
+				lists = append(lists, "."+f[1]+".length")
+			}
+		}
+		name := regexp.QuoteMeta("GoRecords.«" + record[1] + "»")
+		if len(lists) == 0 || len(numbers) == 0 || !regexp.MustCompile(`(?m)^def implementation \(.*`+name+`.*\) : .*`+name+`|^  \| done .*`+name).MatchString(model) {
+			continue
+		}
+		contains := func(names []string, condition string) bool {
+			return slices.ContainsFunc(names, func(n string) bool { return strings.Contains(condition, n) })
+		}
+		for _, c := range modelCondition.FindAllStringSubmatch(model, -1) {
+			if contains(lists, c[1]) && contains(numbers, c[1]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// passesReaders reports whether a model hands a reader through many calls. A proof
+// that first unfolds all of them has the whole message in each condition.
+func passesReaders(model string) bool {
+	return strings.Contains(model, "GoRecords.«Reader") && strings.Count(model, "\ndef implementation ") > 6
 }
 
 // absentByte lets the steps find out that a text has no such byte.

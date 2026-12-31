@@ -155,8 +155,8 @@ func shortenStrings(v *core.RenderValue) {
 }
 
 // lengthLimits says which inputs of a rule its proof assumes to be shorter than
-// an int can count.
-type lengthLimits struct{ strings, slices bool }
+// an int can count, and whether it assumes timeOrderAssumption.
+type lengthLimits struct{ strings, slices, times bool }
 
 // In a list of flags, the number of a flag is 64 times an index, which wraps
 // around for a slice that is almost as long as an int can count.
@@ -174,9 +174,10 @@ var limitedLength = regexp.MustCompile(`\.length : Int\) [<>≤≥] \(?\d{3,}`)
 
 // calculatesLengths reports whether a limit for the length of slices could help
 // to prove a rule: the code makes a list, or calculates with a length or with a
-// number that an index can be, such as an offset into a message.
+// number that an index can be, such as an offset into a message or into a list
+// that a loop cuts.
 func calculatesLengths(model string) bool {
-	return packsBytes(model) && strings.Contains(model, "BitVec.ofInt 64 (") || strings.Contains(model, "replicate") || strings.Contains(model, " * ") || strings.Contains(model, " <<< (") || addsToLength(model)
+	return (packsBytes(model) || cutsInside(model)) && strings.Contains(model, "BitVec.ofInt 64 (") || strings.Contains(model, "replicate") || strings.Contains(model, " * ") || strings.Contains(model, " <<< (") || addsToLength(model)
 }
 
 // addsToLength reports whether the code computes a sum with a length that can

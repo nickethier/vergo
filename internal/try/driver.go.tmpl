@@ -700,6 +700,10 @@ func vergoOffset(t vergo_time.Time) (from vergo_time.Time, d vergo_time.Duration
 	return from, d, vergoPlain(from.Add(d)) == t
 }
 
+// vergoLastSecond is the last second that a time can hold, for time.Unix. A time
+// counts seconds from the year 1, and time.Unix from 1970.
+const vergoLastSecond int64 = 1<<63 - 1 - 62135596800
+
 // time makes a time that is often close to an earlier one.
 func (s *vergoSearch) time(try int) vergo_time.Time {
 	units := []vergo_time.Duration{1, vergo_time.Millisecond, vergo_time.Second, vergo_time.Minute, vergo_time.Hour, 24 * vergo_time.Hour}
@@ -718,6 +722,18 @@ func (s *vergoSearch) time(try int) vergo_time.Time {
 	case mode < 4:
 		t = vergoNow.Add(d)
 	case mode == 4: // The zero time.
+	case mode == 5 && s.rand.IntN(8) == 0:
+		// Close to the first or the last second that a time can hold, where a
+		// calculation with days or years can wrap around.
+		far := int64(s.rand.IntN(10))
+		if s.rand.IntN(2) == 0 {
+			far *= 24 * 60 * 60
+		}
+		if s.rand.IntN(2) == 0 {
+			t = vergo_time.Unix(vergoLastSecond-far, 0)
+		} else {
+			t = vergo_time.Unix(vergoLastSecond+1+far, 0) // The sum wraps around to the first seconds.
+		}
 	case mode == 5:
 		edges := []vergo_time.Time{
 			vergo_time.Unix(0, 0), vergo_time.Unix(0, -1), vergo_time.Time{}.Add(-1), vergo_time.Unix(1<<31, 0),
@@ -747,6 +763,9 @@ func vergoSimplifyTime(t vergo_time.Time, n int) (vergo_time.Time, bool) {
 	}
 	if !ok {
 		simpler = append(simpler, from)
+		if t.Nanosecond() != 0 {
+			simpler = append(simpler, vergoPlain(vergo_time.Unix(t.Unix(), 0)))
+		}
 	}
 	if n < len(simpler) {
 		return simpler[n], true
@@ -800,10 +819,12 @@ func (s *vergoSearch) timeLiteral(t vergo_time.Time, imports map[string]string) 
 		}
 		return "time.Now()"
 	}
-	if year := t.Year(); year < 1 || year > 9999 {
+	year, month, day := t.Date()
+	// The date of a time close to the ends of what it can hold is another one.
+	if year < 1 || year > 9999 || vergo_time.Date(year, month, day, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), vergo_time.UTC) != t {
 		return vergo_fmt.Sprintf("time.Unix(%d, %d).UTC()", t.Unix(), t.Nanosecond())
 	}
-	return vergo_fmt.Sprintf("time.Date(%d, %d, %d, %d, %d, %d, %d, time.UTC)", t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond())
+	return vergo_fmt.Sprintf("time.Date(%d, %d, %d, %d, %d, %d, %d, time.UTC)", year, month, day, t.Hour(), t.Minute(), t.Second(), t.Nanosecond())
 }
 
 type vergoField struct {

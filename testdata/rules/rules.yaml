@@ -6,6 +6,7 @@
 # Arm64 explains why Vergo refuses a rule on that processor only.
 rules:
   - {name: RuleAbroadCostsMore, topic: structs that hold an interface}
+  - {name: RuleAddPriceSorted, topic: sorting}
   - {name: RuleAddUsageNoOverflow, topic: examples of real code}
   - {name: RuleAddUsedExact, topic: shifts and bit masks}
   - {name: RuleAddressEndsWithHost, topic: functions as values}
@@ -52,6 +53,7 @@ rules:
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlankPassInvalid, topic: times}
   - {name: RuleBlockedStaysOut, topic: generic types}
+  - {name: RuleBodyHasWidth, topic: binary messages, false: a second head after a body can set the width to 0}
   - {name: RuleBoundedReadAll, topic: examples of real code}
   - {name: RuleBoxSizePositive, topic: lists and recursion}
   - {name: RuleBucketAdd, topic: examples of real code}
@@ -72,6 +74,7 @@ rules:
   - {name: RuleCapDelayInRange, topic: floating-point numbers}
   - {name: RuleCardCheckoutHasCard, topic: interfaces}
   - {name: RuleCardCheckoutsInRange, topic: interfaces}
+  - {name: RuleCarryingHas, topic: slices and loops}
   - {name: RuleCartAdd, topic: slices and loops}
   - {name: RuleCashCostsNothing, topic: functions as values}
   - {name: RuleCashCoversAll, topic: interfaces}
@@ -92,6 +95,7 @@ rules:
   - {name: RuleClerkCloses, topic: tables and map helpers, false: a clerk may also sell}
   - {name: RuleCloseAddsNote, topic: lists changed in place}
   - {name: RuleCloseAlwaysWorks, topic: lists changed in place, false: the ledger can miss the customer}
+  - {name: RuleClosed, topic: binary messages}
   - {name: RuleClosedAllDay, topic: dates in time zones}
   - {name: RuleClosedDepot, topic: errors as values}
   - {name: RuleClosedEntryRefuses, topic: lists changed in place}
@@ -184,6 +188,7 @@ rules:
   - {name: RuleFileTypeOneDot, topic: strings}
   - {name: RuleFindOnlyFailsWhenAbsent, topic: examples of real code}
   - {name: RuleFindParcelError, topic: errors as values}
+  - {name: RuleFirstByte, topic: binary messages}
   - {name: RuleFirstCertificate, topic: unknown dependencies}
   - {name: RuleFirstCodeIsFirst, topic: iterators}
   - {name: RuleFirstCodeNotEmpty, topic: iterators}
@@ -223,6 +228,8 @@ rules:
   - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
   - {name: RuleHandKeepsTotal, topic: changing elements}
   - {name: RuleHasDigit, topic: examples of real code}
+  - {name: RuleHasPriceAnyOrder, topic: sorting, false: the prices may not be sorted}
+  - {name: RuleHasPriceSorted, topic: sorting}
   - {name: RuleHeaderFields, topic: binary messages}
   - {name: RuleHeaderShort, topic: binary messages}
   - {name: RuleHeaderVer, topic: examples of real code}
@@ -250,6 +257,7 @@ rules:
   - {name: RuleInvoiceSameDay, topic: dates, false: the month after 31 January has no 31st}
   - {name: RuleJoinLonger, topic: lists and recursion}
   - {name: RuleJoinWaits, topic: lists and recursion}
+  - {name: RuleKeyFits, topic: binary messages}
   - {name: RuleKeywordsKeepOld, topic: slices and loops}
   - {name: RuleKeywordsWithinLimit, topic: slices and loops}
   - {name: RuleLabelCutOff, topic: byte readers}
@@ -281,6 +289,8 @@ rules:
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLineupKeepsAll, topic: insert and compact}
+  - {name: RuleLineupNoDoubles, topic: lists of times, false: the time can be there already}
+  - {name: RuleLineupStaysInOrder, topic: lists of times}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
   - {name: RuleLoader, topic: examples of real code}
@@ -317,6 +327,7 @@ rules:
   - {name: RuleMultiOption, topic: examples of real code}
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleMutateSplit, topic: examples of real code}
+  - {name: RuleNameLimit, topic: binary messages}
   - {name: RuleNamesKeepOrder, topic: examples of real code}
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleNewDeploy, topic: maps in structs}
@@ -353,6 +364,7 @@ rules:
   - {name: RuleOpenOrClosed, topic: dates in time zones}
   - {name: RuleOpeningDaysInMonth, topic: helpers that change a list}
   - {name: RuleOpensInZone, topic: dates in time zones}
+  - {name: RuleOptionCount, topic: binary messages}
   - {name: RuleOrderDateFixed, topic: strings, false: a year can have more than four digits}
   - {name: RuleOrderDateLength, topic: strings}
   - {name: RuleOrderFilesDiffer, topic: strings}
@@ -397,6 +409,7 @@ rules:
   - {name: RulePickupFoundInList, topic: lists of times}
   - {name: RulePickupGateExists, topic: strings, false: gate 401 does not exist}
   - {name: RulePickupOrder, topic: lists of times}
+  - {name: RulePickupsAllFound, topic: lists of times}
   - {name: RulePickupsHaveLimit, topic: lists of times}
   - {name: RulePickupsLeftAreLater, topic: lists of times}
   - {name: RulePlaceLabelKeepsShelf, topic: strings, false: a shelf can have a slash in its name}
@@ -584,12 +597,19 @@ rules:
   - {name: RuleShipsOnOpenDay, topic: dates}
   - {name: RuleShopDateIsADate, topic: dates in time zones}
   - {name: RuleShopDateIsUTC, topic: dates in time zones, false: the shop can be in another time zone}
+  - {name: RuleShortAccount, topic: binary messages}
   - {name: RuleShortCode, topic: structs in fields}
+  - {name: RuleShortHello, topic: binary messages}
+  - {name: RuleShortRecord, topic: binary messages}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleShortTitleIsText, topic: strings}
+  - {name: RuleSignature, topic: binary messages}
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleSlipFirstLine, topic: structs in loops}
+  - {name: RuleSlipItemsCounted, topic: loops inside loops}
+  - {name: RuleSlipItemsFit, topic: loops inside loops, false: an empty line has one item}
   - {name: RuleSlipKeepsLines, topic: structs in loops}
+  - {name: RuleSlipNoteInside, topic: loops inside loops}
   - {name: RuleSlogValue, topic: examples of real code}
   - {name: RuleSlotLength, topic: lists changed in place}
   - {name: RuleSlowingNudgeDoubles, topic: structs that hold an interface, false: the limit can be shorter than twice the first wait}

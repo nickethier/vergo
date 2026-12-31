@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -334,6 +335,14 @@ func proveRules(t *testing.T, source, tests string, n int) {
 			assumes = strings.Contains(strings.Join(r.Assumptions, "\n"), shortSlicesAssumption)
 			if r.Status == ruleProved && assumes != strings.HasSuffix(rule.Name, "ShortSlices") {
 				t.Errorf("%s: assumes that slices are short: %v", rule.Name, assumes)
+			}
+			assumes = strings.Contains(strings.Join(r.Assumptions, "\n"), timeOrderAssumption)
+			warned := slices.Contains(r.Warnings, checkWarning{"time_order", timeOrderWarning})
+			if warned != assumes || warned && r.Status != ruleProved {
+				t.Errorf("%s: time_order warning %v, assumption %v, status %s", rule.Name, warned, assumes, r.Status)
+			}
+			if r.Status == ruleProved && assumes != strings.Contains(rule.Name, "TimeOrder") {
+				t.Errorf("%s: assumes an order of times: %v", rule.Name, assumes)
 			}
 			if !strings.HasPrefix(rule.Name, "RuleFalse") {
 				if r.Status != ruleProved {

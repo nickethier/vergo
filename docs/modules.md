@@ -121,6 +121,8 @@ In a rule, pass `nil` for a pointer such as `*slog.Logger`, as in `NewCache(nil,
 
 `time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. Outside a rule, it rejects `==` on two times, because that compares their locations, and methods such as `Year`, which read it. [Rules about times](rules.md#rules-about-times) can use both. `Format` and `time.Parse` have no model. [Milestone 102](milestones/milestone-102.md) has examples.
 
+A proof about sorted input times may need the assumption `time_order`. If a is not after b and b is not after c, Vergo then assumes that a is not after c. The report warns when the proof depends on this. Go can break this order when only some times have a monotonic reading, even if the clock never goes backwards. See [input times](milestones/milestone-136.md#input-times).
+
 The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](milestones/milestone-102.md) extends it to results, and [Milestone 115](milestones/milestone-115.md) to what code can store.
 
 ## Generic functions and types

@@ -337,6 +337,9 @@ func RuleTimeGap(a, b time.Time) bool   { return b.Sub(a) < 90*time.Second || b.
 func RuleTimeEqual(a, b time.Time) bool { return a.Equal(b) || a.Unix() != b.Unix() }
 func RuleTimeZero(t time.Time) bool     { return !t.IsZero() }
 func RuleTimeFar(t time.Time) bool      { return t.Year() < 9999 }
+// Only a few days before the last time, and after the first, does the date wrap around.
+func RuleTimeLast(t time.Time) bool  { return t.AddDate(0, 0, 7).After(t) }
+func RuleTimeFirst(t time.Time) bool { return t.AddDate(0, 0, -7).Before(t) }
 func RuleTimeClock(a, b time.Time) bool {
 	return a.Round(0) == a || b.Round(0) == b || a.Sub(b) != 5*time.Second
 }
@@ -396,7 +399,7 @@ func tryAll(t *testing.T, dir, pkg string) map[string]*Result {
 			rules = append(rules, r)
 		}
 	}
-	results, err := Run(t.Context(), dir, rules, constants[rules[0].Tested], Options{Tries: 5000, Seed: 1, Budget: 5 * time.Second})
+	results, err := Run(t.Context(), dir, rules, constants[rules[0].Tested], Options{Tries: 10000, Seed: 1, Budget: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +459,9 @@ func TestRun(t *testing.T) {
 		"RuleTimeOrder":    "RuleTimeOrder(a=time.Time{}, b=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))",
 		"RuleTimeGap":      "RuleTimeGap(a=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), b=time.Date(2000, 1, 1, 0, 1, 30, 0, time.UTC))",
 		"RuleTimeZero":     "RuleTimeZero(t=time.Time{})",
-		"RuleTimeFar":      "RuleTimeFar(t=time.Unix(9223372036854775807, 0).UTC())",
+		"RuleTimeFar":      "RuleTimeFar(t=time.Unix(9223371974719006207, 0).UTC())",
+		"RuleTimeLast":     "RuleTimeLast(t=time.Unix(9223371974719179003, 0).UTC())",
+		"RuleTimeFirst":    "RuleTimeFirst(t=time.Unix(9223371974719179010, 0).UTC())",
 		"RuleTimeClock":    "RuleTimeClock(a=time.Now(), b=time.Now().Add(-5*time.Second))",
 		"RuleTimeText":     `RuleTimeText(name="start", t=time.Now())`,
 		"RuleSpans":        `RuleSpans(m=map[string]Span{"": Span{from: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}})`,
@@ -602,7 +607,7 @@ func RuleNoSecond(p Pair[string, Stack[int]]) bool { return len(p.second) == 0 }
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
-	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], pay["RuleTime"], pay["RuleTree"], pay["RuleAnyList"], pay["RuleTimeGap"], pay["RuleTimeClock"], pay["RuleTimeText"], pay["RuleSpans"], pay["RuleTimeHeld"], pay["RuleTimeList"], pay["RuleTimeFar"], external["RuleSquare"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], pay["RuleTime"], pay["RuleTree"], pay["RuleAnyList"], pay["RuleTimeGap"], pay["RuleTimeClock"], pay["RuleTimeText"], pay["RuleSpans"], pay["RuleTimeHeld"], pay["RuleTimeList"], pay["RuleTimeFar"], pay["RuleTimeLast"], pay["RuleTimeFirst"], external["RuleSquare"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
 	for _, r := range saved {
 		if err := r.Save(dir); err != nil {
 			t.Fatal(err)
@@ -832,7 +837,7 @@ func RuleElsewhere(x bool) bool {
 	if r := results["RuleGuard"]; r.Status != Passed || r.Early == 0 || r.Early >= r.Tried || r.EarlyAt.Line != 4 && r.EarlyAt.Line != 5 {
 		t.Errorf("some: %+v", r)
 	}
-	if r := results["RuleAll"]; r.Status != BarelyTested || r.Early != r.Tried || r.Tried != 5000 {
+	if r := results["RuleAll"]; r.Status != BarelyTested || r.Early != r.Tried || r.Tried != 10000 {
 		t.Errorf("all: %+v", r)
 	}
 	if r := results["RuleLate"]; r.Status != Broken || r.Call() != "RuleLate(x=1000)" {

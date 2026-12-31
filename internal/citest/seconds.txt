@@ -425,6 +425,7 @@ vergo TestGroupRules 649
 vergo TestGrowthRules 43
 vergo TestHashRules 90
 vergo TestHeapCLIDivergence 5
+vergo TestInsideRules 200
 vergo TestInspectMBT 10
 vergo TestInterfaceRules 112
 vergo TestJoinRules 154
@@ -479,6 +480,7 @@ vergo TestPartitionCaller 45
 vergo TestPathRules 300
 vergo TestPdqSortCLI 383
 vergo TestPdqSortSourceMutation 418
+vergo TestPlaceRules 300
 vergo TestPlacedRules 60
 vergo TestPortRules 467
 vergo TestProjectHelperDAG 8
@@ -486,6 +488,7 @@ vergo TestProjectModules 7
 vergo TestRangeRules 60
 vergo TestReadOnlyReceiverVerification 11
 vergo TestReaderRules 45
+vergo TestReaderSummaryRules 60
 vergo TestRecursionRules 505
 vergo TestRecursiveCode 184
 vergo TestReflexiveRules 15
@@ -534,6 +537,7 @@ vergo TestStructPartRules 69
 vergo TestTableRules 359
 vergo TestTargetModule 6
 vergo TestTextSearchRules 62
+vergo TestTimeOrderRules 200
 vergo TestTimeRules 132
 vergo TestTimeSource 66
 vergo TestTraceOracleCLI 10
@@ -564,4 +568,5 @@ vergo TestWholeNumberRules 130
 vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207
+vergo TestWrongReaderSummaryRules 240
 vergo TestZoneRules 200

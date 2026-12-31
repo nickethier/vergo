@@ -363,14 +363,26 @@ func detailedAttempts(p *core.Program, model, contract string, root core.RenderI
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		if shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+		longSlices := slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice)
+		if longSlices && shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) {
 			// The number of a flag is 64 times an index, which wraps around in a
 			// slice that is too long. Leave time for the attempt without those,
 			// unless the rule is about shorter ones anyway.
 			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
 		}
 		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
-		return withSteps(model, contract, proof, library, true)
+		proof, library = withInside(p, model, proof, library, longSlices && calculatesLengths(model))
+		if comparesTimes(model, root) && !assumesTimeOrder(contract) {
+			// Leave time for the attempts with short slices and with an order of the
+			// times.
+			steps := "150000"
+			if strings.Contains(contract, longestSlice) {
+				steps = "100000"
+			}
+			proof = maxHeartbeats.ReplaceAllString(proof, "set_option maxHeartbeats "+steps+"\n")
+		}
+		proof, library = withSteps(model, contract, proof, library, true)
+		return withLists(model, proof, library)
 	case calculatesFloats(model):
 		proof, library := floatProof(model, contract)
 		return withSteps(model, contract, proof, library, false)
@@ -418,9 +430,13 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
 	}
+	if short.times {
+		contract = orderTimes(contract, root)
+	}
 	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof}
-	if root.Adapter == "fuel-step" || p.HasLongBlock() {
-		// The quick proof knows nothing about loops, and a long block takes all its steps.
+	if root.Adapter == "fuel-step" || p.HasLongBlock() || passesReaders(model) {
+		// The quick proof knows nothing about loops, and a long block or a reader
+		// that goes through many calls takes all its steps.
 		fallback.After = ""
 	}
 	proof, library := detailedProof(p, model, contract, root)
@@ -455,12 +471,17 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		if *spent >= limit {
 			return false
 		}
-		next := short
+		next, code := short, model
+		if comparesTimes(model, root) {
+			code = withoutTimes(model)
+		}
 		switch {
 		case !short.strings && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }):
 			next.strings = true
-		case !short.slices && p.Bits == 64 && calculatesLengths(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }):
+		case !short.slices && p.Bits == 64 && calculatesLengths(code) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }):
 			next.slices = true
+		case !short.times && comparesTimes(model, root):
+			next.times = true
 		default:
 			return false
 		}
@@ -510,9 +531,15 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	if short.slices {
 		assumptions["slice_length"] = shortSlicesAssumption
 	}
+	if short.times {
+		assumptions["time_order"] = timeOrderAssumption
+	}
 	r.Assumptions = assumptionLines(nil, assumptions)
 	r.Variables = p.PackageVariables()
 	warn := func(code, message string) { r.Warnings = append(r.Warnings, checkWarning{code, message}) }
+	if short.times {
+		warn("time_order", timeOrderWarning)
+	}
 	switch {
 	case !rule.CallsCode:
 		warn("rule_ignores_code", "This rule calls none of your code, so this proof says nothing about it.")
