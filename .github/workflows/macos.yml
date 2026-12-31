@@ -1,11 +1,13 @@
 name: Vergo macOS
 
 # The other workflows prove rules on Linux only. This one does it on a Mac,
-# with Apple silicon and with Intel. It takes too long for every pull request.
+# with Apple silicon and with Intel. A pull request runs a smoke test.
+# The full validation, including the rules benchmark, runs every night
+# and when someone starts the workflow by hand.
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 9 * * 0"
+    - cron: "0 8 * * *"
   pull_request:
     paths:
       - .github/workflows/macos.yml
@@ -20,8 +22,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  proofs:
-    name: ${{ matrix.platform }}
+  smoke:
+    name: smoke ${{ matrix.platform }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin/arm64
+            runner: macos-26
+          - platform: darwin/amd64
+            runner: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Check the platform
+        run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
+
+      - name: Run the release, setup, demo and verify
+        run: sh .github/workflows/try-macos.sh
+
+  full:
+    name: full ${{ matrix.platform }}
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
