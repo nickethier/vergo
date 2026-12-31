@@ -36,6 +36,8 @@ go run ./cmd/vergo verify
 go test -count=1 ./... ./pkg/...   # with lean in PATH
 ```
 
+After self-verification, one matrix job runs the [pinned scalar corpus](../internal/proofbench/corpus.json) with `go run ./internal/proofbench/run -repeat 1 -fresh 1`. One Lean worker rejects a deliberately mismatched proposition and then checks the same goals using text and direct expressions. A fresh process checks each text goal again. Both paths must produce the expected outcomes, including a counterexample to the overflow rule. CI records timings in the job log. The experiment writes no verification receipts and sets no speed threshold.
+
 CI splits the tests across runners with `internal/citest`, which runs each test in its own process, several at a time. It works locally too, and is faster than `go test` on a machine with several cores:
 
 ```sh

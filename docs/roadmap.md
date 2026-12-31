@@ -24,7 +24,7 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 
 ### Proof performance experiments
 
-Merged in [#398](https://github.com/nickethier/vergo/pull/398). The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). The pilot points to process reuse as the next production experiment. Keep the current proof and audit checks in that comparison.
+Merged in [#398](https://github.com/nickethier/vergo/pull/398). The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). CI now runs the scalar corpus through one persistent worker and fresh controls. The [shared launcher](https://github.com/nickethier/vergo/issues/388) pins the toolchain and isolates imports. Production proofs and audits still use fresh processes. The production adapter remains part of [L3](https://github.com/nickethier/vergo/issues/402).
 
 ### Reliability and consolidation
 

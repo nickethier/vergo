@@ -4,7 +4,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/lean"
 	bench "github.com/nickethier/vergo/internal/proofbench"
 	"github.com/nickethier/vergo/internal/proofbench/logic"
 )
@@ -69,11 +69,11 @@ func (w *worker) send(payload []byte) (bench.Response, error) {
 }
 
 // Load a precompiled worker, so process cost excludes rebuilding the experiment itself.
-func start(dir string) (*worker, int64, error) {
+func start(path, dir string) (*worker, int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	cmd := exec.CommandContext(ctx, "lean", "-j1", "--run", "Start.lean")
+	cmd := exec.CommandContext(ctx, path, "-j1", "--run", "Start.lean")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LEAN_PATH="+dir)
+	cmd.Env = lean.Environment()
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -214,12 +214,18 @@ func run(repeats, cold int) (err error) {
 		return errors.New("invalid repetition count")
 	}
 	out := json.NewEncoder(os.Stdout)
-	ver, err := exec.Command("lean", "--version").Output()
+	path, err := lean.Resolve(context.Background())
 	if err != nil {
 		return err
 	}
-	if !bytes.Contains(ver, []byte("version 4.22.0,")) {
-		return fmt.Errorf("expected Lean 4.22.0: %s", ver)
+	version := exec.Command(path, "--version")
+	version.Dir, version.Env = os.TempDir(), lean.Environment()
+	ver, err := version.Output()
+	if err != nil {
+		return err
+	}
+	if !lean.MatchesVersion(string(ver)) {
+		return fmt.Errorf("expected Lean %s: %s", lean.Version, ver)
 	}
 	if err := out.Encode(map[string]any{"mode": "environment", "lean": strings.TrimSpace(string(ver)), "go": runtime.Version(), "platform": runtime.GOOS + "/" + runtime.GOARCH, "schema": 1}); err != nil {
 		return err
@@ -243,12 +249,12 @@ func run(repeats, cold int) (err error) {
 	if err := os.WriteFile(filepath.Join(dir, "Start.lean"), []byte("import Worker\n"), 0600); err != nil {
 		return err
 	}
-	compile := exec.Command("lean", "-j1", "-o", "Worker.olean", "Worker.lean")
-	compile.Dir = dir
+	compile := exec.Command(path, "-j1", "-o", "Worker.olean", "Worker.lean")
+	compile.Dir, compile.Env = dir, lean.Environment()
 	if log, err := compile.CombinedOutput(); err != nil {
 		return fmt.Errorf("build worker: %w\n%s", err, log)
 	}
-	w, init, err := start(dir)
+	w, init, err := start(path, dir)
 	if err != nil {
 		return err
 	}
@@ -289,7 +295,7 @@ func run(repeats, cold int) (err error) {
 	}
 	for trial := 1; trial <= cold; trial++ {
 		for _, c := range cases {
-			fresh, init, err := start(dir)
+			fresh, init, err := start(path, dir)
 			if err != nil {
 				return err
 			}

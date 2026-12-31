@@ -166,24 +166,24 @@ func prepareLean(ctx context.Context, dir, model, driver string) (*exec.Cmd, err
 			return nil, err
 		}
 	}
+	path, err := lean.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	env := lean.Environment()
 	command := func(args ...string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, lean.Command(), args...)
+		cmd := exec.CommandContext(ctx, path, args...)
 		cmd.Dir = dir
 		cmd.WaitDelay = time.Second
-		cmd.Env = []string{"LEAN_PATH=.", "ELAN_TOOLCHAIN=leanprover/lean4:v4.22.0"}
-		for _, e := range os.Environ() {
-			if !strings.HasPrefix(e, "LEAN") && !strings.HasPrefix(e, "ELAN_TOOLCHAIN=") && !strings.HasPrefix(e, "PWD=") {
-				cmd.Env = append(cmd.Env, e)
-			}
-		}
+		cmd.Env = env
 		return cmd
 	}
 	ver, err := leanOutputBytes(ctx, command("--version"))
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Contains(ver, []byte("version 4.22.0,")) {
-		return nil, fmt.Errorf("expected Lean 4.22.0, got %s", ver)
+	if !lean.MatchesVersion(string(ver)) {
+		return nil, fmt.Errorf("expected Lean %s, got %s", lean.Version, ver)
 	}
 	if _, err := leanOutputBytes(ctx, command("-DwarningAsError=true", "-o", "Model.olean", "Model.lean")); err != nil {
 		return nil, err
