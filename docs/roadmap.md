@@ -6,6 +6,10 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ## Current work
 
+### Reliability and consolidation
+
+The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. Next comes the [Protobuf crash](https://github.com/nickethier/vergo/issues/369).
+
 ### Standard-library coverage and map results
 
 [Direct standard library coverage](stdlib-coverage.md) tracks the four-package scan of strings, slices, cmp and maps on both releases and widths. [#77](https://github.com/nickethier/vergo/issues/77) (direct coverage and the strings cuts proofs) and [#75](https://github.com/nickethier/vergo/issues/75) (returned map identity and pure Go shallow copies) are merged.

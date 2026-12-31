@@ -3,38 +3,42 @@ package mbt
 import (
 	"context"
 	"net"
+	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/nickethier/vergo/pkg/shared/conformance"
 )
 
 type listener struct{ net.Listener }
 
-func (l *listener) start(t *testing.T) {
-	var err error
-	if l.Listener, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
-		t.Skip(err)
-	}
-	go l.serve()
-}
+func (l *listener) start() { go l.serve() }
 
 func (l *listener) serve() { _, _ = l.Accept() }
 
 func TestExplainStuck(t *testing.T) {
 	defer func(d time.Duration) { stuckAfter = d }(stuckAfter)
 	stuckAfter = 200 * time.Millisecond
+	t.Run("network", func(t *testing.T) {
+		conn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Skip(err)
+		}
+		l := &listener{conn}
+		checkStuck(t, func(*testing.T) func() {
+			l.start()
+			return func() { l.Close() }
+		}, []string{"waits for the network", "stuck_test.go:", "mbt.(*listener).serve", "started by mbt.(*listener).start"})
+	})
 	for _, tc := range []struct {
 		name  string
 		start func(t *testing.T) (release func())
 		want  []string
 	}{
-		{"network", func(t *testing.T) func() {
-			l := new(listener)
-			l.start(t)
-			return func() { l.Close() }
-		}, []string{"waits for the network", "stuck_test.go:", "mbt.(*listener).serve", "started by mbt.(*listener).start"}},
 		{"loop", func(*testing.T) func() {
 			stop := new(atomic.Bool)
 			go spin(stop)
@@ -51,32 +55,33 @@ func TestExplainStuck(t *testing.T) {
 			return func() { outside <- struct{}{} }
 		}, []string{"made outside the test", "context.(*cancelCtx).propagateCancel"}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var release atomic.Pointer[func()]
-			var step atomic.Int64
-			step.Store(3)
-			texts := make(chan string, 1)
-			stop := watchSteps(&step, func(at int, stacks string) {
-				f := explainStuck(stacks)
-				if at != 3 {
-					t.Errorf("stopped at step %d", at)
-				}
-				texts <- f.Text(nil)
-				(*release.Load())()
-			})
-			defer stop()
-			synctest.Test(t, func(t *testing.T) {
-				f := tc.start(t)
-				release.Store(&f)
-				synctest.Wait()
-			})
-			text := <-texts
-			for _, want := range tc.want {
-				if !strings.Contains(text, want) {
-					t.Errorf("no %q in\n%s", want, text)
-				}
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { checkStuck(t, tc.start, tc.want) })
+	}
+}
+
+func checkStuck(t *testing.T, start func(*testing.T) func(), want []string) {
+	release := make(chan func(), 1)
+	var step atomic.Int64
+	step.Store(3)
+	texts := make(chan string, 1)
+	stop := watchSteps(&step, func(at int, stacks string) {
+		f := explainStuck(stacks)
+		if at != 3 {
+			t.Errorf("stopped at step %d", at)
+		}
+		texts <- f.Text(nil)
+		(<-release)()
+	})
+	defer stop()
+	synctest.Test(t, func(t *testing.T) {
+		release <- start(t)
+		synctest.Wait()
+	})
+	text := <-texts
+	for _, want := range want {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
 	}
 }
 
@@ -128,4 +133,63 @@ func TestWatchStepsEndsWithProgress(t *testing.T) {
 		step.Add(1)
 	}
 	stop()
+}
+
+// Use a fake clock for the watchdog itself so neither ordering relies on a sleep.
+func TestWatchStepsStop(t *testing.T) {
+	t.Run("completion first", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var step atomic.Int64
+			stop := watchSteps(&step, func(int, string) { t.Error("late timeout") })
+			synctest.Wait()
+			stop()
+			time.Sleep(2 * stuckAfter)
+		})
+	})
+	t.Run("timeout first", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var step atomic.Int64
+			started, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			stop := watchSteps(&step, func(int, string) {
+				close(started)
+				<-release
+			})
+			<-started
+			go func() {
+				stop()
+				close(stopped)
+			}()
+			synctest.Wait()
+			select {
+			case <-stopped:
+				t.Error("stop returned during the callback")
+			default:
+			}
+			close(release)
+			<-stopped
+		})
+	})
+}
+
+func TestWatchStepsExit(t *testing.T) {
+	if os.Getenv("VERGO_TEST_STUCK_EXIT") == "1" {
+		stuckAfter = 100 * time.Millisecond
+		var step atomic.Int64
+		stop := watchSteps(&step, func(_ int, stacks string) {
+			endStuck(Report{}, false, t.Name(), explainStuck(stacks))
+		})
+		time.Sleep(5 * time.Second)
+		stop()
+		return
+	}
+	dir := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWatchStepsExit$")
+	cmd.Env = append(os.Environ(), "VERGO_TEST_STUCK_EXIT=1", conformance.EnvArtifactDir+"="+dir)
+	if out, err := cmd.CombinedOutput(); err == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Fatalf("expected exit 1, got %v: %s", err, out)
+	}
+	got, err := conformance.ReadDir(dir)
+	if err != nil || len(got) != 1 || got[0].Status != "driver_error" || got[0].Failure == nil || got[0].Failure.Kind != conformance.FailStuck {
+		t.Fatalf("expected a stuck driver artifact, got %+v, %v", got, err)
+	}
 }
