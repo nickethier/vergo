@@ -1,12 +1,12 @@
 package core
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
 	"go/types"
 	"maps"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -291,19 +291,21 @@ const (
 	sameHeldMaps  = "which may be the same map, and the code writes to one"
 )
 
+var errSharedMap = errors.New("possible alias of a writable map")
+
 // refusesHeldMap reports whether err says that a map may have two names.
 func refusesHeldMap(err error) bool {
-	return strings.Contains(err.Error(), sharedHeldMap) || strings.Contains(err.Error(), sameHeldMaps)
+	return errors.Is(err, errSharedMap)
 }
 
-func (u *mapUses) fail(inst ssa.Instruction, msg string) error {
+func (u *mapUses) fail(inst ssa.Instruction, msg string) *instructionError {
 	e := (&lowering{f: inst.Parent(), p: &Program{}}).fail(inst, msg)
 	e.feature = FeatureMap
 	return e
 }
 
 func (u *mapUses) check() error {
-	at := func(msg string) error {
+	at := func(msg string) *instructionError {
 		return &instructionError{position: u.root.Prog.Fset.PositionFor(u.root.Pos(), false), code: "unsupported_operation", message: msg, feature: FeatureMap}
 	}
 	if u.generic {
@@ -322,18 +324,18 @@ func (u *mapUses) check() error {
 			n += one.reached(v.Type())
 		}
 		if n > 1 {
-			return at("the arguments can hold two maps of type " + types.TypeString(w, func(p *types.Package) string { return p.Name() }) + ", " + sameHeldMaps)
+			return at("the arguments can hold two maps of type " + types.TypeString(w, func(p *types.Package) string { return p.Name() }) + ", " + sameHeldMaps).because(errSharedMap)
 		}
 	}
 	for _, f := range u.code {
 		for i, v := range f.Params {
 			if u.maps(v.Type()) != 0 && !u.parameter(f, i) {
-				return at(sharedHeldMap)
+				return at(sharedHeldMap).because(errSharedMap)
 			}
 		}
 		for _, v := range f.FreeVars {
 			if u.maps(v.Type()) != 0 {
-				return at(sharedHeldMap)
+				return at(sharedHeldMap).because(errSharedMap)
 			}
 		}
 		for inst := range instructions(f) {
@@ -516,7 +518,7 @@ func readsMap(inst ssa.Instruction, m ssa.Value) bool {
 
 // instruction checks the value that inst makes, and the variable it reads.
 func (u *mapUses) instruction(inst ssa.Instruction) error {
-	shared := func() error { return u.fail(inst, sharedHeldMap) }
+	shared := func() error { return u.fail(inst, sharedHeldMap).because(errSharedMap) }
 	if c, ok := inst.(*ssa.Call); ok && (!slices.Contains([]string{"", copyKeys, sortKeys, madeKeys}, mapHelper(c)) || c.Call.StaticCallee() != nil && isCloneStand(c.Call.StaticCallee())) {
 		for _, x := range c.Call.Args {
 			if inner := innerMapOf(x.Type()); inner != nil && u.isWritten(inner) {

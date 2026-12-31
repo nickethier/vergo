@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -93,7 +94,7 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 		src, decl := g.errors.sources.declaration(obj)
 		inputs = decl != nil && len(src.ownInputs(decl)) != 0
 	}
-	overMaps := about(rangeOther, rangeTwice, "map payload", "local map type")
+	overMaps := g.rule || localMapOrder(err)
 	stays := false
 	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}, {flat: true, calls: true}, {flat: true, writes: true, calls: true}, {flat: true, chains: true}, {flat: true, chains: true, writes: true}, {orders: true}} {
 		if more.orders && !(overMaps && r.orders) || more.flat && !more.chains && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) || more.calls && !stays {
@@ -121,7 +122,7 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 		}
 		stays = stays || inside
 	}
-	if g.rule && ordered(err) {
+	if g.rule && sharedMapOrder(err) {
 		p, _ := g.lastCopy(f, moreCopies{orders: true, shares: true}, args)
 		if p != nil && (g.unknown == nil || p.onlyPlainCalls()) {
 			return p
@@ -130,10 +131,14 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 	return nil
 }
 
-// ordered reports whether err can be about a loop over a map that is not a
-// parameter, or about two loops over one.
-func ordered(err error) bool {
-	return slices.ContainsFunc([]string{rangeOther, rangeTwice, rangeInCallee, "unsupported loop map payload"}, func(s string) bool { return strings.Contains(err.Error(), s) })
+// The ordinary copy can also help with a local map whose type is unknown.
+// The copy that shares captured variables can reach a loop in a callee.
+func localMapOrder(err error) bool {
+	return errors.Is(err, errMapRange) || errors.Is(err, errLoopMap) || errors.Is(err, errLocalMap)
+}
+
+func sharedMapOrder(err error) bool {
+	return errors.Is(err, errMapRange) || errors.Is(err, errCalleeRange) || errors.Is(err, errLoopMap)
 }
 
 // samePointers reports whether two results can be one pointer. The copy with

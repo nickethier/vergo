@@ -353,7 +353,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 		}
 		if !l.p.keptInLoop(t) || !scalarType(t) && !l.p.genericLoop() || l.p.Writable && t != "int" {
 			if at := rangeOver(v); at != nil {
-				return l.fail(at, rangeOther)
+				return l.fail(at, rangeOther).because(errMapRange)
 			}
 			return l.fail(inst, "unsupported live value at loop header")
 		}

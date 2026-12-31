@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"go/types"
 	"os"
@@ -47,6 +48,9 @@ func TestUnfoldedCode(t *testing.T) {
 		accepted := false
 		for i, how := range foldWays {
 			source, h, _, err := table.unfoldedSource(prog, f, how)
+			if err != nil && !errors.Is(err, errUnfold) {
+				t.Errorf("%s: expected a refusal of the rewrite, got %v", name, err)
+			}
 			switch refuse := strings.HasPrefix(name, "No"); {
 			case refuse == (err != nil), name == "NoState":
 			case refuse, !how.outside && !lastWay[name], how.outside && !accepted:

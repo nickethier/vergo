@@ -374,7 +374,7 @@ func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverSto
 	val := l.value(env, v.Val)
 	if m, ok := v.Val.(*ssa.MakeMap); ok && l.fieldMaps {
 		if !settled(m, v) {
-			return l.fail(v, changesHeldMap)
+			return l.fail(v, changesHeldMap).because(errMapChanged)
 		}
 		val = l.newMap(env, m)
 	}

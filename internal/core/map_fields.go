@@ -3,9 +3,7 @@ package core
 import (
 	"errors"
 	"go/types"
-	"regexp"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -85,8 +83,10 @@ func (s *skipSet) mapField(holder, t types.Type) bool {
 	})
 }
 
-// unmodeledMap matches a refusal of a map field, also in a called function.
-var unmodeledMap = regexp.MustCompile(`field \S+ of type map\[.* is not modeled`)
+var (
+	errMapField   = errors.New("unmodeled map field")
+	errMapChanged = errors.New("map changed after being stored")
+)
 
 // withMapFields lowers f again with a model for maps in struct fields. err says
 // why it failed without one, and stays the answer if the maps were not the reason.
@@ -106,7 +106,7 @@ func (g *graph) withMapFields(f *ssa.Function, err error, args ...types.Type) (*
 		return p, nil
 	}
 	var op *instructionError
-	if errors.As(err, &op) && op.feature == FeatureMap || unmodeledMap.MatchString(err.Error()) || strings.Contains(second.Error(), changesHeldMap) || strings.Contains(err.Error(), writesOtherMap) {
+	if errors.As(err, &op) && op.feature == FeatureMap || stopsAtInterface(err) || errors.Is(second, errMapChanged) {
 		if third != nil {
 			return nil, third
 		}

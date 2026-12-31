@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"go/token"
 	"go/types"
 	"maps"
@@ -10,6 +11,12 @@ import (
 )
 
 const writesOtherMap = "expected a local or nil map"
+
+var (
+	errLoopMap   = errors.New("unsupported map payload in a loop")
+	errLocalMap  = errors.New("unsupported type of local map")
+	errMapTarget = errors.New("map write outside local storage")
+)
 
 func mapAtom(t string) bool { return t == "string" || scalarType(t) }
 
@@ -36,7 +43,7 @@ func (l *lowering) prepareLocalMaps() error {
 func (l *lowering) projectMap(m *ssa.MakeMap) error {
 	t := l.typ(m.Type().Underlying().(*types.Map).Elem())
 	if !number(t) || t == "int" || l.p.Writable {
-		return l.fail(m, "unsupported loop map payload")
+		return l.fail(m, "unsupported loop map payload").because(errLoopMap)
 	}
 	var key ssa.Value
 	for _, i := range *m.Referrers() {
@@ -256,12 +263,12 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 	}
 	mt, ok := root.Type().Underlying().(*types.Map)
 	if !ok || !isMap(l.argument(mt)) {
-		return nil, l.fail(i, "unsupported local map type")
+		return nil, l.fail(i, "unsupported local map type").because(errLocalMap)
 	}
 	m, made := root.(*ssa.MakeMap)
 	c, constant := root.(*ssa.Const)
 	if !made && !(constant && c.IsNil()) {
-		return nil, l.fail(i, writesOtherMap)
+		return nil, l.fail(i, writesOtherMap).because(errMapTarget)
 	}
 	elem := l.typ(mt.Elem())
 	zero := l.zeroRecord(elem)

@@ -260,17 +260,26 @@ func (t *sourceTable) unfold(prog *ssa.Program, root *types.Func, how foldWay, s
 	return prog.FuncValue(made), pkg, contexts, nil
 }
 
+// errUnfold marks an expected refusal of a speculative rewrite.
+var errUnfold = errors.New("cannot unfold this rule")
+
 // unfoldedSource writes the rule as Go code.
 func (t *sourceTable) unfoldedSource(prog *ssa.Program, root *types.Func, how foldWay) (source string, h *handed, contexts bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			switch problem := r.(type) {
+			var problem foldError
+			switch v := r.(type) {
 			case foldError:
-				err = &instructionError{position: prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: FeaturePointer}
+				problem = v
 			case handedError:
-				err = &instructionError{position: prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: FeaturePointer}
+				problem = foldError(v)
 			default:
 				panic(r)
+			}
+			err = &instructionError{
+				position: prog.Fset.PositionFor(problem.pos, false),
+				code:     "unsupported_operation", message: problem.msg,
+				feature: FeaturePointer, cause: errUnfold,
 			}
 			source = ""
 		}

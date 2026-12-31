@@ -47,7 +47,7 @@ func (l *lowering) builtMap(m *ssa.MakeMap) (bool, error) {
 			continue
 		}
 		if !settled(m, ref) {
-			return false, l.fail(ref, changesHeldMap)
+			return false, l.fail(ref, changesHeldMap).because(errMapChanged)
 		}
 	}
 	return kept, nil
@@ -81,7 +81,7 @@ func (l *lowering) buildMap(env bindings, inst ssa.Instruction) (handled bool, e
 	}
 	t := l.argument(m.Type())
 	if !isMap(t) {
-		return true, l.fail(inst, "unsupported local map type")
+		return true, l.fail(inst, "unsupported local map type").because(errLocalMap)
 	}
 	empty := &Expr{Op: "const", Type: t, Value: "[]"}
 	switch v := inst.(type) {
