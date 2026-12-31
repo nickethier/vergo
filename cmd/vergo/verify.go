@@ -530,12 +530,15 @@ func (e leanMissing) Is(target error) bool { return target == exec.ErrNotFound }
 // Use the same pinned Lean selection and isolated cwd as the checker. These
 // invocations query tool metadata and do not load a contract or proof.
 func leanIdentity() (string, string, error) {
-	path, err := exec.LookPath(lean.Command())
-	if err != nil {
-		return "", "", leanMissing("Lean 4.22.0 is not installed. Run vergo setup to install it, and vergo doctor to check your tools")
+	path, err := lean.Resolve(context.Background())
+	if errors.Is(err, lean.ErrMissingToolchain) {
+		return "", "", leanMissing(err.Error() + ". Run vergo setup, or elan toolchain install " + lean.Toolchain + ", to install it")
 	}
-	if lean.ElanWouldDownload(path) {
-		return "", "", leanMissing("elan does not have Lean 4.22.0. Run vergo setup, or elan toolchain install " + lean.Toolchain + ", to install it")
+	if errors.Is(err, exec.ErrNotFound) {
+		return "", "", leanMissing("Lean " + lean.Version + " is not installed. Run vergo setup to install it, and vergo doctor to check your tools")
+	}
+	if err != nil {
+		return "", "", err
 	}
 	launcher, err := hashRegularFile(path)
 	if err != nil {
@@ -543,12 +546,7 @@ func leanIdentity() (string, string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	env := []string{"ELAN_TOOLCHAIN=leanprover/lean4:v4.22.0", "LEAN_PATH=."}
-	for _, v := range os.Environ() {
-		if !strings.HasPrefix(v, "LEAN") && !strings.HasPrefix(v, "ELAN_TOOLCHAIN=") && !strings.HasPrefix(v, "PWD=") {
-			env = append(env, v)
-		}
-	}
+	env := lean.Environment()
 	query := func(flag string) (string, error) {
 		cmd := exec.CommandContext(ctx, path, flag)
 		cmd.Dir, cmd.Env = os.TempDir(), env
@@ -571,8 +569,8 @@ func leanIdentity() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if !strings.Contains(version, "version 4.22.0,") {
-		return "", "", fmt.Errorf("expected Lean 4.22.0, got %s; run vergo setup to install it next to yours", version)
+	if !lean.MatchesVersion(version) {
+		return "", "", fmt.Errorf("expected Lean %s, got %s; run vergo setup to install it next to yours", lean.Version, version)
 	}
 	prefix, err := query("--print-prefix")
 	if err != nil {

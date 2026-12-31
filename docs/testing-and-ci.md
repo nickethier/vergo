@@ -36,6 +36,8 @@ go run ./cmd/vergo verify
 go test -count=1 ./... ./pkg/...   # with lean in PATH
 ```
 
+After self-verification, one matrix job runs the [pinned scalar corpus](../internal/proofbench/corpus.json) with `go run ./internal/proofbench/run -repeat 1 -fresh 1`. One Lean worker rejects a deliberately mismatched proposition and then checks the same goals using text and direct expressions. A fresh process checks each text goal again. Both paths must produce the expected outcomes, including a counterexample to the overflow rule. CI records timings in the job log. The experiment writes no verification receipts and sets no speed threshold.
+
 CI splits the tests across runners with `internal/citest`, which runs each test in its own process, several at a time. It works locally too, and is faster than `go test` on a machine with several cores:
 
 ```sh
@@ -115,7 +117,7 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
 `.github/workflows/macos.yml` runs every Sunday on a Mac with Apple silicon and on one with Intel. Before a release, start it by hand with **Run workflow**. It runs on a pull request only if the workflow or the Lean install changes.
 
 - [`try-macos.sh`](../.github/workflows/try-macos.sh) runs the newest released archive, then `vergo setup`, `vergo demo` and `vergo verify` from the checkout.
-- `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform, all of them on Apple silicon and a part on Intel. Each rule gets up to 15 minutes instead of 5, because GitHub's Intel Macs are slow. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
+- `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform, all of them across three Apple silicon jobs (using `-part 1/3`, `2/3` and `3/3`) and a subset on Intel. Each rule gets up to 15 minutes instead of 5, because GitHub's Intel Macs are slow. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
 
 GitHub sometimes has too few Macs. A job that it cancels with "not acquired by Runner" never started, so start it again.
 
