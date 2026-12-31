@@ -20,10 +20,12 @@ var stuckAfter = time.Minute
 
 // watchSteps calls stuck if the replay that advances step makes no progress.
 // It must start outside the bubble, where the clock is real. The result ends
-// the watch.
+// the watch and waits for any callback already running to finish.
 func watchSteps(step *atomic.Int64, stuck func(step int, stacks string)) (stop func()) {
 	done, limit := make(chan struct{}), stuckAfter
+	finished := make(chan struct{})
 	go func() {
+		defer close(finished)
 		last, since := step.Load(), time.Now()
 		tick := time.NewTicker(limit / 20)
 		defer tick.Stop()
@@ -37,12 +39,26 @@ func watchSteps(step *atomic.Int64, stuck func(step int, stacks string)) (stop f
 				last, since = now, time.Now()
 			} else if time.Since(since) > limit {
 				buf := make([]byte, 1<<20)
-				stuck(int(last), string(buf[:runtime.Stack(buf, true)]))
+				stacks := string(buf[:runtime.Stack(buf, true)])
+				// A tick can win the select above even after stop. Give
+				// completion or progress during stack collection precedence.
+				select {
+				case <-done:
+					return
+				default:
+				}
+				if step.Load() != last {
+					continue
+				}
+				stuck(int(last), stacks)
 				return
 			}
 		}
 	}()
-	return func() { close(done) }
+	return func() {
+		close(done)
+		<-finished
+	}
 }
 
 var goroutineLine = regexp.MustCompile(`^goroutine \d+ \[([^\]]*synctest bubble[^\]]*)\]:$`)
