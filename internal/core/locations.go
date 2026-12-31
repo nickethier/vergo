@@ -128,3 +128,9 @@ func (l *lowering) loopSite(header *ssa.BasicBlock) Location {
 	}
 	return l.site(header.Instrs[0])
 }
+
+// CheckLocation locates a check in this extraction. Deserialized programs
+// have no source map and return the zero location.
+func (p *Program) CheckLocation(check *Expr) Location {
+	return p.locations.checks[check]
+}
