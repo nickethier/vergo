@@ -64,7 +64,7 @@ func TestEffectSummaryChangedCallee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !summarizeEffects(p).totalScalarHelper() {
+	if !p.TotalScalarHelper() {
 		t.Fatal("expected a total graph")
 	}
 	q := p.Callees[0]
@@ -78,7 +78,7 @@ func TestEffectSummaryChangedCallee(t *testing.T) {
 	if err := Validate(p); err != nil {
 		t.Fatal(err)
 	}
-	if s := summarizeEffects(p); !s.MayPanic || !s.SingleScalar || s.totalScalarHelper() {
+	if s := summarizeEffects(p); !s.MayPanic || !s.SingleScalar || p.TotalScalarHelper() {
 		t.Fatalf("lost discarded call effect %+v", s)
 	}
 	_, abi, err := RenderWithInterface(p, "auto")
