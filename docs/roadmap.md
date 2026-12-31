@@ -8,7 +8,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Logical IR and proof engines
 
-The [verification architecture](architecture.md) makes a validated plan the common input to proof engines. L0 established the [shared contracts](logical-contracts.md) in [#408](https://github.com/nickethier/vergo/pull/408). L1 added [validated scalar obligations](../internal/logic/README.md), canonical identities and concrete evaluation in [#410](https://github.com/nickethier/vergo/pull/410). L2 generates a complete plan from source. L4 checks one derivation against an independently supplied obligation. A successful check leaves all dependencies to be discharged separately. Production Lean verification remains authoritative.
+The [verification architecture](architecture.md) makes a validated plan the common input to proof engines. L0 established the [shared contracts](logical-contracts.md) in [#408](https://github.com/nickethier/vergo/pull/408). L1 added [validated scalar obligations](../internal/logic/README.md), canonical identities and concrete evaluation in [#410](https://github.com/nickethier/vergo/pull/410). L2 [#412](https://github.com/nickethier/vergo/pull/412) generates a complete plan from source. L4 [#413](https://github.com/nickethier/vergo/pull/413) checks one derivation against an independently supplied obligation. L3 and L5 share the [single-obligation dispatch contract](logical-contracts.md#single-obligation-dispatch). A successful check leaves all dependencies to be discharged separately. Production Lean verification remains authoritative.
 
 | Stage | Deliverable | Requires |
 |---|---|---|
