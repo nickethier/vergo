@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"go/types"
 	"slices"
 
@@ -24,6 +25,13 @@ const (
 	rangeInCallee = "call of a function value or method that ranges over a map"
 )
 
+// A range in a callee needs the copy that shares captured variables.
+// A range in the function itself can also use the simpler copy.
+var (
+	errMapRange    = errors.New("map range needs an independent order")
+	errCalleeRange = errors.New("map range in a callee")
+)
+
 // visit records that an instruction ranges over each of ms. One call can range
 // over the same map twice, as two of its arguments.
 func (l *lowering) visit(at ssa.Instruction, ms ...ssa.Value) error {
@@ -37,7 +45,7 @@ func (l *lowering) visit(at ssa.Instruction, ms ...ssa.Value) error {
 		}
 		param, ok := m.(*ssa.Parameter)
 		if !ok || l.visits == nil || !slices.Contains(l.f.Params, param) {
-			return l.fail(at, rangeOther)
+			return l.fail(at, rangeOther).because(errMapRange)
 		}
 		params = append(params, param)
 	}
@@ -52,7 +60,7 @@ func (l *lowering) visitCall(c *ssa.Call, callee *Program) error {
 	var ms []ssa.Value
 	for _, i := range callee.MapVisits {
 		if c.Call.IsInvoke() || i >= len(c.Call.Args) {
-			return l.fail(c, rangeInCallee)
+			return l.fail(c, rangeInCallee).because(errCalleeRange)
 		}
 		if x, ok := c.Call.Args[i].(*ssa.Const); ok && x.IsNil() {
 			continue // There is only one order of no entries.
@@ -94,10 +102,10 @@ func (l *lowering) checkMapVisits() error {
 			}
 			for j, m := range ms {
 				if slices.Contains(ms[:j], m) {
-					return l.fail(at, rangeTwice)
+					return l.fail(at, rangeTwice).because(errMapRange)
 				}
 				if again := l.visitAfter(b, i, m); again != nil {
-					return l.fail(again, rangeTwice)
+					return l.fail(again, rangeTwice).because(errMapRange)
 				}
 				if id := slices.Index(l.f.Params, m); !slices.Contains(l.p.MapVisits, id) {
 					l.p.MapVisits = append(l.p.MapVisits, id)

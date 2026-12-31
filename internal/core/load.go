@@ -144,11 +144,13 @@ func lowerNext(known *errorSources, f *ssa.Function, sizes types.Sizes, args ...
 // that it does not end the scan of every other one.
 func blockCrash(p **Program, err *error) {
 	if r := recover(); r != nil {
-		*p, *err = nil, fmt.Errorf("%s (%v)", crashMessage, r)
+		*p, *err = nil, fmt.Errorf("%w (%v)", errCompilerCrash, r)
 	}
 }
 
 const crashMessage = "Vergo crashed on this function, which is an error in Vergo itself"
+
+var errCompilerCrash = errors.New(crashMessage)
 
 func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 	g := &graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), program: prog, errors: newErrorSources(), askedNil: new(bool)}
@@ -497,7 +499,7 @@ func (g *graph) storesInterfaces(f *ssa.Function, set *variantSet, err error, ar
 // stopsAtInterface reports whether err is about a map or a field that can hold
 // interfaces.
 func stopsAtInterface(err error) bool {
-	return unmodeledMap.MatchString(err.Error()) || strings.Contains(err.Error(), writesOtherMap)
+	return errors.Is(err, errMapField) || errors.Is(err, errMapTarget)
 }
 
 // answered tries a model in which errors have answers and functions can still
@@ -547,7 +549,7 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 		if other == nil {
 			return q, nil
 		}
-		if !refusesHeldMap(err) && (refused || saysHandedOver(other) || g.unknown != nil && strings.Contains(err.Error(), outsideResult) || strings.Contains(other.Error(), changesHeldMap)) {
+		if !refusesHeldMap(err) && (refused || saysHandedOver(other) || g.unknown != nil && strings.Contains(err.Error(), outsideResult) || errors.Is(other, errMapChanged)) {
 			err = other
 		}
 	}
@@ -945,9 +947,19 @@ func collectionName(prefix string, elem types.Type) string {
 }
 
 type instructionError struct {
+	cause         error
 	position      token.Position
 	message, code string
 	feature       Feature
+}
+
+// Keep the reason for a retry separate from the text and location shown
+// to the caller. errors.Is also finds it behind an unsupported callee.
+func (e *instructionError) Unwrap() error { return e.cause }
+
+func (e *instructionError) because(cause error) *instructionError {
+	e.cause = cause
+	return e
 }
 
 func (e *instructionError) Error() string {
@@ -1965,7 +1977,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	for _, a := range c.Call.Args {
 		if m, ok := a.(*ssa.MakeMap); ok && slices.ContainsFunc(callee.Results, callee.returnsMap) && !settled(m, c) {
-			return nil, l.fail(c, changesHeldMap)
+			return nil, l.fail(c, changesHeldMap).because(errMapChanged)
 		}
 	}
 	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) == 0) {
@@ -2302,7 +2314,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 			if _, ok := v.X.Type().Underlying().(*types.Map); ok {
-				return nil, l.fail(v, rangeOther)
+				return nil, l.fail(v, rangeOther).because(errMapRange)
 			}
 		case *ssa.Next:
 			it, ok := v.Iter.(*ssa.Range)

@@ -633,7 +633,7 @@ func (s *skipSet) check(l *lowering) error {
 	if s == nil {
 		return nil
 	}
-	fail := func(i ssa.Instruction, feature Feature, format string, args ...any) error {
+	fail := func(i ssa.Instruction, feature Feature, format string, args ...any) *instructionError {
 		e := l.fail(i, fmt.Sprintf(format, args...))
 		e.feature = feature
 		return e
@@ -689,7 +689,13 @@ func (s *skipSet) check(l *lowering) error {
 				if primitive(types.Unalias(f.Type())) != "" {
 					feature = FeatureStruct // The type has a model outside a struct.
 				}
-				return fail(inst, feature, "field %s of type %s is not modeled", f.Name(), f.Type())
+				err := fail(inst, feature, "field %s of type %s is not modeled", f.Name(), f.Type())
+				// Only a literal map type selected this retry. Named types
+				// and aliases keep their original failure.
+				if _, ok := f.Type().(*types.Map); ok {
+					return err.because(errMapField)
+				}
+				return err
 			}
 		}
 	}

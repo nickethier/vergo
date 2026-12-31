@@ -12,7 +12,7 @@ The [shared corpus and measurements](../internal/proofbench/README.md) cover the
 
 ### Reliability and consolidation
 
-The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. When a [Protobuf rule](https://github.com/nickethier/vergo/issues/369) compares a known type with a type read from a message, Vergo reports the unsupported operation and continues checking the other rules. The next [compiler cleanup](https://github.com/nickethier/vergo/issues/386) separates the reasons for retrying a translation from the words used to explain them.
+The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. When a [Protobuf rule](https://github.com/nickethier/vergo/issues/369) compares a known type with a type read from a message, Vergo reports the unsupported operation and continues checking the other rules. The [compiler cleanup](https://github.com/nickethier/vergo/issues/386) starts with map iteration and writes through map fields. The compiler follows the cause of a failure through calls when choosing those retries. Changing the diagnostic or the source filename leaves that choice unchanged.
 
 ### Standard-library coverage and map results
 

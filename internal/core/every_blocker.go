@@ -232,7 +232,7 @@ var errStuck = errors.New("the compiler did not finish")
 func (s *search) compile(t target) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("%s (%v)", crashMessage, r)
+			err = fmt.Errorf("%w (%v)", errCompilerCrash, r)
 		}
 	}()
 	prog, src := allPackages([]*packages.Package{t.p})
@@ -349,14 +349,20 @@ func (s *search) step(t *target, err error, deadline time.Time) (next error, fou
 	return nil, blocker, false
 }
 
-// stuckAt reports whether err is about the hole itself.
+// stuckAt rejects a trial that crashed or failed on the hole itself.
 func (s *search) stuckAt(err error, hole string) bool {
-	last := framesOf(err)
-	message := last[len(last)-1].message
-	for _, f := range last {
-		message += f.message
+	if errors.Is(err, errCompilerCrash) {
+		return true
 	}
-	return strings.Contains(message, crashMessage) || hole != "" && strings.Contains(message, hole)
+	if hole == "" {
+		return false
+	}
+	for _, f := range framesOf(err) {
+		if strings.Contains(f.message, hole) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *search) namesHole(message string) bool {

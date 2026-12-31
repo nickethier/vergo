@@ -134,7 +134,7 @@ func (l *lowering) pointerCall(env bindings, c *ssa.Call, f *ssa.Function, store
 	l.finishCall(e, id)
 	q := l.p.callee(id)
 	if len(q.MapVisits) != 0 {
-		return nil, l.fail(c, rangeInCallee)
+		return nil, l.fail(c, rangeInCallee).because(errCalleeRange)
 	}
 	if summarizeEffects(q).MayPanic {
 		l.p.FailureState = true
