@@ -1,0 +1,12 @@
+[
+ {"name":"RuleInverse","dir":"internal/proofbench/testdata/scalar","expected":"proved","group":"scalar"},
+ {"name":"RuleMax","dir":"internal/proofbench/testdata/scalar","expected":"proved","group":"scalar"},
+ {"name":"RuleGuarded","dir":"internal/proofbench/testdata/scalar","expected":"proved","group":"scalar"},
+ {"name":"RuleOverflow","dir":"internal/proofbench/testdata/scalar","expected":"broken","group":"scalar"},
+ {"name":"RuleInverse64","dir":"internal/proofbench/testdata/scalar","expected":"proved","group":"scalar"},
+ {"name":"RuleFlip","dir":"internal/proofbench/testdata/scalar","expected":"proved","group":"scalar"},
+ {"name":"RuleClosedNotEditable","dir":"testdata/rules/shop","expected":"proved","group":"service"},
+ {"name":"RuleWithdrawNeverNegative","dir":"testdata/rules/shop","expected":"proved","group":"service"},
+ {"name":"RuleSumEmpty","dir":"testdata/rules/shop","expected":"proved","group":"service"},
+ {"name":"RuleContainsFirst","dir":"testdata/rules/shop","expected":"proved","group":"service"}
+]

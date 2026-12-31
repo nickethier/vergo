@@ -6,6 +6,10 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ## Current work
 
+### Proof performance experiments
+
+The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). The pilot points to process reuse as the next production experiment. Keep the current proof and audit checks in that comparison.
+
 ### Reliability and consolidation
 
 The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. When a [Protobuf rule](https://github.com/nickethier/vergo/issues/369) compares a known type with a type read from a message, Vergo reports the unsupported operation and continues checking the other rules. The next [compiler cleanup](https://github.com/nickethier/vergo/issues/386) separates the reasons for retrying a translation from the words used to explain them.
