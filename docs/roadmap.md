@@ -1,14 +1,30 @@
 # Vergo roadmap
 
-Completed milestones are listed [below](#completed-milestones). Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+Completed milestones are listed [below](#completed-milestones). Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Ongoing work covers semantic consolidation, native conformance, Quint testing and logical verification. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
 ## Current work
 
+### Logical IR and proof engines
+
+The [verification architecture](architecture.md) makes a validated plan the common input to proof engines. L0 defines the [shared contracts](logical-contracts.md) and trust model. The remaining stages are planned. After L1, split condition generation and checker development. Keep production Lean verification authoritative during comparison.
+
+| Stage | Deliverable | Requires |
+|---|---|---|
+| [L0 #399](https://github.com/nickethier/vergo/issues/399) | Define the verification architecture and trust model | PR #398 |
+| [L1 #400](https://github.com/nickethier/vergo/issues/400) | Build a validated, canonical logical IR | L0 |
+| [L2 #401](https://github.com/nickethier/vergo/issues/401) | Generate scalar verification conditions and caller obligations | L1 |
+| [L3 #402](https://github.com/nickethier/vergo/issues/402) | Check logical obligations with fresh and persistent Lean | L2 |
+| [L4 #403](https://github.com/nickethier/vergo/issues/403) | Implement the native certificate checker | L1 |
+| [L5 #404](https://github.com/nickethier/vergo/issues/404) | Produce native proofs for scalar goals | L2, L4 |
+| [L6 #405](https://github.com/nickethier/vergo/issues/405) | Replay native certificates in Lean | L3, L5 |
+| [L7 #406](https://github.com/nickethier/vergo/issues/406) | Reuse checked obligations incrementally | L6 |
+| [L8 #407](https://github.com/nickethier/vergo/issues/407) | Extend logical coverage to loops and storage | L7 |
+
 ### Proof performance experiments
 
-The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). The pilot points to process reuse as the next production experiment. Keep the current proof and audit checks in that comparison.
+Merged in [#398](https://github.com/nickethier/vergo/pull/398). The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). The pilot points to process reuse as the next production experiment. Keep the current proof and audit checks in that comparison.
 
 ### Reliability and consolidation
 
