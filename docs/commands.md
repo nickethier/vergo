@@ -40,7 +40,7 @@ The [native conformance guide](native-conformance.md) covers these.
 
 ### Test a Go service against a Quint model
 
-Start with the [distributed systems overview](distributed.md). The [Quint testing guide](quint-testing.md) takes you through your first model, and the [reference](quint-reference.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
+Start with the [distributed systems overview](quint-messages.md). The [Quint testing guide](quint-testing.md) takes you through your first model, and the [reference](quint-reference.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
 
 | Command | What it does |
 | --- | --- |
@@ -64,6 +64,6 @@ These print JSON or Lean source. The [examples](examples.md) show them in use, a
 | `vergo extract` | Write the intermediate form as JSON |
 | `vergo emit` | Write the Lean model |
 | `vergo validate` | Check the translation, without a rule |
-| `vergo obligations` | Export [what has to be proved](obligations.md) |
+| `vergo obligations` | Export [what has to be proved](contributor/obligations.md) |
 | `vergo check` | Check a proof |
 | `vergo witness` | Check that one input breaks a rule |

@@ -106,7 +106,7 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
   - Every PR checks that `stdlib/vergo.yaml` lists every proof (`TestStdlibManifest`).
   - Local full replay: `sh scripts/verify.sh`. Only the tagged tests: `go run ./internal/citest -tags stdlib -only-tagged`.
 - **Frozen `bbolt` benchmark** (57 targets / 114 checks) and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
-- **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](../research/m3/README.md).
+- **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](history/research/m3/README.md).
 
 ## The GitHub Action
 
@@ -132,7 +132,7 @@ Four pages are generated. The **Vergo Coverage** workflow (`.github/workflows/co
 | [Go language coverage](language-coverage.md) | `go test ./cmd/vergo -run TestLanguageCoverage -update-coverage` | |
 | [Real module coverage](module-coverage.md) | `go run ./internal/modbench` | Network |
 | [Rule coverage](rule-coverage.md) | `go run ./internal/rulebench` | Lean |
-| [Milestones](milestones/README.md) | `sh scripts/refresh-coverage.sh`, which refreshes all four | Network, Lean |
+| [History index](history/README.md) | not generated | |
 
 The two benchmarks print their page, so you can measure a local change without editing it. On a pull request, CI checks the outcomes of the language probes and that every benchmark rule is listed, but proves none of the benchmark rules. A rule that Vergo no longer settles therefore shows up after the merge: the refresh still commits the new page, then fails and names the rule. It also fails if Vergo proves a rule that is false.
 

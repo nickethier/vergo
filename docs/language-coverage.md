@@ -10,7 +10,7 @@ Milestone conformance suites in [testdata/conformance](../testdata/conformance) 
 - 🟡 partial: some probes or suites accept the feature and some reject it.
 - ❌ rejected: nothing accepts it.
 
-Feature IDs are defined in [internal/core/features.go](../internal/core/features.go). For blockers by feature in real code, see [Standard library coverage](stdlib-coverage.md#blockers-by-go-feature).
+Feature IDs are defined in [internal/core/features.go](../internal/core/features.go). For blockers by feature in real code, see [Standard library coverage](history/reports/stdlib-coverage.md#blockers-by-go-feature).
 
 ## Keeping this page current
 

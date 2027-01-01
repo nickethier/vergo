@@ -50,6 +50,9 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
+      - name: Check documentation links
+        run: python3 scripts/check-docs.py
+
       - name: Verify modules, vet, and run non-Lean tests
         run: |
           set -eu

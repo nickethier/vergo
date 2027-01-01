@@ -14,7 +14,7 @@ cd stdlib && /tmp/vergo verify math-floor      # one target
 
 To check another Go release, set `GOTOOLCHAIN`, as in `GOTOOLCHAIN=go1.26.12`.
 
-This does not run on every pull request, because it takes too long. It runs every night on both Go releases that Vergo supports, and on pull requests that change this directory. A [release](../docs/releasing.md) needs a nightly run that passes on its commit, so no release goes out with a broken proof.
+This does not run on every pull request, because it takes too long. It runs every night on both Go releases that Vergo supports. Pull request triggers are listed in [testing and CI](../docs/testing-and-ci.md). A [release](../docs/releasing.md) needs a nightly run that passes on its commit, so no release goes out with a broken proof.
 
 ## What is proved
 
@@ -67,7 +67,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
 
-`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `time/dates.lean` does this for the functions that use the calendar, such as `time.Date` and `AddDate`. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`. The time proofs also show that `Time.Add`, `Time.UTC`, `time.Unix` and `time.UnixMilli` return a well-formed time, whose nanoseconds are below one billion. Vergo assumes this of the times that a rule gets as input.
+`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/history/milestones/milestone-102.md), and this file proves that the source computes the same. `time/dates.lean` does this for the functions that use the calendar, such as `time.Date` and `AddDate`. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`. The time proofs also show that `Time.Add`, `Time.UTC`, `time.Unix` and `time.UnixMilli` return a well-formed time, whose nanoseconds are below one billion. Vergo assumes this of the times that a rule gets as input.
 
 ## An edited copy of ParseAddr
 
@@ -232,17 +232,17 @@ The standard defines no checksum for messages of 2<sup>61</sup> bytes or more. F
 
 A proof is about Go code. On most processors Go computes `math.Floor`, `math.Ceil` and `math.Trunc` in assembly instead, or with a single instruction, which Vergo cannot read. The Go code runs on processors for which there is no assembly. That is why these three targets name `linux/mips64le`, which has a 64-bit `uint`, and `linux/arm`, which has a 32-bit one.
 
-When a rule of yours calls one of them, Vergo puts [a short definition](../docs/milestones/milestone-108.md#rounding) in its place. The proofs show two things: Go's code returns exactly what the definition says, and that is the whole number that Go's documentation describes. One assumption is left: that the assembly gives the same answers. `TestWholeNumbersMatchAssembly` compares the two on thousands of numbers.
+When a rule of yours calls one of them, Vergo puts [a short definition](../docs/history/milestones/milestone-108.md#rounding) in its place. The proofs show two things: Go's code returns exactly what the definition says, and that is the whole number that Go's documentation describes. One assumption is left: that the assembly gives the same answers. `TestWholeNumbersMatchAssembly` compares the two on thousands of numbers.
 
-The three `math` proofs also assume that a processor [rounds the result of `+` and `-`](../docs/milestones/milestone-72.md) in the standard way.
+The three `math` proofs also assume that a processor [rounds the result of `+` and `-`](../docs/history/milestones/milestone-72.md) in the standard way.
 
-The searches in strings are similar. When your code searches a string, Vergo [trusts short definitions](../docs/milestones/milestone-60.md) of what `strings.Index`, `IndexByteString` and `CountString` return. These proofs show that Go's own Go code returns exactly that. Each rule imports the trusted definition itself, so the two cannot drift apart.
+The searches in strings are similar. When your code searches a string, Vergo [trusts short definitions](../docs/history/milestones/milestone-60.md) of what `strings.Index`, `IndexByteString` and `CountString` return. These proofs show that Go's own Go code returns exactly that. Each rule imports the trusted definition itself, so the two cannot drift apart.
 
 - **`bytealg-count`** covers the Go code that runs on WebAssembly, 32-bit x86 and a few others. For other processors, such as amd64 and arm64, we assume that the assembly gives the same answers.
 - **`bytealg-index-byte`** covers the Go code that runs on Plan 9 for amd64. All other common platforms use assembly, and we assume that it gives the same answers.
 - **`strings-index`** covers processors for which Go has no assembly to search for a longer text, such as riscv64 and 32-bit x86 and Arm. The code there finds single bytes with `IndexByteString`, which is assembly, so the proof assumes that this returns the first position. On amd64, arm64, loong64, ppc64 and s390x, `strings.Index` takes a different path through the same function and also calls assembly for longer texts. The proof does not cover that path.
 
-`strings.Compare` calls assembly on every processor that Go supports today. Go's source also has a plain Go version, for processors that have no assembly yet. **`strings-compare`** proves that this version returns exactly what Vergo [trusts](../docs/milestones/milestone-127.md). It says what the assembly is meant to do, but it is no proof about code that runs on your computer. [compare.go](internal/bytealg/compare/compare.go) has the version without any change except that it is all in one package. A test there makes the file again from the installed Go release, and compares it with `strings.Compare` on about 700,000 pairs of texts.
+`strings.Compare` calls assembly on every processor that Go supports today. Go's source also has a plain Go version, for processors that have no assembly yet. **`strings-compare`** proves that this version returns exactly what Vergo [trusts](../docs/history/milestones/milestone-127.md). It says what the assembly is meant to do, but it is no proof about code that runs on your computer. [compare.go](internal/bytealg/compare/compare.go) has the version without any change except that it is all in one package. A test there makes the file again from the installed Go release, and compares it with `strings.Compare` on about 700,000 pairs of texts.
 
 ## What has no proof
 
@@ -261,3 +261,46 @@ Vergo makes these assumptions about Go's library too. They have no proof, and te
 4. Run `vergo verify NAME` here with both Go releases.
 
 A new Go release can change a function. If its proof then fails, compare the source of the two releases first. The rule should stay as it is, because Go promises the same behavior.
+
+
+## Replay sorting and ordered proofs
+
+Named specifications for the ordered profile are `less`, `compare`, `sorted`, `lex`, `add64` and `binary`. From the repository root:
+
+```sh
+go build -o ./vergo ./cmd/vergo
+./vergo check -profile ordered -spec less -pkg cmp -func Less -proof stdlib/cmp/Less.proof
+./vergo check -profile ordered -spec compare -pkg cmp -func Compare -proof stdlib/cmp/Compare.proof
+./vergo check -profile ordered -spec sorted -pkg slices -func IsSorted -proof stdlib/slices/IsSorted.proof -helper-proof stdlib/cmp/Less.proof
+./vergo check -profile ordered -spec lex -pkg slices -func Compare -proof stdlib/slices/Compare.proof -helper-proof stdlib/cmp/Compare.proof
+./vergo check -profile ordered -spec add64 -pkg math/bits -func Add64 -proof stdlib/math/bits/Add64.proof
+./vergo check -profile ordered -spec binary -pkg slices -func BinarySearch -proof stdlib/slices/BinarySearch.proof -helper-proof stdlib/cmp/Less.proof
+```
+
+Replay public Sort and its helpers on both widths:
+
+```sh
+go build -o /tmp/vergo ./cmd/vergo
+p=stdlib/slices
+less=less=stdlib/cmp/Less.proof
+for arch in 386 amd64; do
+  replay() { GOOS=linux GOARCH=$arch /tmp/vergo check -pkg slices "$@"; }
+  replay -profile mutable -spec sift-down -func siftDownOrdered \
+    -proof "$p/SiftDown.proof" -helper-proof "$less"
+  replay -profile mutable -spec heap-sort -func heapSortOrdered \
+    -proof "$p/HeapSort.proof" -helper-proof "sift-down=$p/SiftDown.proof" -helper-proof "$less"
+  replay -profile ordered -spec choose-pivot -func choosePivotOrdered \
+    -proof "$p/ChoosePivot.proof" -helper-proof "$less"
+  replay -profile mutable -spec break-patterns -func breakPatternsOrdered \
+    -proof "$p/BreakPatterns.proof"
+  set -- -helper-proof "$less" \
+    -helper-proof "insertion=$p/InsertionSort.proof" \
+    -helper-proof "heap-sort=$p/HeapSort.proof" -helper-proof "sift-down=$p/SiftDown.proof" \
+    -helper-proof "break-patterns=$p/BreakPatterns.proof" -helper-proof "choose-pivot=$p/ChoosePivot.proof" \
+    -helper-proof "reverse-range=$p/ReverseRange.proof" -helper-proof "partial-insertion=$p/PartialInsertion.proof" \
+    -helper-proof "partition-equal=$p/PartitionEqual.proof" -helper-proof "partition=$p/Partition.proof"
+  replay -profile mutable -spec pdqsort -func pdqsortOrdered -proof "$p/PdqSort.proof" "$@"
+  replay -profile mutable -spec sort -func Sort -proof "$p/Sort.proof" \
+    -helper-proof "pdqsort=$p/PdqSort.proof" "$@"
+done
+```
