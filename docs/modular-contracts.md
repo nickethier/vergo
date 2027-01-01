@@ -4,8 +4,19 @@ MC0 ([#423](https://github.com/nickethier/vergo/issues/423)) defines the
 [frontend records](../internal/modcontract/model.go), target resolution and
 [quota fixtures](../internal/modcontract/fixtures_test.go) for
 [discussion #384](https://github.com/nickethier/vergo/discussions/384).
-The examples below specify the proposed MC1 API. There is no public marker
-package, contract discovery or change to production verification in MC0.
+MC1 adds the [marker package](../contract/contract.go) and experimental
+[external discovery](../internal/modcontract/external.go). There is no change
+to production verification. The markers do no runtime checking. Import
+`github.com/nickethier/vergo/contract` in a test file only for this form.
+
+Use Load to resolve the selected caller packages and load their module
+dependencies with tests. External with LowerPredicate checks clauses on
+bool, uint8 and uint64 values. The expression subset includes comparisons,
+addition, subtraction, logical operators and direct parameter references.
+Both operands must be pure and total. Unsupported target types can resolve
+by identity yet fail predicate lowering. Build constraints select which
+declarations exist. Loading fails for broken selected builds, including
+a visible declaration whose target is excluded.
 
 ## Which function owns a contract?
 
