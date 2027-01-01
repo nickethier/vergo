@@ -15,6 +15,8 @@ Use the experimental contract workflow only on request. Put `--contracts` first 
 
 Use `status --contracts --safety` for an independent operation inventory, or `verify --contracts --safety` to check those implications. Report the entry assumptions and any unsupported operations. This does not verify caller requirements or function results.
 
+Use `status --contracts --suggest` for advisory safety conditions. Discuss local guards and affected callers before proposing changes. Only the user decides which conditions to adopt.
+
 ## Who owns what
 
 **The person owns what must be true. You own getting there, and saying honestly how far you got.**

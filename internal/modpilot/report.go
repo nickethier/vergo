@@ -8,6 +8,7 @@ import (
 )
 
 type Request struct {
+	Suggest   bool
 	Action    string
 	Dir       string
 	Scope     mc.Selection
@@ -27,7 +28,14 @@ type Operation struct {
 	Assumptions               []string
 	Claim                     string
 }
+type Advice struct {
+	Target                            mc.Target
+	Location, Path, Condition, Detail string
+	Domain                            mc.Domain
+	Affected                          []mc.Site
+}
 type Report struct {
+	Advice                              []Advice
 	Operations                          []Operation
 	Safety                              Result
 	SummaryCalls, SummaryClaims         int

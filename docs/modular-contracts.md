@@ -215,3 +215,17 @@ The [ordered checks](../internal/condition/safety.go) require nonzero divisors f
 vergo verify --contracts --safety ./internal/condition/testdata/divsafe
 vergo status --contracts --safety ./internal/condition/testdata/views
 ```
+
+## Advisory preconditions
+
+Run `vergo status --contracts --suggest ./internal/condition/testdata/views` to review potential restrictions. This selects the operation inventory. It never adds a premise, edits source, runs the target or writes evidence. Review the listed callers before changing an API. Prefer a local guard when the function should accept the input.
+
+For each safety check, [Suggest](../internal/condition/advice.go) preserves the path leading to the operation. The proposal says that if the path is taken, the operation must be safe. It can be redundant. Check sufficiency separately with `VERGO_L3=1 go test ./internal/modaudit -run TestAuditSuggestions`. A sufficient restriction need not be necessary. Empty or unknown domains require review.
+
+- Lookup needs the unsigned index below the visible length. Window can use capacity as the upper bound.
+- First needs a nonempty slice. First(nil) still panics. Process handles empty slices locally, so its guard already establishes safety.
+- Go addition wraps. For byte operands, used + fee <= limit holds at (255, 1, 0). A no-wrap policy would reject that input and needs separate review.
+
+## Pilot measurements
+
+On Linux amd64 with Go 1.27.5 and Lean 4.22.0, one CLI run took 31.4 seconds for unfolded quota verification and 23.3 seconds for its four bridges and six local claims. All passed. The three-level chain passed with three bridges and seven local claims in 20.0 seconds. Trusted sampling and replay of the four known violations took 25.2 seconds. These are individual runs on small fixtures. They do not predict performance on a larger module.

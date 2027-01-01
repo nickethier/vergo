@@ -16,9 +16,10 @@ import (
 	"github.com/nickethier/vergo/internal/modpilot"
 )
 
-const contractHelp = `vergo <status|try|verify> --contracts [--tags a,b] [--tests] [--safety] [--platform GOOS/GOARCH] [--json] PACKAGE...
+const contractHelp = `vergo <status|try|verify> --contracts [--tags a,b] [--tests] [--safety] [--suggest] [--platform GOOS/GOARCH] [--json] PACKAGE...
 Select Go packages relative to the working directory. --tests includes test callers.
 --safety selects only operation checks in status or verify.
+--suggest implies --safety for status and shows conditions for review only.
 status lists the selected contracts and call sites. try executes trusted Go code
 on sampled inputs. verify checks obligations and accepts --summaries to use local
 contract summaries. This experiment does not write production receipts.`
@@ -32,6 +33,9 @@ func contractRequest(action string, args []string) (modpilot.Request, error) {
 	f.BoolVar(&req.Scope.Tests, "tests", false, "include test callers")
 	if action != "try" {
 		f.BoolVar(&req.Safety, "safety", false, "only check supported operation safety")
+	}
+	if action == "status" {
+		f.BoolVar(&req.Suggest, "suggest", false, "show advisory operation conditions")
 	}
 	if action == "verify" {
 		f.BoolVar(&req.Summaries, "summaries", false, "use local contract summaries")
@@ -62,6 +66,7 @@ func contractRequest(action string, args []string) (modpilot.Request, error) {
 	if len(patterns) == 0 {
 		return req, errors.New("--contracts requires at least one explicit Go package pattern")
 	}
+	req.Safety = req.Safety || req.Suggest
 	req.Scope.Patterns = patterns
 	if req.Scope.GOOS == "" {
 		platform, err := activePlatform()
@@ -146,6 +151,19 @@ func contractText(r modpilot.Report) string {
 		stage("Operations", r.Safety)
 		for _, op := range r.Operations {
 			fmt.Fprintf(&b, "Operation  %s  %s at %s  %s  inputs %v  assumptions %v  %s\n", contractName(op.Owner), op.Operation, op.Location, op.Path, op.Inputs, op.Assumptions, op.Claim)
+		}
+	}
+	if len(r.Advice) > 0 {
+		fmt.Fprintln(&b, "Review only. Conditions describe valid Go inputs and do not change verification.")
+		for _, a := range r.Advice {
+			if a.Condition == "" {
+				fmt.Fprintln(&b, a.Detail)
+				continue
+			}
+			fmt.Fprintf(&b, "Candidate  %s at %s  %s  %s\n  Domain %s. %s\n", contractName(a.Target), a.Location, a.Path, a.Condition, a.Domain, a.Detail)
+			for _, site := range a.Affected {
+				fmt.Fprintf(&b, "  Affected caller  %s\n", contractSite(site))
+			}
 		}
 	}
 	for _, d := range r.Declarations {
