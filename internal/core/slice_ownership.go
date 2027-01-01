@@ -167,8 +167,14 @@ func source(e *Expr) (*Expr, place) {
 // the IR what the comment at the top of built_slices.go needs: append extends
 // only slices that nothing but p can reach, and extends each at most once on a
 // path.
-func (p *Program) checkOwnedSlices() error {
-	_, err := p.sliceSummary(map[*Program]*sliceSummary{})
+func (v *validation) checkOwnedSlices(p *Program) error {
+	// Callees have already been visited in this validation. Reuse only
+	// their completed summaries. Every occurrence still consumes the IR
+	// budget, and the next validation starts with an empty map.
+	if v.ownership == nil {
+		v.ownership = make(map[*Program]*sliceSummary)
+	}
+	_, err := p.sliceSummary(v.ownership)
 	return err
 }
 
