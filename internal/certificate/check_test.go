@@ -50,7 +50,7 @@ func TestDerivations(t *testing.T) {
 }
 
 func TestCorpus(t *testing.T) {
-	for _, tc := range testcases.Cases() {
+	for _, tc := range append(testcases.Cases(), testcases.ExtendedCases()...) {
 		t.Run(tc.Name, func(t *testing.T) {
 			want := certificate.ErrInvalid
 			if tc.Valid {
@@ -87,4 +87,26 @@ func TestFraming(t *testing.T) {
 	check(t, t.Context(), o, make([]byte, format.MaxBytes+1), logic.ErrLimit)
 	// An incomplete final step can still pass the minimum size check.
 	check(t, t.Context(), o, testcases.Proof(o, testcases.Step(format.Cancel, 3), testcases.Step(format.EqTrue, 4, 0), []byte{1}), certificate.ErrInvalid)
+}
+
+// Rebinding a wrapping byte sum to a wider goal must fail even if the
+// attacker replaces the embedded obligation ID with the correct new one.
+func TestFoldWidth(t *testing.T) {
+	s := logic.Spec{Width: 64, Nodes: []logic.Node{
+		{Op: logic.Const, Sort: logic.BV8, Value: 255},
+		{Op: logic.Const, Sort: logic.BV8, Value: 1},
+		{Op: logic.Add, Sort: logic.BV8, Args: []uint32{0, 1}},
+		{Op: logic.Const, Sort: logic.BV8},
+		{Op: logic.Eq, Sort: logic.Bool, Args: []uint32{2, 3}},
+	}, Conclusion: 4}
+	folded := func(o *logic.Obligation) []byte {
+		return testcases.ExtendedProof(o, testcases.Step(format.Fold, 2, 3), testcases.Step(format.EqTrue, 4, 0))
+	}
+	narrow := goal(t, s)
+	check(t, t.Context(), narrow, folded(narrow), nil)
+	for i := range 4 {
+		s.Nodes[i].Sort = logic.BV64
+	}
+	wide := goal(t, s)
+	check(t, t.Context(), wide, folded(wide), certificate.ErrInvalid)
 }

@@ -48,3 +48,22 @@ func TestAccounting(t *testing.T) {
 		}
 	}
 }
+
+func TestEqualityControls(t *testing.T) {
+	r, err := core.Rules("testdata/identity", nil, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := measure(t.Context(), r, native.Runner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Lowered != 4 || c.Outcomes["checked"] != 3 || c.Outcomes["witness"] != 1 {
+		t.Fatal(c)
+	}
+	for _, x := range c.Rows {
+		if (x.Name == "RuleBad") != (x.Witness != nil) {
+			t.Fatal(x)
+		}
+	}
+}
