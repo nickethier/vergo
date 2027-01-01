@@ -100,7 +100,7 @@ func (g *gen) recordChecker() error {
 		},
 		Malformed: malformed,
 	}
-	return writeFile(filepath.Join(g.out, "certificate.bin"), wire)
+	return nil
 }
 
 func damageCert(wire []byte) ([]byte, string, error) {

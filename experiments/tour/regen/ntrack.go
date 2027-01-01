@@ -10,7 +10,7 @@ import (
 
 var ntrack = []PRStatus{
 	{Stage: "N0", Number: 452, Summary: "Measures which rules the native checker can handle today, as a baseline."},
-	{Stage: "Shared N1/N2 contracts", Number: 453, Summary: "Sets aside formats for new kinds of proof steps."},
+	{Stage: "Shared N1/N2 contracts", Number: 453, Summary: "Defines shared wire formats for the new proof steps that N1 and N2 add."},
 	{Stage: "N1", Number: 455, Summary: "Handles signed and unsigned integers of every Go width, conversions, multiplication and bitwise operations."},
 	{Stage: "N2", Number: 454, Summary: "Adds checked equality reasoning, such as (x + 0) - y == x - y."},
 	{Stage: "Shared contracts", Number: 456, Summary: "Frames proof data for branch, bit-vector and storage checks."},

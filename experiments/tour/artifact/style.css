@@ -181,6 +181,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .try { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
 details { margin: .6rem 0; }
 summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+.mark { display: inline-block; flex: none; width: 9px; height: 9px; box-sizing: border-box; }
+.mark-main { background: var(--ink); border-radius: 50%; }
+.mark-pr { border: 1.5px dashed var(--muted); border-radius: 50%; background: transparent; }
+.mark-rec { border: 1.5px solid var(--muted); border-radius: 50%; background: transparent; }
+.mark-live { background: var(--clay); border-radius: 50%; }
+.prov { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.trust-box { border-left: 2px solid var(--line); padding: .5rem .85rem; margin-top: .5rem; }
+.trust-box p { margin: 0 0 .35rem; }
+.trust-box p:last-child { margin: 0; }
 @media (max-width: 48rem) {
   .split, .diagram, .try { grid-template-columns: 1fr; }
 }

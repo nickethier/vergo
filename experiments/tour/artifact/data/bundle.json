@@ -1056,7 +1056,7 @@
         "title": "Native proofs — Define shared N1 and N2 extension contracts",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/453",
-        "summary": "Sets aside formats for new kinds of proof steps.",
+        "summary": "Defines shared wire formats for the new proof steps that N1 and N2 add.",
         "live": false
       },
       {
