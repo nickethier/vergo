@@ -26,12 +26,12 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 
 [Implementation tracker #422](https://github.com/nickethier/vergo/issues/422) consolidates [discussion #384](https://github.com/nickethier/vergo/discussions/384). The proposed pilot checks one function’s guarantees and every reached direct call in the selected build. A caller needs no authored rule. Keep rules for independent properties and Quint models for event sequences.
 
-Start with same-package `Contract_F` declarations in test files. Support equivalent inline clauses behind a constant-false guard. Unguarded closures changed caller inlining in the [compiler experiment](https://github.com/nickethier/vergo/discussions/384#discussioncomment-20965484). Recheck the exact marker API against both functions and callers.
+In test files, `ContractF` defaults to the package function `F`. A leading `c.For(target)` selects a function explicitly regardless of suffix, including imported functions and method expressions. Binding a target does not grant a proof. Support equivalent inline clauses behind a constant-false guard. Unguarded closures changed caller inlining in the [compiler experiment](https://github.com/nickethier/vergo/discussions/384#discussioncomment-20965484). Recheck the exact marker API against both functions and callers.
 
 | Stage | Deliverable | Requires |
 |---|---|---|
 | [MC0 #423](https://github.com/nickethier/vergo/issues/423) | Define the contract semantics, scope and shared fixtures | L0–L2 |
-| [MC1 #424](https://github.com/nickethier/vergo/issues/424) | Bind external Contract_ declarations to production functions | MC0 |
+| [MC1 #424](https://github.com/nickethier/vergo/issues/424) | Bind external Contract declarations to production functions | MC0 |
 | [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support guarded inline declarations and test compiler impact | MC1 |
 | [MC3 #426](https://github.com/nickethier/vergo/issues/426) | Inventory direct callers and preserve call-site coverage | MC0 |
 | [MC4 #427](https://github.com/nickethier/vergo/issues/427) | Generate scalar implementation roots and check predicate safety | MC1 |
