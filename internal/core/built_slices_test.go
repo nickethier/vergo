@@ -130,6 +130,21 @@ func TestBuiltSliceTampering(t *testing.T) {
 	unusedPart.Entry.Checks = unusedPart.Entry.Values[0].Args[:1]
 	unchecked := program(longer)
 	unchecked.Entry.Checks = nil
+	// Rechecking the same graph must see changed ownership in a helper,
+	// even when the call site and the helper's signature are unchanged.
+	helper := program(put(arg, "1"))
+	caller := program(list("call", arg))
+	caller.Function = "caller"
+	caller.Callees = []*core.Program{helper}
+	caller.Entry.Checks = caller.Entry.Values
+	if err := core.Validate(caller); err != nil {
+		t.Fatal(err)
+	}
+	helper.Entry.Checks = append(helper.Entry.Checks, put(arg, "2"))
+	if err := core.Validate(caller); err == nil || !strings.Contains(err.Error(), "two appends") {
+		t.Fatalf("changed helper: %v", err)
+	}
+
 	for name, tc := range map[string]struct {
 		p    *core.Program
 		want string
