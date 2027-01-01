@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 func main() {
@@ -55,6 +56,7 @@ func runMissed(commit, vergoBin, out string) error {
 	}
 	g := &gen{root: root, commit: commit, out: out, vergo: vergoBin}
 	g.lookPath()
+	g.platform = runtime.GOOS + "/" + runtime.GOARCH
 	if err := json.Unmarshal(raw, &g.bundle); err != nil {
 		return err
 	}

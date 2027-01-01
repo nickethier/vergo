@@ -556,10 +556,6 @@ func highlightNeedle(fn, ver string) string {
 		return "return epoch + 1"
 	case fn == "next" && ver == "miss":
 		return "epoch == 5"
-	case fn == "accept":
-		return "token >= high"
-	case fn == "next":
-		return "return epoch"
 	}
 	return ""
 }
@@ -594,7 +590,7 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 	)
 	height := top + 13*rowH + 16
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="seq" viewBox="0 0 %d %d" role="img" aria-label="Lease message flow through step %d">`, width, height, step)
+	fmt.Fprintf(&b, `<svg class="seq" viewBox="0 0 %d %d" width="100%%" role="img" aria-label="Lease message flow through step %d">`, width, height, step)
 	b.WriteString(`<style>
 .seq text{font:12px ui-monospace,monospace;fill:currentColor}
 .seq .lane{stroke:currentColor;stroke-opacity:.35}
@@ -971,7 +967,7 @@ const pageHTML = `<!doctype html>
 <p class="eyebrow">Stop 2 · pipeline</p>
 <h2>How Go becomes a proof</h2>
 <p>The running example is a distributed lease service (examples/distributed/fenced). An issuer hands out strictly increasing fencing tokens. The token is the lease epoch: the number of the current lease. A storage resource remembers the highest token it has seen and rejects older writes. Your agent wrote Accept and Next in ordinary Go.</p>
-<svg class="roles" viewBox="0 0 640 150" role="img" aria-label="Issuer grants tokens to clients A and B. A write from A is delayed. B writes to the resource.">
+<svg class="roles" viewBox="0 0 640 150" width="100%" role="img" aria-label="Issuer grants tokens to clients A and B. A write from A is delayed. B writes to the resource.">
 <rect x="8" y="48" width="110" height="54" rx="8"/><text x="63" y="70" text-anchor="middle">issuer</text><text x="63" y="88" text-anchor="middle">tokens 1, 2</text>
 <rect x="200" y="8" width="120" height="48" rx="8"/><text x="260" y="28" text-anchor="middle">client A</text><text x="260" y="44" text-anchor="middle">token 1</text>
 <rect x="200" y="94" width="120" height="48" rx="8"/><text x="260" y="114" text-anchor="middle">client B</text><text x="260" y="130" text-anchor="middle">token 2</text>
@@ -1040,7 +1036,7 @@ const pageHTML = `<!doctype html>
 <p class="eyebrow">Stop 3 · proofs</p>
 <h2>Lock the spec, let the agent edit the Go</h2>
 <p>What this stop shows is the fixed contract. The reviewed statement stays the same while the Go changes, and vergo checks it for every modeled input, not only the inputs a test names.</p>
-<p>Select <strong>Missed by tests</strong>. That recorded edit passes the existing kernel tests. Vergo still returns proof_error on linux/amd64 and linux/386. The other planted bug is also caught by those tests.</p>
+<p>Select <strong>Missed by tests</strong>. Those recorded edits were chosen to hit inputs the kernel tests do not name. They pass go test. Vergo still returns proof_error on linux/amd64 and linux/386. The tests check the inputs someone wrote down. The contract is checked for every modeled input. The other planted bug is also caught by those tests.</p>
 <p>Pick Accept or Next, then Original, Planted bug, or Missed by tests.</p>
 <p class="row">
 <a class="btn {{if eq .Fn "accept"}}{{else}}secondary{{end}}" href="/?fn=accept&amp;ver={{.Ver}}#stop-3">Accept</a>
@@ -1058,7 +1054,7 @@ const pageHTML = `<!doctype html>
 {{end}}
 <div class="split">
 <div>
-{{if .Proof.Missed}}<p class="note">Missed by tests: {{if eq .Fn "accept"}}Accept rejects the untested pair token 4, high 4{{else}}Next returns the same epoch when the epoch is 5{{end}}.</p>
+{{if .Proof.Missed}}<p class="note">Missed by tests: this edit was chosen to hit an input the kernel tests do not name. {{if eq .Fn "accept"}}Accept rejects the untested pair token 4, high 4.{{else}}Next returns the same epoch when the epoch is 5.{{end}} The tests check the inputs someone wrote down. The contract is checked for every modeled input.</p>
 {{else if .Proof.Mutant}}<p class="note">Planted bug: {{if eq .Fn "accept"}}the comparison became token &lt;= high, so a stale token can be accepted{{else}}the MaxUint64 guard now returns epoch + 1, so Next wraps to 0{{end}}</p>{{end}}
 <figure class="code go"><figcaption>Go · kernel.go</figcaption><pre>{{.SourceHTML}}</pre></figure>
 </div>
@@ -1084,13 +1080,13 @@ const pageHTML = `<!doctype html>
 <div>
 <p>go test {{if eq .Proof.GoTest.Exit 0}}<span class="status ok"><i class="ring"></i>passed</span>{{else}}<span class="status bad"><i class="ring"></i>failed</span>{{end}}
 <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre class="prose">{{.Proof.GoTest.Stdout}}</pre>
+<pre>{{.Proof.GoTest.Stdout}}</pre>
 </div>
 <div>
 <p>vergo verify {{if .Proof.Mutant}}<span class="status warn"><i class="ring"></i>proof_error</span>{{else}}<span class="status ok"><i class="ring"></i>model_proved</span>{{end}}
 <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
 {{if .Proof.Missed}}
-<p>The tests passed. The proof check failed. This is the case the tests miss.</p>
+<p>The tests passed. The proof check failed. The tests check the inputs someone wrote down. The contract is checked for every modeled input.</p>
 {{else if .Proof.Mutant}}
 <p>Both checks reject this edit.</p>
 {{else}}
@@ -1110,7 +1106,11 @@ const pageHTML = `<!doctype html>
 </div>
 </div>
 <div class="trust-box small">
-<p><strong>Checked:</strong> The original Accept and Next recordings are model_proved on linux/amd64 and linux/386. The planted bugs are proof_error on both platforms.</p>
+{{if .Proof.Missed}}
+<p><strong>Checked:</strong> The selected missed edit passed the recorded go test run and is proof_error on linux/amd64 and linux/386. The original Accept and Next recordings are model_proved on both platforms.</p>
+{{else}}
+<p><strong>Checked:</strong> The original Accept and Next recordings are model_proved on linux/amd64 and linux/386. The planted bugs are proof_error on both platforms. The missed edits also pass go test and are proof_error on both platforms.</p>
+{{end}}
 <p><strong>Still trusted:</strong> That Protect calls Accept, stores r.High, and sees delayed packets across nodes.</p>
 </div>
 <p>Both pure decisions are proved for every modeled input. That does not make the lease service safe. A proof of one function says nothing about message order, expired leases, or crashes. For that, vergo tests the real Go service against a Quint model, a short description of which events may happen in which order.</p>
@@ -1332,7 +1332,7 @@ vergo verify</pre>
 </div>
 <div class="card">
 <h3>Prompt for your coding agent</h3>
-<pre>Read the Vergo skill if it is in this module. Pick one function where a mistake would be expensive, such as a limit, a permission, a price or a state change. Write a RuleXxx function in a _test.go file that says what must be true. Run vergo try. If it finds a failing input, show me the input and say whether the code or the rule is wrong. Do not weaken the rule to make the check pass. If Lean is installed, run vergo verify ./... and report proved, broken, unproved or blocked for each rule.</pre>
+<pre class="prose">Read the Vergo skill if it is in this module. Pick one function where a mistake would be expensive, such as a limit, a permission, a price or a state change. Write a RuleXxx function in a _test.go file that says what must be true. Run vergo try. If it finds a failing input, show me the input and say whether the code or the rule is wrong. Do not weaken the rule to make the check pass. If Lean is installed, run vergo verify ./... and report proved, broken, unproved or blocked for each rule.</pre>
 </div>
 <h3>What a verdict means</h3>
 <div class="table-scroll verdicts"><table>

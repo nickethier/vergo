@@ -169,6 +169,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .stops a[aria-current="true"] { text-decoration: underline; text-decoration-color: var(--clay); text-underline-offset: .2em; }
 .lede { font-size: 17px; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.split > *, .try > *, .pair > *, .card, figure, pre, svg, .table-scroll { min-width: 0; max-width: 100%; }
+.card.split > * { min-width: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: .6rem 1rem; }
 .dash { border-style: dashed; }
 .changed { text-decoration: underline; text-decoration-color: var(--clay); text-underline-offset: .15em; }
@@ -200,6 +202,8 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
   .split, .diagram, .try { grid-template-columns: 1fr; }
 }
 @media (max-width: 30rem) {
+  .roles text { font-size: 22px; }
+  .seq text { font-size: 16px; }
   .stops { flex-wrap: wrap; overflow-x: visible; gap: .45rem .85rem; }
   .verdicts table, .verdicts thead, .verdicts tbody, .verdicts tr, .verdicts th, .verdicts td { display: block; width: 100%; }
   .verdicts thead { display: none; }
@@ -223,7 +227,7 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
 .pipe-step.on { background: var(--ink); color: var(--on-ink); }
 .pipe-step span { font-size: 12px; opacity: .8; }
 .arrow { color: var(--muted); }
-.roles, .seq { width: 100%; height: auto; color: var(--ink); margin: .4rem 0 1rem; }
+.roles, .seq { display: block; width: 100%; max-width: 100%; height: auto; color: var(--ink); margin: .4rem 0 1rem; }
 .roles rect { fill: var(--card); stroke: var(--line); }
 .roles text, .seq text { fill: var(--ink); font: 12px var(--font); }
 .roles line { stroke: var(--ink); stroke-width: 1.4; }

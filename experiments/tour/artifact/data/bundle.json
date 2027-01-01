@@ -288,7 +288,7 @@
         ],
         "go_test": {
           "command": "go test ./examples/distributed/fenced/kernel",
-          "platform": "",
+          "platform": "linux/amd64",
           "exit": 0,
           "stdout": "ok  \tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.002s\n",
           "stderr": "",
@@ -328,7 +328,7 @@
         ],
         "go_test": {
           "command": "go test ./examples/distributed/fenced/kernel",
-          "platform": "",
+          "platform": "linux/amd64",
           "exit": 0,
           "stdout": "ok  \tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.002s\n",
           "stderr": "",
