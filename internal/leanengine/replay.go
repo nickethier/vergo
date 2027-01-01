@@ -19,7 +19,7 @@ type ReplayCheck struct {
 	Lean   Check
 }
 
-// replayStep records the exact v1 operands and the fact reconstructed
+// replayStep records the exact encoded operands and the fact reconstructed
 // independently of the native checker. Holds uses Left alone. Otherwise
 // the fact is Equal(Left, Right). All expression indices address the goal.
 type replayStep struct {
