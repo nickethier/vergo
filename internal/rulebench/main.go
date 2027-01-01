@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nickethier/vergo/internal/benchbuild"
 	"github.com/nickethier/vergo/internal/core"
 	"go.yaml.in/yaml/v3"
 )
@@ -113,11 +114,11 @@ func run(write bool, since string, native bool, only, part string) error {
 	defer os.RemoveAll(work)
 	// Build for the host, before the context is fixed.
 	vergo, older := filepath.Join(work, "vergo"), filepath.Join(work, "older")
-	if err := build(".", vergo); err != nil {
+	if err := benchbuild.Build(".", vergo); err != nil {
 		return err
 	}
 	if since != "" {
-		if err := buildVersion(since, filepath.Join(work, "source"), older); err != nil {
+		if err := benchbuild.Version(since, filepath.Join(work, "source"), older); err != nil {
 			return err
 		}
 	}
@@ -198,26 +199,6 @@ func partOf(pins []pin, part string) (string, error) {
 		names = append(names, pins[at].Name)
 	}
 	return exactly(names), nil
-}
-
-// build builds the vergo command of the checkout in dir.
-func build(dir, output string) error {
-	cmd := exec.Command("go", "build", "-o", output, "./cmd/vergo")
-	cmd.Dir = dir
-	// The go.work of the checkout has the library, unlike buildContext.
-	cmd.Env = append(os.Environ(), "GOWORK=")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build vergo: %w\n%s", err, out)
-	}
-	return nil
-}
-
-// buildVersion does the same for an older commit, which it copies to dir.
-func buildVersion(version, dir, output string) error {
-	if out, err := exec.Command("git", "worktree", "add", "--detach", dir, version).CombinedOutput(); err != nil {
-		return fmt.Errorf("check out %s: %w\n%s", version, err, out)
-	}
-	return errors.Join(build(dir, output), exec.Command("git", "worktree", "remove", "--force", dir).Run())
 }
 
 // unsettled names the rules that Vergo neither proves nor breaks, except those

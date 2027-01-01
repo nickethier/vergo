@@ -16,8 +16,8 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/nickethier/vergo/internal/rulename"
 )
 
 // ruleKey names a rule without its file or line, so moving a rule within its
@@ -289,7 +289,7 @@ func (p *testPackage) add(fset *token.FileSet, file *ast.File, name string, src 
 			if node.Recv != nil {
 				key = "." + key
 			}
-			record(node.Name, key, node, node.Doc, node.Recv == nil && isRuleName(node.Name.Name))
+			record(node.Name, key, node, node.Doc, node.Recv == nil && rulename.Match(node.Name.Name))
 		case *ast.GenDecl:
 			for _, spec := range node.Specs {
 				switch spec := spec.(type) {
@@ -348,13 +348,6 @@ func codeOnly(src []byte) string {
 		out.WriteString(held + cmp.Or(lit, tok.String()) + " ")
 		held = ""
 	}
-}
-
-// isRuleName matches core.isRuleName.
-func isRuleName(name string) bool {
-	rest, ok := strings.CutPrefix(name, "Rule")
-	first, _ := utf8.DecodeRuneInString(rest)
-	return ok && rest != "" && !unicode.IsLower(first)
 }
 
 func moduleRoot(dir string) (string, error) {

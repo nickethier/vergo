@@ -255,3 +255,40 @@ func Put(b []byte, i int) {
 		}
 	}
 }
+
+func TestRuleInputDiscovery(t *testing.T) {
+	dir := rulesModule(t, map[string]string{
+		"other.go": `package pay
+type Other interface{ Ignore() }
+func RuleOutside(x Other) {}
+`,
+		"input_test.go": `package pay
+type Store interface{ Get() int }
+type Kind int32
+const First Kind = 1
+type Message struct{ K Kind }
+func (*Message) ProtoMessage(){}
+type Skip int32
+const Second Skip = 2
+type Ignored struct{ K Skip }
+func (*Ignored) ProtoMessage(){}
+func Rule(x Other, m Ignored) {}
+func Ruleé(x Other, m Ignored) {}
+func (Message) RuleMethod(x Other, m Ignored) {}
+func RuleÉ(x Store, m Message) bool {return true}
+func Rule_X(i int) bool {return true}
+`,
+	})
+	report, _, err := FindRules(dir, nil)
+	if err != nil || len(report.Rules) != 2 {
+		t.Fatal(report, err)
+	}
+	report, _, err = FindRules(dir, regexp.MustCompile("^Rule_X$"))
+	if err != nil || len(report.Rules) != 1 {
+		t.Fatal(report, err)
+	}
+	h := report.Rules[0].Held
+	if len(h.Fakes) != 1 || h.Fakes[0].Type != "Store" || len(h.Enums) != 1 || h.Enums[0].Type != "Kind" {
+		t.Fatalf("unexpected held inputs: %+v", h)
+	}
+}

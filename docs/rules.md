@@ -17,7 +17,7 @@ func RuleCanRefund(paid, refunded, req uint64) bool {
 }
 ```
 
-- **Name.** `Rule` followed by a name that does not start with a lowercase letter.
+- **Name.** `Rule` followed by a name that does not start with a lowercase letter. For example, `RuleÉtat` and `Rule_limit` qualify. A bare `Rule`, `Rulelimit` and methods do not.
 - **Signature.** At least one input, no type parameters, not variadic, and a single `bool` result. Return `true` for inputs the rule does not cover.
 - **Location.** A `_test.go` file, in the package or in its external `_test` package. Rules stay out of your binary and need no Vergo import. `go test` ignores them.
 

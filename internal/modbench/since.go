@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nickethier/vergo/internal/benchbuild"
 )
 
 const (
@@ -44,10 +46,10 @@ func compareSince(version string) error {
 	defer os.RemoveAll(work)
 
 	older, current := filepath.Join(work, "older"), filepath.Join(work, "current")
-	if err := buildVersion(version, filepath.Join(work, "source"), older); err != nil {
+	if err := benchbuild.Version(version, filepath.Join(work, "source"), older); err != nil {
 		return err
 	}
-	if err := build(".", current); err != nil {
+	if err := benchbuild.Build(".", current); err != nil {
 		return err
 	}
 	if err := fixBuildContext(); err != nil {
@@ -125,23 +127,6 @@ func timeScan(binary, dir string, best *cost) error {
 	}
 	if best.time == 0 || took < best.time {
 		*best = cost{took, stats.AllocatedBytes, stats.Candidates}
-	}
-	return nil
-}
-
-// buildVersion builds Vergo as it was at a tag or commit.
-func buildVersion(version, dir, output string) error {
-	if out, err := exec.Command("git", "worktree", "add", "--detach", dir, version).CombinedOutput(); err != nil {
-		return fmt.Errorf("check out %s: %w\n%s", version, err, out)
-	}
-	return errors.Join(build(dir, output), exec.Command("git", "worktree", "remove", "--force", dir).Run())
-}
-
-func build(dir, output string) error {
-	cmd := exec.Command("go", "build", "-o", output, "./cmd/vergo")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build Vergo in %s: %w\n%s", dir, err, out)
 	}
 	return nil
 }
