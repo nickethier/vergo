@@ -18,6 +18,8 @@ Start with `scan`, which suggests a rule, and `try`, which looks for an input th
 
 Use `vergo prove -policy native -run '^RuleInverse$' ./pkg` to check selected total scalar rules with the Go kernel. Paths are relative to the module root. The policy is required. The opt-in command does not change `verify` or its receipts.
 
+From the module root, start `vergo prove -watch --json -policy native -cache .vergo/scalar ./pkg` for repeated editor checks. Send one line containing `check` after each save. Read one JSON response per line and inspect its status. EOF ends the session with the last request's status. Put `-watch` first. Watch excludes `-confirm-go` and `-receipt`. [Analysis reuse](design/logical-verification.md#n8-analysis-sessions) skips source lowering only on an unchanged selection. Every candidate is rechecked.
+
 | Policy | Required checks |
 |---|---|
 | `native` | Go checks each proof certificate. |

@@ -12,6 +12,7 @@ Vergo checks that Go code follows a written rule for every input, not only for t
 The person you work for may not know formal verification. They must be able to trust what you report without learning it.
 
 For explicitly requested scalar proofs, use `vergo prove -policy native -run REGEXP .` for Go-only checking. Choose `lean`, `both` or `replay` only as requested. Keep the standard verification path for existing projects. Report missing checks and model witnesses separately. Only use `-confirm-go` on trusted packages. A scalar receipt is separate from ordinary verification status.
+For repeated checks from the module root, use `vergo prove -watch --json -policy native .` and send `check` on its own line. Inspect each response status.
 
 ## Who owns what
 

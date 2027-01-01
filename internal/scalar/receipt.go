@@ -34,10 +34,11 @@ type Check struct {
 	Kind, NativeBuild, NativeArtifact, LeanBuild, Environment, LeanArtifact, Audit string
 }
 type Result struct {
-	Decision    string
-	Receipt     *Receipt `json:",omitempty"`
-	Diagnostics []string `json:",omitempty"`
-	Reused      int
+	Decision       string
+	Receipt        *Receipt `json:",omitempty"`
+	Diagnostics    []string `json:",omitempty"`
+	Reused         int
+	AnalysisReused bool
 }
 
 // Verify accepts one package pattern. Callers must hold sources, contracts
@@ -51,12 +52,8 @@ func Verify(ctx context.Context, s incremental.Selection, opts incremental.Optio
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	snapshot := func() (evidence.Manifest, error) { return evidence.CollectTest(s.Dir, s.Patterns[0], false) }
-	before, err := snapshot()
-	if err != nil {
-		return out, err
-	}
-	r, err := incremental.Verify(ctx, s, opts)
+	r, before, err := incremental.VerifySnapshot(ctx, s, opts)
+	out.AnalysisReused = r.AnalysisReused
 	if err != nil {
 		return Result{Decision: string(r.Decision)}, err
 	}
@@ -122,12 +119,14 @@ func Verify(ctx context.Context, s incremental.Selection, opts incremental.Optio
 		}
 		rec.Claims = append(rec.Claims, row)
 	}
-	after, err := snapshot()
-	if err != nil {
-		return Result{}, err
-	}
-	if before.Digest != after.Digest {
-		return Result{}, errors.New("source inputs changed during verification")
+	if confirm && len(out.Diagnostics) > 0 {
+		after, err := evidence.CollectTest(s.Dir, s.Patterns[0], false)
+		if err != nil {
+			return Result{}, err
+		}
+		if before.Digest != after.Digest {
+			return Result{}, errors.New("source inputs changed during verification")
+		}
 	}
 	if r.Decision == incremental.Checked {
 		path, err := os.Executable()

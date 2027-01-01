@@ -444,3 +444,20 @@ With N1 through N4, 10 of 661 shop rules lower. Seven check, two remain unknown 
 The opt-in scalar path requires an explicit policy. Native checks Go derivations, Lean checks independently, both requires the two checks and replay requires the exact derivation. Missing evidence leaves the plan unresolved. The regular verification and status commands never consume scalar receipts. Only freshly checked complete plans produce scalar records. The receipt includes a hash of the running checker executable, the Go test graph, target and toolchain, selection, semantic manifest, ordered roots, claim identities and origins, policy, artifact identities and applicable Lean environment and audit. Claim IDs cover assumptions and dependencies. Persist no witness as a success. A false source verdict requires an explicit trusted Go execution on an unconditional root.
 
 A process-local analysis session may retain immutable plans, keyed by the current test graph, absolute selection, target and reviewed contract bytes. Each call must enumerate current inputs before and after checking, reject drift, recheck every candidate with the current policy and preserve all roots and origins. Never deserialize a cached plan from an untrusted directory. A change to an imported package invalidates each selecting plan that uses it. The artifact cache still operates at individual obligation granularity.
+
+### N8 analysis sessions
+
+A [session](../../internal/incremental/session.go) retains up to four validated plans in insertion order. Each key binds one selected test graph, selection and reviewed predicates. An edit outside that graph need not invalidate the plan. An imported helper change regenerates the plan, while unaffected obligation artifacts remain eligible for rechecking. No session survives process exit. Hold the checkout stable during a request. Before and after snapshots detect drift but cannot rule out a transient change restored between reads.
+
+Run `VERGO_N8=1 go test -count=1 -v -run '^TestSessionEdits$' ./internal/incremental`. One shared Linux amd64 host running Go 1.26.12 produced these elapsed milliseconds. These single observations illustrate avoided work and variability.
+
+| Edit | Session ms | Clean ms | Reused plan | Rechecked artifacts |
+| --- | ---: | ---: | --- | ---: |
+| Cold | 3393 | 3434 | No | 0 |
+| Unchanged | 384 | 7034 | Yes | 2 |
+| Unrelated package | 866 | 6157 | Yes | 2 |
+| Rule rename | 3968 | 4613 | No | 2 |
+| Imported helper | 3666 | 2953 | No | 1 |
+| Unchanged after edit | 581 | 4153 | Yes | 1 |
+
+All paired verdicts and provenance matched. Changing the helper left one rule unresolved. Go process allocation deltas were about 60–61 MB on hits and 730–732 MB on misses and clean runs. Those figures exclude subprocesses and do not measure resident memory.
