@@ -48,11 +48,11 @@ func TestModularEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	root, err := filepath.Abs("../..")
+	root, err := filepath.Abs("../../pkg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("go.mod", strings.TrimSpace(testutil.GoMod("example.org/edits"))+".0\n\nrequire github.com/nickethier/vergo v0.0.0\nreplace github.com/nickethier/vergo => "+fmt.Sprintf("%q", filepath.ToSlash(root))+"\n")
+	write("go.mod", strings.TrimSpace(testutil.GoMod("example.org/edits"))+".0\n\nrequire github.com/nickethier/vergo/pkg v0.0.0\nreplace github.com/nickethier/vergo/pkg => "+fmt.Sprintf("%q", filepath.ToSlash(root))+"\n")
 	const prod = `package edits
 func Inc(x uint8)(r uint8) { return x+1 }
 func Safe(x uint8) uint8 { if x<255 { return Inc(x) }; return x }

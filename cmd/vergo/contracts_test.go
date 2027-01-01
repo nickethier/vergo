@@ -74,8 +74,9 @@ func TestContractArguments(t *testing.T) {
 }
 
 func TestContractFailure(t *testing.T) {
+	t.Setenv("GOWORK", "") // Resolve pkg/contract through the repository workspace.
 	var out bytes.Buffer
-	err := run([]string{"status", "--contracts", "../../contract", "--json"}, &out)
+	err := run([]string{"status", "--contracts", "../../pkg/contract", "--json"}, &out)
 	var r moduleResponse
 	if err == nil || json.Unmarshal(out.Bytes(), &r) != nil || r.Status != "error" || r.Error == nil || r.Error.Code != "contracts_invalid" {
 		t.Fatalf("empty discovery: %v, %s", err, &out)
