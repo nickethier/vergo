@@ -15,8 +15,8 @@ import (
 )
 
 // Format is the producer/cache namespace. The wire uses v1 for proofs
-// containing only original rules, v2 for extended equalities and v3 for branches.
-const Format = "vergo.certificate/v3"
+// containing only original rules, v2 for extended equalities v3 for branches and v4 for bit proofs.
+const Format = "vergo.certificate/v4"
 
 // Runner is stateless. Use engine.Execute to enforce the request deadline.
 type Runner struct{}

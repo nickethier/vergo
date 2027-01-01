@@ -163,7 +163,7 @@ func TestScope(t *testing.T) {
 	s.Nodes = append(s.Nodes, logic.Node{Op: logic.Const, Sort: logic.Bool, Value: 1}, logic.Node{Op: logic.Eq, Sort: logic.Bool, Args: []uint32{0, 2}})
 	s.Assumptions = []uint32{0}
 	s.Conclusion = 3
-	exercise(t, request("conditional", goal(t, s)), engine.Unknown)
+	exercise(t, request("conditional", goal(t, s)), engine.Candidate)
 }
 
 func TestLongChain(t *testing.T) {
