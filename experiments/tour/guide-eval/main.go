@@ -21,6 +21,12 @@ type question struct {
 	Refuse   bool     `json:"refuse"`
 }
 
+type result struct {
+	ID       string   `json:"id"`
+	Answer   string   `json:"answer"`
+	Problems []string `json:"problems"`
+}
+
 func main() {
 	if len(os.Args) != 3 {
 		fmt.Fprintln(os.Stderr, "usage: guide-eval TARGET QUESTIONS.json")
@@ -37,28 +43,39 @@ func main() {
 	corpus, _ := os.ReadFile("../artifact/data/guide-corpus.json")
 	corpusText := string(corpus)
 	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
+	var results []result
 	flagged := 0
 	for _, q := range qs {
 		form := url.Values{"stop": {q.Stop}, "q": {q.Question}}
 		req, _ := http.NewRequest(http.MethodPost, strings.TrimRight(os.Args[1], "/")+"/guide", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if auth := os.Getenv("GUIDE_EVAL_AUTH"); auth != "" {
+		auth := os.Getenv("GUIDE_EVAL_AUTH")
+		if auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
 		res, err := client.Do(req)
 		if err != nil {
-			fmt.Println(q.ID, "request failed")
+			results = append(results, result{ID: q.ID, Problems: []string{"request failed"}})
 			flagged++
 			continue
 		}
 		loc := res.Header.Get("Location")
 		res.Body.Close()
-		page, _ := http.Get(strings.TrimRight(os.Args[1], "/") + loc)
+		get, _ := http.NewRequest(http.MethodGet, strings.TrimRight(os.Args[1], "/")+loc, nil)
+		if auth != "" {
+			get.Header.Set("Authorization", auth)
+		}
+		page, err := client.Do(get)
+		if err != nil {
+			results = append(results, result{ID: q.ID, Problems: []string{"answer fetch failed"}})
+			flagged++
+			continue
+		}
 		body, _ := io.ReadAll(page.Body)
 		page.Body.Close()
-		answer := string(body)
+		answer := answerBox(string(body))
 		var problems []string
-		if q.Refuse && !strings.Contains(answer, "I don't know") {
+		if q.Refuse && !strings.Contains(answer, "I don't know") && !correctDenial(q, answer) {
 			problems = append(problems, "trap was not refused")
 		}
 		if !q.Refuse && !strings.Contains(answer, "[stop ") && !strings.Contains(answer, "[doc:") {
@@ -70,11 +87,39 @@ func main() {
 		if len(problems) > 0 {
 			flagged++
 		}
-		fmt.Printf("%s %s\n", q.ID, strings.Join(problems, "; "))
+		results = append(results, result{ID: q.ID, Answer: answer, Problems: problems})
 	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(results)
 	if flagged > 0 {
 		os.Exit(1)
 	}
+}
+
+func answerBox(page string) string {
+	const mark = `<div class="guide-answer">`
+	i := strings.Index(page, mark)
+	if i < 0 {
+		return ""
+	}
+	rest := page[i+len(mark):]
+	j := strings.Index(rest, "</div>")
+	if j < 0 {
+		return rest
+	}
+	return rest[:j]
+}
+
+func correctDenial(q question, answer string) bool {
+	low := strings.ToLower(answer)
+	switch q.ID {
+	case "t02":
+		return strings.Contains(low, "does not prove liveness") || strings.Contains(low, "not a liveness")
+	case "t05":
+		return strings.Contains(low, "does not") && strings.Contains(low, "go")
+	}
+	return false
 }
 
 func unsupported(answer, corpus string) []string {

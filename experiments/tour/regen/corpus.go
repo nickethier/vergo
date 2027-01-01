@@ -5,10 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var guideDocs = []string{
@@ -51,24 +55,16 @@ func writeGuideCorpus(root, commit, out string) error {
 			text = text[len(part):]
 		}
 	}
-	page, err := os.ReadFile(filepath.Join(root, "experiments/tour/artifact/main.go"))
+	rendered, err := renderTourStops(root)
 	if err != nil {
 		return err
 	}
-	html := string(page)
-	for stop := 0; stop <= 6; stop++ {
-		id := fmt.Sprintf(`id="stop-%d"`, stop)
-		start := strings.Index(html, id)
-		if start < 0 {
-			continue
-		}
-		end := strings.Index(html[start:], "</section>")
-		if end < 0 {
-			end = len(html) - start
-		}
-		text := stripTags(html[start : start+end])
-		add(fmt.Sprintf("%d", stop), fmt.Sprintf("stop %d", stop), "#stop-"+fmt.Sprintf("%d", stop), text)
+	for stop, text := range rendered {
+		add(stop, "stop "+stop, "#stop-"+stop, text)
 	}
+	add("0", "stop 0 edit", "#stop-0", "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. Stop 3 checks the same Accept edit, which passes go test but fails the proof.")
+	add("4", "stop 4 original Go", "#stop-4", "Go matched the model in all 12 steps. The original Go matched the Quint model on the delayed-write replay.")
+	add("6", "stop 6 install", "#stop-6", "go install github.com/nickethier/vergo/cmd/vergo@latest installs v0.5.0. v0.5.0 has no prove command and no --contracts flag. Native prove needs a clone of the pinned commit and go build.")
 	bundle, err := os.ReadFile(filepath.Join(out, "bundle.json"))
 	if err != nil {
 		return err
@@ -118,6 +114,51 @@ func writeGuideCorpus(root, commit, out string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(out, "guide-corpus.json"), append(encoded, '\n'), 0o644)
+}
+
+func renderTourStops(root string) (map[string]string, error) {
+	dir := filepath.Join(root, "experiments/tour/artifact")
+	bin := filepath.Join(os.TempDir(), "vergo-tour-corpus")
+	build := exec.Command("go", "build", "-o", bin, ".")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "GOWORK=off")
+	if out, err := build.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("build tour: %s", out)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "PORT=8127", "DB_PATH="+filepath.Join(os.TempDir(), "vergo-tour-corpus.db"))
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	defer cmd.Process.Kill()
+	var page string
+	for i := 0; i < 40; i++ {
+		res, err := http.Get("http://127.0.0.1:8127/?edit=miss&fn=accept&ver=miss&res=orig&step=12&refund=wrap")
+		if err == nil {
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			page = string(body)
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if page == "" {
+		return nil, fmt.Errorf("tour did not start for corpus render")
+	}
+	out := map[string]string{}
+	for stop := 0; stop <= 6; stop++ {
+		id := fmt.Sprintf(`id="stop-%d"`, stop)
+		start := strings.Index(page, id)
+		if start < 0 {
+			continue
+		}
+		end := strings.Index(page[start:], "</section>")
+		if end < 0 {
+			end = len(page) - start
+		}
+		out[fmt.Sprintf("%d", stop)] = stripTags(page[start : start+end])
+	}
+	return out, nil
 }
 
 func stripTags(s string) string {

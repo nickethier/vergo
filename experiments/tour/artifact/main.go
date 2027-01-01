@@ -291,6 +291,7 @@ func main() {
 	mux.HandleFunc("POST /checker", checker)
 	mux.HandleFunc("POST /guide", guideAskPost)
 	mux.HandleFunc("POST /guide/explain", guideExplainPost)
+	mux.HandleFunc("GET /guide/models", guideModels)
 	mux.HandleFunc("GET /checker", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?cert="+url.QueryEscape(r.URL.Query().Get("cert"))+"#checker-steps", http.StatusSeeOther)
 	})
