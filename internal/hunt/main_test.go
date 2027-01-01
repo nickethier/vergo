@@ -215,7 +215,7 @@ func TestPackages(t *testing.T) {
 
 // Keep each group within the per-test time budget on both Go versions.
 func TestPackagesMore(t *testing.T) {
-	comparePackages(t, []string{"parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks", "combined", "lentables", "owntables", "options", "clones", "fills", "extremes", "copies", "schedules", "returned", "branches", "helpers", "chained", "joined", "heldmaps"})
+	comparePackages(t, []string{"parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks", "combined", "lentables", "owntables", "options", "clones", "fills", "extremes", "copies", "schedules", "returned", "branches", "helpers", "chained", "joined", "heldmaps", "innermaps"})
 }
 
 func comparePackages(t *testing.T, names []string) {
