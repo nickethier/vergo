@@ -39,9 +39,12 @@ func Implementations(ctx context.Context, dir string, sel mc.Selection) (*Modula
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		p, err := extractScalar(src, t)
+		p, err := extractProgram(src, t)
 		if err != nil {
 			return nil, err
+		}
+		if !p.TotalScalarHelper() {
+			return nil, fmt.Errorf("%v: need a total scalar program without implicit assumptions", t)
 		}
 		if err := plan.implementation(g, p, reg[t]); err != nil {
 			return nil, fmt.Errorf("%s: %w", name(p), err)
@@ -80,7 +83,7 @@ func reviewedTargets(reg mc.Registry, g *generator) ([]mc.Target, error) {
 	return targets, nil
 }
 
-func extractScalar(src mc.Source, t mc.Target) (*core.Program, error) {
+func extractProgram(src mc.Source, t mc.Target) (*core.Program, error) {
 	var pkg *packages.Package
 	for v := range packages.Postorder(slices.Concat(src.Packages, src.Dependencies)) {
 		if v.ForTest == "" && v.PkgPath == t.Package {
@@ -95,7 +98,7 @@ func extractScalar(src mc.Source, t mc.Target) (*core.Program, error) {
 	if err := core.Validate(p); err != nil {
 		return nil, err
 	}
-	if p.Package != t.Package || p.Function != t.Name || len(p.TypeArgs) != 0 || !p.TotalScalarHelper() || len(core.ModelAssumptions([]*core.Program{p})) != 0 {
+	if p.Package != t.Package || p.Function != t.Name || len(p.TypeArgs) != 0 || p.Erased != 0 || p.NonNilInputs || p.FailureState || p.Recursive || len(p.Unknown) > 0 || len(p.Variables) > 0 || len(core.ModelAssumptions([]*core.Program{p})) != 0 {
 		return nil, fmt.Errorf("%v: need a total scalar program without implicit assumptions", t)
 	}
 	return p, nil

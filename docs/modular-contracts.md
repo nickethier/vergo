@@ -159,3 +159,9 @@ The scalar pilot admits acyclic, single-result, total programs with no implicit 
 
 [Domain checks](../internal/condition/domain.go) disclose witnesses, exhaustive emptiness or an inconclusive search. A proved implication with an empty domain gives no useful coverage. Run the [experimental Lean audit](../internal/modaudit/audit_modular.go) with
 `VERGO_L3=1 go test ./internal/modaudit`. It regenerates the plan, then checks distinct claims in dependency order. It cannot issue a production receipt.
+
+## Caller checks and replay
+
+[Callers](../internal/condition/callers.go) starts an unannotated caller with no assumptions. It binds each required clause to the evaluated arguments under the current path. A discarded result still has a check. An explicit panic after the call keeps earlier obligations. Unsupported partial argument computations block generation. There is no claim of coverage for a blocked build.
+
+[AuditCallers](../internal/modaudit/caller.go) regenerates and checks the closure using Lean. [Confirm](../internal/modreplay/confirm.go) tests a candidate direct violation against trusted native Go source. It checks the falsified implication, instruments one function operand in a temporary overlay and checks the observed arguments against the same requirement. It executes package initialization and caller code. Do this only with trusted packages. A stale site, multiple observations, an unobserved call or mismatched clause cannot confirm a violation.
