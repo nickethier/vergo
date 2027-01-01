@@ -230,6 +230,9 @@ func leanBatch(library, dir, name string, ms []*model, probes map[*model][]probe
 			var i, j int
 			if n, _ := fmt.Sscanf(text[at:], "@%d %d ", &i, &j); n == 2 && i < len(ms) && j < len(probes[ms[i]]) {
 				got := strings.SplitN(text[at:], " ", 3)[2]
+				if ms[i].route == "rule" && ms[i].program.Writable {
+					got, _, _ = strings.Cut(got, " ") // The list that the rule changed follows its result.
+				}
 				seen[[2]int{i, j}] = true
 				ms[i].observed(probes[ms[i]][j], "lean", got)
 				continue

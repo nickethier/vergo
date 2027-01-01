@@ -169,6 +169,44 @@ func TestLean(t *testing.T) {
 	}
 }
 
+// Lean returns the list that a rule changed after the result of the rule.
+func TestChangedListInLean(t *testing.T) {
+	if _, err := exec.LookPath(lean.Command()); err != nil {
+		t.Skip("lean is not on PATH")
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module example.com/changed\n\ngo 1.26\n",
+		"a.go": `package changed
+
+type holder struct{ list []byte }
+
+func First(xs []byte) byte { h := &holder{list: xs}; h.list[0] = 3; return xs[0] }
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms, err := (hunt{inputs: 6, leanInputs: 4, jobs: 2, seed: 1}).compare(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	for _, m := range ms {
+		if m.refused != "" {
+			continue
+		}
+		changed = changed || m.route == "rule" && m.program.Writable
+		if m.equal["lean"] == 0 || len(m.wrong) != 0 || m.leanError != "" {
+			t.Errorf("%s/%s: %d equal calls in Lean, %v wrong %s", m.platform, m.route, m.equal["lean"], m.wrong, m.leanError)
+		}
+	}
+	if !changed {
+		t.Error("no model of a rule returns a changed list")
+	}
+}
+
 // These packages have the code of wrong models that Vergo had, and functions that
 // probes for wrong models tried without finding one. Lean runs them every night.
 func TestPackages(t *testing.T) {
@@ -177,7 +215,7 @@ func TestPackages(t *testing.T) {
 
 // Keep each group within the per-test time budget on both Go versions.
 func TestPackagesMore(t *testing.T) {
-	comparePackages(t, []string{"parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks", "combined", "lentables", "owntables", "options", "clones", "fills", "extremes", "copies", "schedules", "returned", "branches", "helpers", "chained", "joined"})
+	comparePackages(t, []string{"parsers", "cursors", "aliases", "offsets", "registries", "lent", "nested", "logs", "mixes", "parts", "desks", "handed", "lentout", "blocks", "combined", "lentables", "owntables", "options", "clones", "fills", "extremes", "copies", "schedules", "returned", "branches", "helpers", "chained", "joined", "heldmaps"})
 }
 
 func comparePackages(t *testing.T, names []string) {
