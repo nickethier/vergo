@@ -68,7 +68,33 @@ go test ./internal/certificate -run '^$' -bench BenchmarkCheck -benchmem -bencht
 
 ## L5 · Produce candidates
 
-Start with deterministic matching from the conclusion backwards. Search for a matching assumption or decompose equality and try the rules above in a fixed order. Bound transitivity search and memoize visited pairs. Emit only the reachable derivation in premise order. Return unknown on search exhaustion. Keep search, simplifiers, external solvers and cached artifacts outside the checker. A concrete failing assignment follows the witness path.
+The [native runner](../internal/native/native.go) handles one L1 obligation at a time through [engine.Execute](../internal/engine). It uses only Go and returns an untrusted `vergo.certificate/v1` candidate after a separate [L4 check](../internal/certificate/check.go) against the request's expected obligation. Callers must check the exact artifact independently before using it as evidence. A candidate cannot discharge dependencies, change a Lean requirement or establish a source verdict.
+
+Search takes the first exact matching hypothesis. Otherwise an equality starts two paths at its operands. At each step reduce the larger canonical node index by double negation or cancellation. There is at most one applicable reduction at a node, and the target always has a smaller index. Thus the larger index strictly decreases, no pair can repeat and no table of visited pairs is needed. Stop at the first common node. Use transitivity along each path, reverse the right path by symmetry and join them. Identical operands use reflexivity. Only reachable proof steps are emitted. The step budget is checked before expansion. Search is iterative and linear in the size of the validated obligation.
+
+If reduction fails, probe four model assignments in order. Use all zeros, all ones, then alternate maximum values and ones with each parity first. A witness must satisfy every premise and falsify the conclusion. Otherwise an unmatched equality returns unknown and other unsupported conclusions return unsupported. Neither result implies a counterexample. A [test overlay](../internal/native/native_test.go) replays the overflow witness (255, 1) directly against the original unconditional Go rule. General witness replay still belongs to the source adapter.
+
+### Coverage and cost
+
+The [six scalar rules](../internal/proofbench/testdata/scalar/scalar_test.go) come from a regenerated L2 plan. The extra control AddZero asks whether x + 0 equals x. This identity needs a rule outside the current calculus. Three scalar rules yielded checked candidates. The comparison and guarded branch have no matching inference rule.
+
+| Goal | Attempt | Search (ns) | Check (ns) | Wall (ns) | Certificate bytes |
+|---|---|---:|---:|---:|---:|
+| RuleInverse | candidate | 918 | 1752 | 10810 | 72 |
+| RuleMax | unsupported | 3061 | — | 7110 | — |
+| RuleGuarded | unsupported | 2500 | — | 4773 | — |
+| RuleOverflow | witness | 1023 | — | 3502 | — |
+| RuleInverse64 | candidate | 1280 | 938 | 5526 | 72 |
+| RuleFlip | candidate | 1474 | 896 | 4935 | 72 |
+| AddZero | unknown | 2250 | — | 8467 | — |
+
+Times are medians of three runs on a shared Linux amd64 AMD EPYC 9V74 host with Go 1.26.12. Search includes encoding or the model probes. Check runs the independent checker on the same bytes. Wall measures the full dispatcher call including deadline creation, validation and candidate checking. The columns use separate trials. They exclude plan generation and Go replay. Host contention can dominate differences between these small goals.
+
+```sh
+go test -count=1 ./internal/native
+go test -race ./internal/native
+go test ./internal/native -run '^$' -bench BenchmarkNative -benchtime=300ms -count=3
+```
 
 ## L6 · Replay in Lean
 
