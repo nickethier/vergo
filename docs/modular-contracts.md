@@ -231,3 +231,13 @@ For each safety check, [Suggest](../internal/condition/advice.go) preserves the 
 ## Pilot measurements
 
 On Linux amd64 with Go 1.27.5 and Lean 4.22.0, one CLI run took 31.4 seconds for unfolded quota verification and 23.3 seconds for its four bridges and six local claims. All passed. The three-level chain passed with three bridges and seven local claims in 20.0 seconds. Trusted sampling and replay of the four known violations took 25.2 seconds. These are individual runs on small fixtures. They do not predict performance on a larger module.
+
+## Loop and storage models
+
+MC9b connects the experimental [state checks](../internal/modstate/contract.go) to N5 and N6. This is a model-only interface. The scalar CLI still blocks local markers and unsupported storage. No receipt, general mutable-source verdict or generic summary follows from these checks.
+
+The [local fixture](../internal/modstate/testdata/local/local.go) places a guarded Invariant and Assert at the start of each visited range body. The header permits the end index. The body invariant only applies to visited elements. The [obligations](../internal/modstate/local_goals.go) cover initiation, the asserted bound, exit, back edges, progress and a per-iteration requirement after a possible continue. The supported call is a typed, read-only identity helper with a reviewed external requirement. Removing its guard leaves the zero element as a counterexample. Run `VERGO_L3=1 go test ./internal/modaudit -run TestLocalObligations` to audit the guarded case.
+
+[BindLoop](../internal/modstate/loop.go) checks the complete reviewed Sum or Contains graph and exact induction theorem bytes. The theorem and remaining range obligations still require independent audit. [ReceiverCheck and Storage](../internal/modstate/storage.go) use explicit frames and versioned physical cells. Old reads the original symbolic entry heap. An intervening write invalidates facts about that cell through every alias, even if the bits did not change. Tests cover Withdraw after a fee and overlapping slice views.
+
+Hold source, receiver allocation, frame, path assumptions and approved model inputs independently of the proposed checks. These narrow schemas reject unsupported effects and do not derive arbitrary traces from Go. Require a separate soundness review before expanding to general mutation or recursion.

@@ -60,7 +60,7 @@ In test files, `ContractF` defaults to the package function `F`. A leading `c.Fo
 | [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose [coverage and diagnostics](modular-contracts.md#using-the-pilot) and check the scalar pilot in CI | MC2, MC6 |
 | [MC8 #431](https://github.com/nickethier/vergo/issues/431) | [Bind incremental evidence and review production readiness](modular-contracts.md#incremental-evidence-and-production-review) | MC7, L7 |
 | [MC9a #432](https://github.com/nickethier/vergo/issues/432) | Generate [implicit Go safety obligations](modular-contracts.md#operation-safety) at execution sites | MC5, L8 for storage |
-| [MC9b #433](https://github.com/nickethier/vergo/issues/433) | Extend contracts to loops and mutable state using L8 | MC6, MC9a, L8 |
+| [MC9b #433](https://github.com/nickethier/vergo/issues/433) | Bind [reviewed loop and storage models](modular-contracts.md#loop-and-storage-models) to L8, N5 and N6 | MC6, MC9a, L8 |
 | [MC10 #434](https://github.com/nickethier/vergo/issues/434) | [Suggest sufficient preconditions](modular-contracts.md#advisory-preconditions) without changing verification | MC9a |
 
 Extend L2’s path-sensitive checks from reviewed predicates in selected rules to production function roots. Preserve every site even when claims share an ID. A caller may use a checked guarantee only after proving its preconditions at that site. Require audited Lean evidence across the complete pilot plan. L6 is needed for exact native replay. Keep experimental results outside production receipts and inferred conditions out of assumptions.

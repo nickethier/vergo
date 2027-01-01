@@ -20,6 +20,8 @@ Use `status --contracts --safety` for an independent operation inventory, or `ve
 
 Use `status --contracts --suggest` for advisory safety conditions. Discuss local guards and affected callers before proposing changes. Only the user decides which conditions to adopt.
 
+Local range markers and versioned storage checks are experimental model interfaces only. The scalar CLI does not verify general loops, arbitrary mutation or recursive summaries.
+
 ## Who owns what
 
 **The person owns what must be true. You own getting there, and saying honestly how far you got.**
