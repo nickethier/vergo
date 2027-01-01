@@ -147,6 +147,6 @@ Run the fixture and declaration checks with
 
 ## Caller coverage
 
-[DiscoverCalls](../internal/modcontract/inventory.go) examines source and SSA in the selected caller packages, including functions without declarations. Exported targets have a boundary outside this scope. A test variant contributes additional callers only when requested. Lexical paths explain diagnostics. They never provide assumptions for proofs.
+[DiscoverCalls](../internal/modcontract/inventory.go) examines source and SSA in the selected caller packages, including functions without declarations. Exported targets have a boundary outside this scope. A test variant contributes additional callers only when requested. Passing or storing a target as a value is a gap, because code outside the selection can call it. Lexical paths explain diagnostics. They never provide assumptions for proofs.
 
 [Reconcile](../internal/modcontract/reconcile.go) repeats discovery and maps physical call positions to ordered checks in freshly extracted scalar programs. It retains local site numbers and distinct expansion paths. The quota fixture has nine direct sites and a tenth occurrence through Guarded calling Left. Missing sites, unsupported signatures, changed selections and discovery gaps prevent a complete coverage result. This is a structural check. Verification still requires independent program regeneration and proof of each reached obligation.
