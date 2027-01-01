@@ -263,7 +263,7 @@ func main() {
 	})
 	mux.HandleFunc("POST /checker", checker)
 	mux.HandleFunc("GET /checker", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/?cert="+url.QueryEscape(r.URL.Query().Get("cert"))+"#checker-result", http.StatusSeeOther)
+		http.Redirect(w, r, "/?cert="+url.QueryEscape(r.URL.Query().Get("cert"))+"#checker-steps", http.StatusSeeOther)
 	})
 
 	port := os.Getenv("PORT")
@@ -378,7 +378,7 @@ func checker(w http.ResponseWriter, r *http.Request) {
 			cert = action
 		}
 	}
-	http.Redirect(w, r, "/?cert="+url.QueryEscape(cert)+"#checker-result", http.StatusSeeOther)
+	http.Redirect(w, r, "/?cert="+url.QueryEscape(cert)+"#checker-steps", http.StatusSeeOther)
 }
 
 func liveCheck(which string) (bool, string) {
@@ -890,11 +890,11 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 		drawn++
 		y := yOf(ar.at)
 		fmt.Fprintf(&b, `<line class="msg m%d" x1="%d" y1="%d" x2="%d" y2="%d"/>`, drawn, ar.from, y, ar.to, y)
-		fmt.Fprintf(&b, `<text class="lbl" x="%d" y="%d" text-anchor="middle">%s</text>`, (ar.from+ar.to)/2, y-5, ar.label)
+		fmt.Fprintf(&b, `<text class="lbl m%d" x="%d" y="%d" text-anchor="middle">%s</text>`, drawn, (ar.from+ar.to)/2, y-5, ar.label)
 	}
 	if step >= 4 {
 		y1 := yOf(4)
-		fmt.Fprintf(&b, `<text class="lbl" x="%d" y="%d">packet 3 leaves</text>`, clientA+8, y1-5)
+		fmt.Fprintf(&b, `<text class="lbl packet" x="%d" y="%d">packet 3 leaves</text>`, clientA+8, y1-5)
 		end := step
 		if end > 12 {
 			end = 12
@@ -908,8 +908,8 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 	}
 	if step >= 6 {
 		y := yOf(6)
-		fmt.Fprintf(&b, `<line class="now" x1="24" y1="%d" x2="%d" y2="%d"/>`, y, width-16, y)
-		fmt.Fprintf(&b, `<text class="lbl" x="28" y="%d">lease expires</text>`, y-5)
+		fmt.Fprintf(&b, `<line class="now lease" x1="24" y1="%d" x2="%d" y2="%d"/>`, y, width-16, y)
+		fmt.Fprintf(&b, `<text class="lbl lease" x="28" y="%d">lease expires</text>`, y-5)
 	}
 	if step >= 12 {
 		y := yOf(12)
@@ -924,7 +924,7 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 	}
 	y := yOf(step)
 	fmt.Fprintf(&b, `<line class="now" x1="16" y1="%d" x2="%d" y2="%d"/>`, y+10, width-12, y+10)
-	fmt.Fprintf(&b, `<text class="lbl" x="%d" y="%d">step %d</text>`, width-62, y+22, step)
+	fmt.Fprintf(&b, `<text class="lbl step" x="%d" y="%d">step %d</text>`, width-62, y+22, step)
 	b.WriteString(`</svg>`)
 	return template.HTML(b.String())
 }
@@ -1420,6 +1420,10 @@ const pageHTML = `<!doctype html>
 <h2>Test the order of events across nodes</h2></div></div>
 <p>Distributed bugs happen between functions: a packet sits in the network while a lease expires, a second client takes over, and the stale write arrives late. A Quint model is a short state machine of allowed events. vergo replays those events against the real Go code and stops at the first step where code and model disagree.</p>
 <p>Start at step 12 to see the delayed write arrive. Client A acquires token 1 and sends a write that stalls. Two clock ticks expire A's lease. Client B acquires token 2 and writes. Then A's delayed write arrives.</p>
+<p class="row anchor" id="trace-controls">
+<a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" {{if eq .Res "orig"}}aria-current="true"{{end}} href="/?res=orig&amp;step={{.Step}}#trace-controls">Original Go resource</a>
+<a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" {{if eq .Res "bug"}}aria-current="true"{{end}} href="/?res=bug&amp;step={{.Step}}#trace-controls">Buggy Go (Accept always true)</a>
+</p>
 <div class="split">
 <div>
 <p class="small">Real Go resource handler (Protect in lease.go) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
@@ -1427,10 +1431,6 @@ const pageHTML = `<!doctype html>
 <p class="small">Quint model rule (fencing.qnt) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
 <figure class="code quint"><figcaption><span class="lang">Quint</span> · fencing.qnt</figcaption><pre>{{tint (index .Excerpt "accepts").Text "quint"}}</pre></figure>
 <p>Keep the Quint model fixed. Swap the real Go resource between the original code and a buggy copy.</p>
-<p class="row anchor" id="trace-controls">
-<a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" {{if eq .Res "orig"}}aria-current="true"{{end}} href="/?res=orig&amp;step={{.Step}}#timeline">Original Go resource</a>
-<a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" {{if eq .Res "bug"}}aria-current="true"{{end}} href="/?res=bug&amp;step={{.Step}}#timeline">Buggy Go (Accept always true)</a>
-</p>
 {{if eq .Res "bug"}}
 <p>Showing the buggy Go resource at step {{.Step}}. The diagram and the comparison below are that replay.</p>
 {{else}}
@@ -1453,11 +1453,11 @@ const pageHTML = `<!doctype html>
 <button class="btn secondary replay" type="button" data-replay="timeline">Replay</button>
 {{.Diagram}}
 <ol class="phone-diagram {{if ge .Step 12}}arrive-step{{end}}">
-<li>Step {{.Step}}: {{stepLabel .Step}}.</li>
-{{if ge .Step 4}}<li>Packet 3 left client A at step 4{{if lt .Step 12}} and is still delayed{{end}}.</li>{{end}}
-{{if ge .Step 6}}<li>A's lease expired at step 6.</li>{{end}}
-{{if ge .Step 11}}<li>B's write arrived at step 11.</li>{{end}}
-{{if ge .Step 12}}<li>{{if and (eq .Res "bug") (not .RowsMatch)}}Packet 3 arrived and the buggy Go accepted it.{{else}}Packet 3 arrived and the original Go rejected it.{{end}}</li>{{end}}
+<li class="ev-step">Step {{.Step}}: {{stepLabel .Step}}.</li>
+{{if ge .Step 4}}<li class="ev-packet">Packet 3 left client A at step 4{{if lt .Step 12}} and is still delayed{{end}}.</li>{{end}}
+{{if ge .Step 6}}<li class="ev-lease">A's lease expired at step 6.</li>{{end}}
+{{if ge .Step 11}}<li class="ev-b">B's write arrived at step 11.</li>{{end}}
+{{if ge .Step 12}}<li class="ev-verdict">{{if and (eq .Res "bug") (not .RowsMatch)}}Packet 3 arrived and the buggy Go accepted it.{{else}}Packet 3 arrived and the original Go rejected it.{{end}}</li>{{end}}
 </ol>
 <details><summary>Text list of the same steps</summary>
 <div class="lanes">
@@ -1577,7 +1577,7 @@ const pageHTML = `<!doctype html>
 {{end}}
 </details>
 </div>
-<div class="card">
+<div class="card anchor" id="checker-steps">
 <p class="small">A step is one checked inference. Node numbers name expressions in the recorded obligation below. The names x and y are the two inputs of the Add64 example.</p>
 {{if .Obligation}}<figure class="code json"><figcaption><span class="lang">Obligation</span> · numbered expressions</figcaption><pre>{{tint .Obligation "out"}}</pre></figure>{{end}}
 {{if .Checked}}<button class="btn secondary replay" type="button" data-replay="checker">Replay</button>{{end}}
@@ -1707,7 +1707,7 @@ vergo verify</pre>
   document.querySelectorAll('section[id]').forEach(s => nav.observe(s));
   document.querySelectorAll('.stops a').forEach(a => a.addEventListener('click', () => root.classList.add('smooth')));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const start = el => { el.classList.remove('seen'); void el.offsetWidth; el.classList.add('seen'); };
+  const start = el => { el.classList.remove('seen'); el.getBoundingClientRect(); el.classList.add('seen'); };
   const groups = [...document.querySelectorAll('.watch, .seq, .cert-walk, .phone-diagram.arrive-step')];
   const play = new IntersectionObserver(es => {
     for (const e of es) if (e.isIntersecting && e.intersectionRatio >= 0.33) {
@@ -1721,10 +1721,11 @@ vergo verify</pre>
     if (btn.dataset.replay === 'timeline') document.querySelectorAll('.seq, .phone-diagram.arrive-step').forEach(start);
     else {
       const walk = document.querySelector('.cert-walk');
+      const results = [...document.querySelectorAll('.check-result')];
+      results.forEach(el => { el.classList.remove('seen'); el.classList.add('hold'); });
       if (walk) start(walk);
-      document.querySelectorAll('.check-result').forEach(el => { el.classList.remove('seen'); });
-      const wait = walk ? walk.querySelectorAll('li').length * 300 : 0;
-      setTimeout(() => document.querySelectorAll('.check-result').forEach(start), wait);
+      const wait = walk ? (walk.querySelectorAll('li').length * 300 + 300) : 0;
+      setTimeout(() => results.forEach(el => { el.classList.remove('hold'); start(el); }), wait);
     }
   }));
 })();
