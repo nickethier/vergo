@@ -40,6 +40,8 @@ Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-i
 | [N7 #450](https://github.com/nickethier/vergo/issues/450) | Integrate native verification policies and receipts | N3, N4, N6 |
 | [N8 #451](https://github.com/nickethier/vergo/issues/451) | Reuse source analysis and recheck affected dependencies | N7 |
 
+[N5 storage coverage and gaps](design/logical-verification.md#n5-structured-storage) include the shop state and account controls.
+
 ### Modular contracts
 
 [Implementation tracker #422](https://github.com/nickethier/vergo/issues/422) consolidates [discussion #384](https://github.com/nickethier/vergo/discussions/384). The proposed pilot checks one function’s guarantees and every reached direct call in the selected build. A caller needs no authored rule. Keep rules for independent properties and Quint models for event sequences.

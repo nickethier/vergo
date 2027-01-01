@@ -366,6 +366,12 @@ The [review gate](../../internal/proofbench/service/review.go) binds the exact b
 
 Both loops read only a nonempty suffix and strictly decrease its length on every continuing step. The Lean kernel checks the universal theorems and concrete equalities. Each feature's `checked` theorem and the shared slice theorem undergo the existing axiom audit.
 
+### N5 structured storage
+
+The [storage model](../../internal/structured/view.go) associates views with an explicit allocation, offset, length and capacity. Copying an array creates independent storage. Copying a slice keeps the backing identity. Bounds and writable locations are checked before a transition. The symbolic receiver model checks each of the three Withdraw exits, including preservation of untouched fields. Range obligations cover non-nil storage, physical bounds and non-wrapping arithmetic at both 32 and 64 bits.
+
+The shop controls compare 9 State and 81 Withdraw cases with compiled Go, the core interpreter and audited Lean. These are finite comparisons. Overlap and array copy tests exercise the view model directly. The implementation covers flat layouts and the reviewed receiver paths. Arbitrary heaps, pointer graphs and general source lowering stay outside the scalar receipt boundary.
+
 ### Coverage and costs
 
 Run on linux/amd64 with Lean 4.22.0. Setting the flag makes a missing Lean installation an error. With Lean on PATH the comparison also runs in the normal suite.
