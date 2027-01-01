@@ -1,7 +1,6 @@
 package logic
 
-// Reserved N1 vocabulary. Admission requires the matching codec, evaluator
-// and backend support. Signed words store their two's-complement bit pattern.
+// N1 vocabulary. Signed words store their two's-complement bit pattern.
 const ExtendedVersion = 2
 const (
 	BV16 Sort = BV64 + 1 + iota
@@ -40,3 +39,10 @@ func (s Sort) Bits() int {
 	return 0
 }
 func (s Sort) Signed() bool { return s >= I8 && s <= I64 }
+
+func (s Sort) accepts(v uint64) bool {
+	if s == Bool {
+		return v <= 1
+	}
+	return s.Bits() != 0 && v>>s.Bits() == 0
+}

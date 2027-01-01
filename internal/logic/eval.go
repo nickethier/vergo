@@ -13,7 +13,7 @@ func (o *Obligation) Eval(inputs []uint64) (bool, error) {
 		return false, fmt.Errorf("got %d inputs, want %d", len(inputs), len(s.Inputs))
 	}
 	for i, sort := range s.Inputs {
-		if (sort == Bool && inputs[i] > 1) || (sort == BV8 && inputs[i] > 255) {
+		if !sort.accepts(inputs[i]) {
 			return false, fmt.Errorf("input %d out of range", i)
 		}
 	}
@@ -32,10 +32,41 @@ func (o *Obligation) Eval(inputs []uint64) (bool, error) {
 			values[i] = values[a[0]] + values[a[1]]
 		case Sub:
 			values[i] = values[a[0]] - values[a[1]]
-		case Lt:
-			values[i] = truth(values[a[0]] < values[a[1]])
-		case Le:
-			values[i] = truth(values[a[0]] <= values[a[1]])
+		case Mul:
+			values[i] = values[a[0]] * values[a[1]]
+		case BitAnd, And:
+			values[i] = values[a[0]] & values[a[1]]
+		case BitOr, Or:
+			values[i] = values[a[0]] | values[a[1]]
+		case BitXor:
+			values[i] = values[a[0]] ^ values[a[1]]
+		case BitClear:
+			values[i] = values[a[0]] &^ values[a[1]]
+		case BitNot:
+			values[i] = ^values[a[0]]
+		case Shl:
+			values[i] = values[a[0]] << values[a[1]]
+		case Shr:
+			x, y := values[a[0]], values[a[1]]
+			if n.Sort.Signed() {
+				values[i] = uint64(signExtend(x, n.Sort) >> y)
+			} else {
+				values[i] = x >> y
+			}
+		case Convert:
+			src := s.Nodes[a[0]].Sort
+			values[i] = values[a[0]]
+			if src.Signed() {
+				values[i] = uint64(signExtend(values[i], src))
+			}
+		case Lt, Le:
+			t := s.Nodes[a[0]].Sort
+			x, y := values[a[0]], values[a[1]]
+			less := x < y
+			if t.Signed() {
+				less = signExtend(x, t) < signExtend(y, t)
+			}
+			values[i] = truth(less || n.Op == Le && x == y)
 		case Eq:
 			values[i] = truth(values[a[0]] == values[a[1]])
 		case Not:
@@ -49,8 +80,8 @@ func (o *Obligation) Eval(inputs []uint64) (bool, error) {
 		default:
 			return false, fmt.Errorf("cannot evaluate opcode %d", n.Op)
 		}
-		if n.Sort == BV8 {
-			values[i] &= 255
+		if bits := n.Sort.Bits(); bits != 0 && bits < 64 {
+			values[i] &= (uint64(1) << bits) - 1
 		}
 	}
 	for _, a := range s.Assumptions {
@@ -66,4 +97,9 @@ func truth(b bool) uint64 {
 		return 1
 	}
 	return 0
+}
+
+func signExtend(v uint64, t Sort) int64 {
+	shift := 64 - t.Bits()
+	return int64(v<<shift) >> shift
 }
