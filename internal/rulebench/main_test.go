@@ -201,3 +201,19 @@ func TestPartsHaveEveryRuleOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestNativePart(t *testing.T) {
+	t.Chdir("../..")
+	if err := run(false, "", true, "", "0/3"); err == nil || !strings.Contains(err.Error(), "0/3") {
+		t.Fatalf("expected native part validation, got %v", err)
+	}
+	for _, native := range []bool{true, false} {
+		only := ""
+		if native {
+			only = "^RuleA"
+		}
+		if err := run(false, "", native, only, "1/3"); err == nil || !strings.Contains(err.Error(), "-part needs") {
+			t.Fatalf("unexpected selection error %v", err)
+		}
+	}
+}

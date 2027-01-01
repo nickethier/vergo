@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -165,26 +167,27 @@ func TestHomeMustBeAbsolute(t *testing.T) {
 	}
 }
 
-func TestElanWouldDownload(t *testing.T) {
+func TestResolveElan(t *testing.T) {
 	bin := t.TempDir()
+	t.Setenv("VERGO_HOME", t.TempDir())
+	t.Setenv("PATH", bin)
 	elan, lean := filepath.Join(bin, "elan"), filepath.Join(bin, "lean")
-	list := func(toolchains string) {
+	list := func(body string) {
 		t.Helper()
-		// Anything but a listing would be the download.
-		script := "#!/bin/sh\n[ \"$1 $2\" = 'toolchain list' ] || exit 9\necho '" + toolchains + "'\n"
+		script := "#!/bin/sh\n[ \"$1 $2\" = 'toolchain list' ] || exit 9\n" + body + "\n"
 		if err := os.WriteFile(elan, []byte(script), 0755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	list("leanprover/lean4:v4.9.0 (default)")
-	if ElanWouldDownload(lean) {
-		t.Error("no launcher")
+	list("echo 'leanprover/lean4:v4.9.0 (default)'")
+	if _, err := Resolve(t.Context()); !errors.Is(err, exec.ErrNotFound) {
+		t.Errorf("missing launcher: %v", err)
 	}
 	if err := os.WriteFile(lean, []byte(fakeLean), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if ElanWouldDownload(lean) {
-		t.Error("a real Lean next to elan")
+	if path, err := Resolve(t.Context()); err != nil || path != lean {
+		t.Errorf("standalone Lean next to elan: %s %v", path, err)
 	}
 	if err := os.Remove(lean); err != nil {
 		t.Fatal(err)
@@ -192,11 +195,60 @@ func TestElanWouldDownload(t *testing.T) {
 	if err := os.Symlink("elan", lean); err != nil {
 		t.Fatal(err)
 	}
-	if !ElanWouldDownload(lean) {
-		t.Error("elan without the toolchain")
+	if _, err := Resolve(t.Context()); !errors.Is(err, ErrMissingToolchain) {
+		t.Errorf("missing toolchain: %v", err)
 	}
-	list("leanprover/lean4:v4.9.0 (default)\n" + Toolchain)
-	if ElanWouldDownload(lean) {
-		t.Error("elan with the toolchain")
+	list("exit 7")
+	if _, err := Resolve(t.Context()); err == nil || errors.Is(err, ErrMissingToolchain) {
+		t.Errorf("failed listing: %v", err)
+	}
+	list("echo 'leanprover/lean4:v4.9.0 (default)\n" + Toolchain + "'")
+	if path, err := Resolve(t.Context()); err != nil || path != lean {
+		t.Errorf("installed toolchain: %s %v", path, err)
+	}
+}
+
+func TestPinnedEnvironment(t *testing.T) {
+	t.Setenv("VERGO_HOME", t.TempDir())
+	t.Setenv("LEAN_PATH", "/untrusted")
+	t.Setenv("LEAN_SRC_PATH", "/untrusted")
+	t.Setenv("ELAN_TOOLCHAIN", "other")
+	t.Setenv("ELAN_HOME", "custom")
+	t.Setenv("PWD", "wrong")
+	dir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+set -eu
+[ "$LEAN_PATH" = . ]
+[ -z "${LEAN_SRC_PATH+x}" ]
+[ "$ELAN_TOOLCHAIN" = "` + Toolchain + `" ]
+[ "$ELAN_HOME" = custom ]
+[ "$PWD" != wrong ]
+echo "Lean (version 4.9.0, test)"
+`
+	if err := os.WriteFile(filepath.Join(bin, "lean"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	path, err := Resolve(t.Context())
+	if err != nil || path != filepath.Join(bin, "lean") {
+		t.Fatalf("private installation: %s %v", path, err)
+	}
+	cmd := exec.CommandContext(t.Context(), path, "--version")
+	cmd.Dir, cmd.Env = t.TempDir(), Environment()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("launcher: %v %s", err, out)
+	}
+	if MatchesVersion(string(out)) || MatchesVersion("Lean (version "+Version+"1, test)") {
+		t.Fatal("accepted another version")
+	}
+	if !MatchesVersion("launcher notice\nLean (version " + Version + ", test)") {
+		t.Fatal("rejected pinned Lean")
 	}
 }

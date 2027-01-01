@@ -3,6 +3,8 @@ package lean
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,21 +43,67 @@ func Command() string {
 	return "lean"
 }
 
-// ElanWouldDownload reports whether path is elan's launcher and elan lacks
-// Toolchain. Running the launcher would then start a large download without
-// asking, so callers must not run it.
-func ElanWouldDownload(path string) bool {
+// ErrMissingToolchain means elan would download Lean on first use.
+var ErrMissingToolchain = errors.New("elan does not have Lean " + Version)
+
+// Resolve selects the executable once for a project, including its version
+// query. A launcher must already have the pinned toolchain on disk.
+func Resolve(ctx context.Context) (string, error) {
+	path, err := exec.LookPath(Command())
+	if err != nil {
+		return "", err
+	}
+	if err := checkElan(ctx, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func checkElan(ctx context.Context, path string) error {
 	launcher, err := os.Stat(path)
 	if err != nil {
-		return false
+		return err
 	}
 	// The launcher is elan itself under another name.
 	elan := filepath.Join(filepath.Dir(path), "elan")
 	if st, err := os.Stat(elan); err != nil || !os.SameFile(launcher, st) {
-		return false
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, elan, "toolchain", "list").Output()
-	return err == nil && !slices.Contains(strings.Fields(string(out)), Toolchain)
+	cmd := exec.CommandContext(ctx, elan, "toolchain", "list")
+	cmd.Env = Environment()
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("list installed elan toolchains: %w", err)
+	}
+	if !slices.Contains(strings.Fields(string(out)), Toolchain) {
+		return ErrMissingToolchain
+	}
+	return nil
+}
+
+// Environment restricts Lean imports to the pinned toolchain and the
+// caller's working directory. Keep unrelated settings such as ELAN_HOME.
+func Environment() []string {
+	env := []string{"ELAN_TOOLCHAIN=" + Toolchain, "LEAN_PATH=."}
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "LEAN") && !strings.HasPrefix(v, "ELAN_TOOLCHAIN=") && !strings.HasPrefix(v, "PWD=") {
+			env = append(env, v)
+		}
+	}
+	return env
+}
+
+// MatchesVersion checks the version line, ignoring launcher notices.
+func MatchesVersion(output string) bool {
+	for line := range strings.Lines(output) {
+		if strings.HasPrefix(line, "Lean (version ") {
+			return strings.HasPrefix(line, "Lean (version "+Version+",")
+		}
+	}
+	return false
 }

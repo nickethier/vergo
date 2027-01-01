@@ -156,10 +156,11 @@ func Parallel() int { return min(4, max(1, runtime.NumCPU()-1)) }
 // has a bounded total budget as well as a per-process limit, because it can
 // include independently compiled helper proofs and support modules.
 type project struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	dir    string
-	env    []string
+	ctx      context.Context
+	cancel   context.CancelFunc
+	dir      string
+	launcher string
+	env      []string
 	// left is the rest of the caller's own time limit, if limited is set.
 	limited bool
 	left    time.Duration
@@ -178,12 +179,7 @@ func newProjectIn(ctx context.Context, limit time.Duration) (*project, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &project{dir: dir, env: []string{"ELAN_TOOLCHAIN=leanprover/lean4:v4.22.0", "LEAN_PATH=."}}
-	for _, v := range os.Environ() {
-		if !strings.HasPrefix(v, "LEAN") && !strings.HasPrefix(v, "ELAN_TOOLCHAIN=") && !strings.HasPrefix(v, "PWD=") {
-			p.env = append(p.env, v)
-		}
-	}
+	p := &project{dir: dir, env: lean.Environment()}
 	if limit == 0 {
 		p.ctx, p.cancel = context.WithCancel(ctx)
 	} else {
@@ -223,7 +219,14 @@ func (p *project) run(args ...string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, lean.Command(), args...)
+	if p.launcher == "" {
+		path, err := lean.Resolve(ctx)
+		if err != nil {
+			return "", err
+		}
+		p.launcher = path
+	}
+	cmd := exec.CommandContext(ctx, p.launcher, args...)
 	cmd.Dir = p.dir
 	cmd.Env = p.env
 	// A launcher script can leave a child behind that keeps the output open.
@@ -237,8 +240,8 @@ func (p *project) run(args ...string) (string, error) {
 
 func (p *project) version() (string, error) {
 	version, err := p.run("--version")
-	if err == nil && !strings.Contains(version, "version 4.22.0,") {
-		err = fmt.Errorf("expected Lean 4.22.0, got %s", version)
+	if err == nil && !lean.MatchesVersion(version) {
+		err = fmt.Errorf("expected Lean %s, got %s", lean.Version, version)
 	}
 	return version, err
 }

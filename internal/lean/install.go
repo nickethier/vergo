@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/nickethier/vergo/internal/install"
@@ -87,11 +86,12 @@ func (r Release) Install(ctx context.Context, dir string, progress func(int64)) 
 func runs(ctx context.Context, dir string) error {
 	cmd := exec.CommandContext(ctx, filepath.Join(dir, "bin", "lean"), "--version")
 	cmd.Dir = os.TempDir()
+	cmd.Env = Environment()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("does not run on this machine: %w\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "version "+Version+",") {
+	if !MatchesVersion(string(out)) {
 		return fmt.Errorf("is not %s: %s", Version, out)
 	}
 	return nil
