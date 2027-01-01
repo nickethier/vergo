@@ -54,7 +54,7 @@ func TestCorpus(t *testing.T) {
 	if err := p.Validate(scalar, nil, nil, "."); err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]engine.Status{"RuleInverse": engine.Candidate, "RuleInverse64": engine.Candidate, "RuleFlip": engine.Candidate, "RuleGuarded": engine.Unsupported, "RuleMax": engine.Unsupported, "RuleOverflow": engine.Witness}
+	expected := map[string]engine.Status{"RuleInverse": engine.Candidate, "RuleInverse64": engine.Candidate, "RuleFlip": engine.Candidate, "RuleGuarded": engine.Candidate, "RuleMax": engine.Candidate, "RuleOverflow": engine.Witness}
 	for _, root := range p.Roots() {
 		id := root.Origin.Program
 		name := id[strings.LastIndexByte(id, '.')+1:]
