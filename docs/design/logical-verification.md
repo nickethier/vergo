@@ -86,6 +86,14 @@ A dependency edge requires independent discharge. Inlining grants no callee assu
 
 Run `go test ./internal/condition` for the [differential and rejection tests](../../internal/condition/plan_test.go). The scalar suite compares against the existing core evaluator over every byte pair, both Boolean inputs and 121 pairs at 64-bit boundaries. Neither successful generation nor one checked root establishes the plan.
 
+### N1 word semantics
+
+The [extended codec](../../internal/logic/README.md) preserves all original IDs and selects [version 2](#native-extension-contracts) for extended canonical content. The condition generator resolves int, uint and uintptr using the program target. It handles signed and unsigned 8, 16, 32 and 64 bit arithmetic, multiplication, conversions, bitwise operations and shifts with unsigned counts. It retains both paths of short-circuit Boolean branches, substitutes incoming values together at acyclic joins and charges expansion to the existing work limit. Signed shift counts, partial operations and effects without modeled checks remain unsupported.
+
+[Lean rendering](../../internal/leanengine/render.go) uses bit patterns for words. Comparisons, widening and right shifts consult source signedness. A shift by at least the word width gives zero or sign fill, so rendering caps the count at that width before reduction. The [word comparisons](../../internal/leanengine/words_test.go) check concrete compiled Go results against both evaluation and an audited Lean conjunction. The [lowering tests](../../internal/condition/words_test.go) exercise linux/386 and linux/amd64 semantics.
+
+On the N0 snapshot, ten shop rules reached search after N1. Eight were unsupported by the original prover and two returned unknown. The remaining first blockers were totality or implicit assumptions (638), operations (5), inputs (4), checks (3) and signature matching (1). The scalar controls retained their original outcomes. Lowering alone earns no proof credit.
+
 ## Conformance examples
 
 For [RuleOverflow](../../internal/proofbench/testdata/scalar/scalar_test.go), use two BV8 inputs, empty assumptions and no dependencies. The nodes in order are `arg(0)`, `arg(1)`, `add(0,1)`, `le(0,2)`. The conclusion index is 3. On a 64-bit target the expected ID in hexadecimal is `8b77a30d70e0364f306fdfc521ed51b38938247fe6fae85b3abefa51adb9f913`. Inputs 1 and 255 produce zero after addition and falsify the rule.
@@ -358,6 +366,18 @@ The [review gate](../../internal/proofbench/service/review.go) binds the exact b
 
 Both loops read only a nonempty suffix and strictly decrease its length on every continuing step. The Lean kernel checks the universal theorems and concrete equalities. Each feature's `checked` theorem and the shared slice theorem undergo the existing axiom audit.
 
+### N5 structured storage
+
+The [storage model](../../internal/structured/view.go) associates views with an explicit allocation, offset, length and capacity. Copying an array creates independent storage. Copying a slice keeps the backing identity. Bounds and writable locations are checked before a transition. The symbolic receiver model checks each of the three Withdraw exits, including preservation of untouched fields. Range obligations cover non-nil storage, physical bounds and non-wrapping arithmetic at both 32 and 64 bits.
+
+The shop controls compare 9 State and 81 Withdraw cases with compiled Go, the core interpreter and audited Lean. These are finite comparisons. Overlap and array copy tests exercise the view model directly. The implementation covers flat layouts and the reviewed receiver paths. Arbitrary heaps, pointer graphs and general source lowering stay outside the scalar receipt boundary.
+
+### N6 read-only range induction
+
+The [induction checker](../../internal/induction/plan.go) reconstructs two exact core programs. Sum preserves the accumulator plus the unread suffix sum modulo 2^64. Contains preserves membership across misses and proves a hit on early return, with Go string equality over bytes. Every continuing edge reduces the number of unread elements by one. Only a single read-only slice is admitted. Mutations, alias inputs, reordered phases, missing frame dependencies and alternate exits fail closed.
+
+A successful schema check leaves three range obligations and the matching pinned Lean theorem to discharge. No arbitrary invariant synthesis or scalar receipt is implied. Tests cover 32-bit and 64-bit patterns, plus 24 Sum and 120 Contains observations across compiled Go, interpreted IR and audited Lean.
+
 ### Coverage and costs
 
 Run on linux/amd64 with Lean 4.22.0. Setting the flag makes a missing Lean installation an error. With Lean on PATH the comparison also runs in the normal suite.
@@ -398,3 +418,46 @@ N1 and N2 evolve independently. These reserved tags define their interface. Pars
 - [N1 vocabulary](../../internal/logic/extension.go). Use logic and semantics versions (2,2) exactly when a canonical node or input uses an extended opcode or sort. Otherwise keep (1,1). Encode new word constants at their exact width, big endian. Signed values use the low bits of the two's complement representation. Target-sized integers resolve from the plan width. Comparisons, widening conversions and right shifts use operand signedness. Shifts require an unsigned count, with no masking of large counts. Reject partial operations and unmodeled short-circuit effects. Preserve operand order. The evaluator, Lean proposition and Go comparisons must agree.
 - [N2 vocabulary](../../internal/certificate/format/extension.go). Use certificate version 2 exactly when an extension occurs. Keep existing framing and limits. Identity(a) removes a literal zero from addition or the right of subtraction. Fold(a,b) compares a single v1 operation on literal operands to a same-sort literal. HypEq(a) derives the ordered operands of an equality assumption by index. Congr(a,b) requires identical operator, sort, payload and arity, with exactly one changed operand justified in order by the immediately preceding equality. Fold and Congr take two indices. All new steps derive equality. Retain the exact final goal, reachability and independent replay requirements.
 - Check each extension against the N0 inventory. Test malformed encodings and adversarial references. Producers may return unknown on bounded search exhaustion. Unsupported semantics cannot authorize a check. A replay must reconstruct each inference without calling the Go checker as its decoder.
+
+## Native proof paths
+
+[Proofpath](../../internal/proofpath/path.go) binds additional calculi to the existing expected obligation. Version 3 carries a branch derivation and 4 a propositional proof. The final header field counts payload bytes. Retain the certificate byte ceiling. Each calculus owns a bounded parser, explicitly checks leaves and rejects unused proof data. Replay requires reconstruction of that same derivation. A calculus without replay support cannot satisfy replay policy. A returned assignment must falsify the original implication and remains a model witness until Go reproduction.
+
+For structured and inductive claims, keep storage identity distinct from values. Bind an ordered set of required scalar checks to the source operation. Require non-nil, bounds, alias and frame checks before effects and preserve the pre-state for simultaneous assignment. Unsupported effects block the entire selection. Loop claims require initialization, preservation, safe reads and writes, every exit, and strict decrease on each continuing edge. No path may import a sibling hypothesis or treat a dependency as a premise. Keep these model experiments separate from source receipts until a reviewed source interface exists.
+
+### N3 branch proofs
+
+[Branch search](../../internal/branch) splits a conditional result or comparison operand, visits both arms and checks every leaf against only its own path and the goal assumptions. Each preorder record is a byte tag and a big-endian 32-bit operand. A split names the conditional, with true then false subtrees. Leaves justify truth, reflexivity, a local fact, ordered comparison or an unsigned no-wrap addition under the matched guard. Removing the guard preserves the overflow witness. A signed comparison uses signed order and cannot justify the unsigned addition lemma.
+
+The checker limits the tree to 255 records, depth 32 and 128 initial premises. [Lean replay](../../internal/leanengine/branch.go) reconstructs the cases, motives and leaf justifications from the derivation. The scalar corpus now checks five certificates and produces a model witness for overflow. Max and Guarded each use 15 bytes plus 58 bytes of framing. Run the targeted corpus and replay tests with `go test -count=1 ./internal/branch ./internal/native ./internal/leanengine`.
+
+### N4 bounded bit-vector proofs
+
+After cheaper proof paths, [bitproof](../../internal/bitproof/blast.go) translates scalar operations into Boolean gates over interleaved low-to-high input bits. A reduced ordered decision diagram supplies a v4 proof. The Go checker rebuilds the negated implication from the canonical goal and reconstructs each conjunction by Shannon expansion. Trust includes the shared bit translation, reduction rules and checker. Solver success alone earns no credit. A satisfying assignment must also falsify the original goal under its assumptions in the word evaluator.
+
+Bounds are 512 input bits, 4096 nodes and 2^20 work units. Exhaustion yields no proof. Exact Lean replay excludes v4. Both mode still requires a separate Lean proof. The small-domain tests compare 18 operations on every byte pair. For XOR involution, sample checker medians were 15.58 µs for 608 payload bytes at 8 bits and 111.01 µs for 4640 at 64 bits, plus 58 bytes of framing in each case.
+
+With N1 through N4, 10 of 661 shop rules lower. Seven check, two remain unknown and one has a model witness. The remaining 651 are blocked before search. Five scalar controls check and one has a witness. These are experimental results without production proof credit.
+
+## Scalar rollout boundary
+
+The opt-in scalar path requires an explicit policy. Native checks Go derivations, Lean checks independently, both requires the two checks and replay requires the exact derivation. Missing evidence leaves the plan unresolved. The regular verification and status commands never consume scalar receipts. Only freshly checked complete plans produce scalar records. The receipt includes a hash of the running checker executable, the Go test graph, target and toolchain, selection, semantic manifest, ordered roots, claim identities and origins, policy, artifact identities and applicable Lean environment and audit. Claim IDs cover assumptions and dependencies. Persist no witness as a success. A false source verdict requires an explicit trusted Go execution on an unconditional root.
+
+A process-local analysis session may retain immutable plans, keyed by the current test graph, absolute selection, target and reviewed contract bytes. Each call must enumerate current inputs before and after checking, reject drift, recheck every candidate with the current policy and preserve all roots and origins. Never deserialize a cached plan from an untrusted directory. A change to an imported package invalidates each selecting plan that uses it. The artifact cache still operates at individual obligation granularity.
+
+### N8 analysis sessions
+
+A [session](../../internal/incremental/session.go) retains up to four validated plans in insertion order. Each key binds one selected test graph, selection and reviewed predicates. An edit outside that graph need not invalidate the plan. An imported helper change regenerates the plan, while unaffected obligation artifacts remain eligible for rechecking. No session survives process exit. Hold the checkout stable during a request. Before and after snapshots detect drift but cannot rule out a transient change restored between reads.
+
+Run `VERGO_N8=1 go test -count=1 -v -run '^TestSessionEdits$' ./internal/incremental`. One shared Linux amd64 host running Go 1.26.12 produced these elapsed milliseconds. These single observations illustrate avoided work and variability.
+
+| Edit | Session ms | Clean ms | Reused plan | Rechecked artifacts |
+| --- | ---: | ---: | --- | ---: |
+| Cold | 3393 | 3434 | No | 0 |
+| Unchanged | 384 | 7034 | Yes | 2 |
+| Unrelated package | 866 | 6157 | Yes | 2 |
+| Rule rename | 3968 | 4613 | No | 2 |
+| Imported helper | 3666 | 2953 | No | 1 |
+| Unchanged after edit | 581 | 4153 | Yes | 1 |
+
+All paired verdicts and provenance matched. Changing the helper left one rule unresolved. Go process allocation deltas were about 60–61 MB on hits and 730–732 MB on misses and clean runs. Those figures exclude subprocesses and do not measure resident memory.

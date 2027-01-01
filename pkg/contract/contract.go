@@ -17,3 +17,9 @@ func (C) Requires(condition bool) {}
 
 // Ensures states a guarantee on normal return.
 func (C) Ensures(condition bool) {}
+
+// Assert marks a local obligation in an experimental guarded range block.
+func (C) Assert(condition bool) {}
+
+// Invariant marks a condition at the start of each visited range body.
+func (C) Invariant(condition bool) {}

@@ -21,6 +21,7 @@ import (
 )
 
 var moduleHelp = map[string]string{
+	"prove":    proveHelp,
 	"inspect":  "vergo inspect -target ID -test NAME [--json]\nRuns trusted Go code. Select one manifest test that calls mbt.Run directly. Stops that mbt.Run before replay or generation. Other test code still runs. Reports settings and linked Quint differences without issuing receipts. Use plan for static inspection.",
 	"connect":  "vergo connect -spec FILE -invariant NAME [-module M] [-dir DIR] [-omit a,b] [--json]\nWrite the Go test that connects a Quint model to your code, with one function to fill in for each action of the model, and add both checks to vergo.yaml. Paths are relative to the module root. The test goes beside the nearest Go code above the model unless -dir names another directory. -omit names variables that only the model needs, and the test then does not compare them. Tries random runs of the model first, and writes nothing if they break its invariant. Overwrites nothing.\n\nThe test tries only steps that the model allows. If reserve needs n <= free, no run reserves more, so nobody checks that your code refuses it. Add an action for the refusal, which leaves the state as it is:\n\n  action reserveRefused(n) = all { n > free, free' = free }\n\nIn its handler, call your code and return an error if the code accepts the request.",
 	"temporal": "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental diagnostic for finite models. No verification receipt.",
@@ -73,6 +74,8 @@ func runModule(cmd string, args []string, w io.Writer) error {
 	if slices.ContainsFunc(args, asksForHelp) {
 		human = moduleHelp[cmd]
 		result = map[string]string{"help": human}
+	} else if cmd == "prove" && asJSON && len(args) > 0 && args[0] == "-watch" {
+		return watchScalar(args[1:], os.Stdin, w)
 	} else if cmd == "version" {
 		result, human, err = versionModule(args)
 	} else if cmd == "setup" {
@@ -187,6 +190,8 @@ func dispatchModule(cmd string, args []string, live io.Writer) (result any, huma
 	switch cmd {
 	case "scan":
 		return scanModule(root, args)
+	case "prove":
+		return proveModule(root, args)
 	case "rules":
 		return rulesModule(root, args)
 	case "try":

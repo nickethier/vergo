@@ -155,8 +155,8 @@ func checkGenerated(t *testing.T, a *Adapter) {
 		}
 		n++
 	}
-	if n != 3 {
-		t.Fatalf("expected three L5 candidates, got %d", n)
+	if n != 5 {
+		t.Fatalf("expected five scalar candidates, got %d", n)
 	}
 
 	// Keep the true inverse theorem but damage the proof of its first

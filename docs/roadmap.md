@@ -26,19 +26,21 @@ L6 added certificate replay. L7 rechecks cached scalar artifacts. The L8 experim
 
 ### Native Go proofs
 
-Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-inventory) to measure changes against the full shop corpus and scalar controls. Share obligation identities and caller dependencies with [modular contracts #422](https://github.com/nickethier/vergo/issues/422). Production verification stays on Lean pending N7 review.
+Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-inventory) to measure changes against the full shop corpus and scalar controls. [N1 word semantics](design/logical-verification.md#n1-word-semantics) cover integer widths and acyclic Boolean branches. Share obligation identities and caller dependencies with [modular contracts #422](https://github.com/nickethier/vergo/issues/422). Production verification stays on Lean. Use the opt-in scalar command for N7 evaluation.
 
 | Stage | Deliverable | Requires |
 | --- | --- | --- |
 | [N0 #443](https://github.com/nickethier/vergo/issues/443) | Inventory native lowering, proof coverage and cost | L8 |
 | [N1 #444](https://github.com/nickethier/vergo/issues/444) | Expand integer and Boolean logical IR | N0 |
 | [N2 #445](https://github.com/nickethier/vergo/issues/445) | [Add checked equational reasoning to native proofs](design/logical-verification.md#n2-equational-reasoning) | N0 |
-| [N3 #446](https://github.com/nickethier/vergo/issues/446) | Prove branches, guards and arithmetic bounds | N1, N2 |
-| [N4 #447](https://github.com/nickethier/vergo/issues/447) | Decide finite scalar goals with checked bit-vector proofs | N2 |
+| [N3 #446](https://github.com/nickethier/vergo/issues/446) | [Check branch and guard derivations](design/logical-verification.md#n3-branch-proofs) | N1, N2 |
+| [N4 #447](https://github.com/nickethier/vergo/issues/447) | [Decide finite scalar goals with checked bit-vector proofs](design/logical-verification.md#n4-bounded-bit-vector-proofs) | N2 |
 | [N5 #448](https://github.com/nickethier/vergo/issues/448) | Lower structured values and storage with explicit frames | N1 |
-| [N6 #449](https://github.com/nickethier/vergo/issues/449) | Generate and check inductive loop obligations | N5 |
-| [N7 #450](https://github.com/nickethier/vergo/issues/450) | Integrate native verification policies and receipts | N3, N4, N6 |
-| [N8 #451](https://github.com/nickethier/vergo/issues/451) | Reuse source analysis and recheck affected dependencies | N7 |
+| [N6 #449](https://github.com/nickethier/vergo/issues/449) | [Generate and check inductive loop obligations](design/logical-verification.md#n6-read-only-range-induction) | N5 |
+| [N7 #450](https://github.com/nickethier/vergo/issues/450) | [Integrate native verification policies and receipts](design/logical-verification.md#scalar-rollout-boundary) | N3, N4, N6 |
+| [N8 #451](https://github.com/nickethier/vergo/issues/451) | [Reuse source analysis and recheck affected dependencies](design/logical-verification.md#n8-analysis-sessions) | N7 |
+
+[N5 storage coverage and gaps](design/logical-verification.md#n5-structured-storage) include the shop state and account controls.
 
 ### Modular contracts
 
@@ -51,15 +53,15 @@ In test files, `ContractF` defaults to the package function `F`. A leading `c.Fo
 | [MC0 #423](https://github.com/nickethier/vergo/issues/423) | [Contract semantics, scope and shared fixtures](modular-contracts.md) | L0–L2 |
 | [MC1 #424](https://github.com/nickethier/vergo/issues/424) | [Bind external declarations](modular-contracts.md#which-function-owns-a-contract) to production functions | MC0 |
 | [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support [guarded inline declarations](modular-contracts.md#inline-declarations) and measure compiler impact | MC1 |
-| [MC3 #426](https://github.com/nickethier/vergo/issues/426) | Inventory direct callers and preserve call-site coverage | MC0 |
-| [MC4 #427](https://github.com/nickethier/vergo/issues/427) | Generate scalar implementation roots and check predicate safety | MC1 |
-| [MC5 #428](https://github.com/nickethier/vergo/issues/428) | Check ordinary caller roots and replay violations | MC3, MC4 |
-| [MC6 #429](https://github.com/nickethier/vergo/issues/429) | Reuse checked postconditions across call boundaries | MC5 |
-| [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose coverage, diagnostics and the scalar pilot in CI | MC2, MC6 |
-| [MC8 #431](https://github.com/nickethier/vergo/issues/431) | Bind incremental evidence and review production readiness | MC7, L7 |
-| [MC9a #432](https://github.com/nickethier/vergo/issues/432) | Generate implicit Go safety obligations at execution sites | MC5, L8 for storage |
-| [MC9b #433](https://github.com/nickethier/vergo/issues/433) | Extend contracts to loops and mutable state using L8 | MC6, MC9a, L8 |
-| [MC10 #434](https://github.com/nickethier/vergo/issues/434) | Suggest sufficient preconditions without changing verification | MC9a |
+| [MC3 #426](https://github.com/nickethier/vergo/issues/426) | [Inventory direct callers](modular-contracts.md#caller-coverage) and preserve call-site coverage | MC0 |
+| [MC4 #427](https://github.com/nickethier/vergo/issues/427) | [Generate scalar implementation roots](modular-contracts.md#implementation-checks) and check predicate safety | MC1 |
+| [MC5 #428](https://github.com/nickethier/vergo/issues/428) | [Check ordinary caller roots and replay violations](modular-contracts.md#caller-checks-and-replay) | MC3, MC4 |
+| [MC6 #429](https://github.com/nickethier/vergo/issues/429) | [Reuse checked postconditions](modular-contracts.md#checked-summaries) across call boundaries | MC5 |
+| [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose [coverage and diagnostics](modular-contracts.md#using-the-pilot) and check the scalar pilot in CI | MC2, MC6 |
+| [MC8 #431](https://github.com/nickethier/vergo/issues/431) | [Bind incremental evidence and review production readiness](modular-contracts.md#incremental-evidence-and-production-review) | MC7, L7 |
+| [MC9a #432](https://github.com/nickethier/vergo/issues/432) | Generate [implicit Go safety obligations](modular-contracts.md#operation-safety) at execution sites | MC5, L8 for storage |
+| [MC9b #433](https://github.com/nickethier/vergo/issues/433) | Bind [reviewed loop and storage models](modular-contracts.md#loop-and-storage-models) to L8, N5 and N6 | MC6, MC9a, L8 |
+| [MC10 #434](https://github.com/nickethier/vergo/issues/434) | [Suggest sufficient preconditions](modular-contracts.md#advisory-preconditions) without changing verification | MC9a |
 
 Extend L2’s path-sensitive checks from reviewed predicates in selected rules to production function roots. Preserve every site even when claims share an ID. A caller may use a checked guarantee only after proving its preconditions at that site. Require audited Lean evidence across the complete pilot plan. L6 is needed for exact native replay. Keep experimental results outside production receipts and inferred conditions out of assumptions.
 
