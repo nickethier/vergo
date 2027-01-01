@@ -69,6 +69,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
 .header p { margin: 0; color: var(--muted); font-size: 13px; }
 .stack > * + * { margin-top: 1rem; }
+section[id], details, h2 { scroll-margin-top: 6.5rem; }
 .row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 
@@ -202,8 +203,7 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
   .split, .diagram, .try { grid-template-columns: 1fr; }
 }
 @media (max-width: 30rem) {
-  .roles text { font-size: 22px; }
-  .seq text { font-size: 16px; }
+  section[id], details, h2 { scroll-margin-top: 8.5rem; }
   .stops { flex-wrap: wrap; overflow-x: visible; gap: .45rem .85rem; }
   .verdicts table, .verdicts thead, .verdicts tbody, .verdicts tr, .verdicts th, .verdicts td { display: block; width: 100%; }
   .verdicts thead { display: none; }
@@ -221,13 +221,21 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
 .changed-line { display: block; background: color-mix(in srgb, var(--clay) 14%, transparent); }
 .gutter { display: inline-block; width: 1.1em; color: var(--clay); font-weight: 700; }
 .changed { text-decoration: underline; text-decoration-color: var(--clay); text-underline-offset: .15em; background: color-mix(in srgb, var(--clay) 18%, transparent); }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+.pair { display: grid; grid-template-columns: 1fr; gap: .7rem; }
+.try { grid-template-columns: 1fr; }
+.phone-diagram { display: none; margin: .4rem 0 1rem; padding-left: 1.2rem; font-size: 14px; line-height: 1.45; }
+details, .bullets, .bullets li { min-width: 0; max-width: 100%; }
+.bullets li { overflow-wrap: anywhere; }
 .pipe { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 1rem; }
 .pipe-step { display: grid; min-width: 6.5rem; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; text-decoration: none; }
 .pipe-step.on { background: var(--ink); color: var(--on-ink); }
 .pipe-step span { font-size: 12px; opacity: .8; }
 .arrow { color: var(--muted); }
 .roles, .seq { display: block; width: 100%; max-width: 100%; height: auto; color: var(--ink); margin: .4rem 0 1rem; }
+@media (max-width: 30rem) {
+  .roles, .seq { display: none; }
+  .phone-diagram { display: grid; }
+}
 .roles rect { fill: var(--card); stroke: var(--line); }
 .roles text, .seq text { fill: var(--ink); font: 12px var(--font); }
 .roles line { stroke: var(--ink); stroke-width: 1.4; }

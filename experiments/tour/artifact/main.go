@@ -553,7 +553,7 @@ func highlightNeedle(fn, ver string) string {
 	case fn == "accept" && ver == "miss":
 		return "token == 4 && high == 4"
 	case fn == "next" && ver == "bug":
-		return "return epoch + 1"
+		return "\t\treturn epoch + 1"
 	case fn == "next" && ver == "miss":
 		return "epoch == 5"
 	}
@@ -903,6 +903,7 @@ const pageHTML = `<!doctype html>
 <h2>A bug your unit tests miss</h2>
 <p>Before the lease service, take 60 seconds on one Go function. Both versions of CanRefund below pass go test. Unit tests only check inputs someone thought to write down.</p>
 <p>A Go rule is an ordinary function named RuleXxx in a _test.go file that returns true whenever the property you want to always hold is true. It imports nothing from vergo and does not touch go.mod. vergo try searches for an input that makes the rule return false. vergo verify tries to prove that no such input exists. try does not prove anything.</p>
+<p>Stops 2 and 3 use the same kind of property, written as a Lean contract instead of a Go rule. You or your agent write the Go rule. The Lean contract is the reviewed statement for one function. Both say what must stay true. The rule is Go that a test can run. The contract is a Lean statement that the proof checks.</p>
 <div class="card split">
 <div>
 <p>Toggle the return. The rule and the unit tests stay unchanged.</p>
@@ -977,6 +978,12 @@ const pageHTML = `<!doctype html>
 <line class="delay" x1="320" y1="32" x2="500" y2="64"/><text x="390" y="36">A write, delayed</text>
 <line x1="320" y1="118" x2="500" y2="86"/><text x="390" y="128">B write</text>
 </svg>
+<ol class="phone-diagram">
+<li><strong>issuer</strong> hands out token 1, then token 2.</li>
+<li><strong>client A</strong> holds token 1. Its write to the resource is delayed.</li>
+<li><strong>client B</strong> gets token 2 after A's lease expires, then writes.</li>
+<li><strong>resource</strong> keeps the highest token and rejects older writes.</li>
+</ol>
 <p>A contract is the reviewed statement the Go function must satisfy. Step through the four stages vergo runs on <span class="mono">kernel.Accept</span>. Here <span class="mono">kernel</span> is the package name.</p>
 <div class="pipe">
 <a class="pipe-step {{if eq .Stage "go"}}on{{end}}" href="/?stage=go#stop-2"><strong>1 Go</strong><span>kernel.go</span></a>
@@ -1154,6 +1161,13 @@ const pageHTML = `<!doctype html>
 <a class="btn secondary" href="/?res={{.Res}}&amp;step=12#stop-4">Jump to step 12 (delayed write arrives)</a>
 </p>
 {{.Diagram}}
+<ol class="phone-diagram">
+<li>Step {{.Step}}: {{stepLabel .Step}}.</li>
+{{if ge .Step 4}}<li>Packet 3 left client A at step 4{{if lt .Step 12}} and is still delayed{{end}}.</li>{{end}}
+{{if ge .Step 6}}<li>A's lease expired at step 6.</li>{{end}}
+{{if ge .Step 11}}<li>B's write arrived at step 11.</li>{{end}}
+{{if ge .Step 12}}<li>{{if and (eq .Res "bug") (not .RowsMatch)}}Packet 3 arrived and the buggy Go accepted it.{{else}}Packet 3 arrived and the original Go rejected it.{{end}}</li>{{end}}
+</ol>
 <details><summary>Text list of the same steps</summary>
 <div class="lanes">
 {{range .Trace.Steps}}
@@ -1200,15 +1214,15 @@ const pageHTML = `<!doctype html>
 <details {{if .ShowWAL}}open{{end}}><summary>Optional: write-ahead log header</summary>
 <p>This side example is not part of the lease. It checks a binary header encoder and decoder. <a href="/?wal=1&amp;step=12#stop-4">Show the WAL trial</a>.</p>
 {{if .ShowWAL}}
-<pre>{{(index .Excerpt "wal-header").Text}}</pre>
-<table>
+<figure class="code go"><figcaption>Go · WAL header</figcaption><pre>{{(index .Excerpt "wal-header").Text}}</pre></figure>
+<div class="table-scroll"><table>
 <thead><tr><th>Rule</th><th>linux/amd64</th><th>linux/386</th><th>assumptions</th></tr></thead>
 <tbody>
 {{range .WALRules}}
 <tr><td><span class="mono">{{.Name}}</span></td><td>{{.Amd64}}</td><td>{{.I386}}</td><td>{{len .Assumptions}}</td></tr>
 {{end}}
 </tbody>
-</table>
+</table></div>
 <p class="small"><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span> These proofs rely on the recorded assumptions about slices and package variables.</p>
 {{range .WALRules}}
 <details><summary>{{.Name}} assumptions</summary>
@@ -1317,9 +1331,9 @@ const pageHTML = `<!doctype html>
 <div class="try">
 <div class="card"><h3>1. Start with Go only</h3>
 <pre>go install github.com/nickethier/vergo/cmd/vergo@latest
-vergo scan
-vergo try</pre>
-<p class="small">Needs Go 1.26+. vergo scan suggests starter rules. vergo try prints passed or broken for each rule, without Lean. A successful vergo try prints passed for each rule. Stop 1 shows a recorded broken vergo try result and, after you pick Fixed return, a recorded proved vergo verify result.</p></div>
+vergo scan</pre>
+<pre>vergo try</pre>
+<p class="small">Needs Go 1.26+. vergo scan suggests starter rules. Copy a suggested rule into a _test.go file, review it, then run vergo try. vergo try prints passed or broken for each rule, without Lean. A successful vergo try prints passed for each rule. Stop 1 shows a recorded broken vergo try result and, after you pick Fixed return, a recorded proved vergo verify result.</p></div>
 <div class="card"><h3>2. Add Lean and the agent skill</h3>
 <pre>vergo setup
 vergo verify ./...</pre>
@@ -1328,7 +1342,7 @@ vergo verify ./...</pre>
 <pre>vergo setup -quint
 vergo connect
 vergo verify</pre>
-<p class="small">You or your coding agent describe message order, timers, or crashes in Quint. The <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/verify/fenced.qnt">fenced lease model</a> is one starting point. vergo connect writes the Go test that replays runs against your code.</p></div>
+<p class="small">You or your coding agent describe message order, timers, or crashes in Quint. The <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/verify/fenced.qnt">fenced lease model</a> is one starting point. vergo connect writes the Go test that replays runs against your code. You fill in each TODO: start your service in Reset, call your code from each action, and read the state back in Snapshot. The test imports a Vergo package, so this adds Vergo to your go.mod.</p></div>
 </div>
 <div class="card">
 <h3>Prompt for your coding agent</h3>
