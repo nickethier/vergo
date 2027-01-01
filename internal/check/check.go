@@ -102,3 +102,7 @@ func Inputs(s string) ([]uint64, error) {
 	}
 	return a, nil
 }
+
+// AuditChecked applies the production axiom policy to #print axioms checked.
+// The caller must establish the exact theorem and provenance separately.
+func AuditChecked(output string) error { return audit(output) }
