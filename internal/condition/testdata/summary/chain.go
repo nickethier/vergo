@@ -1,7 +1,7 @@
 // Package summary exercises a three-level chain with a shared leaf.
 package summary
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 func Leaf(x uint8) (result uint8) {
 	if contract.Spec {

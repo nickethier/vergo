@@ -12,8 +12,12 @@ import (
 	"github.com/nickethier/vergo/internal/logic"
 )
 
+func replayCases() []testcases.Case {
+	return append(testcases.Cases(), testcases.ExtendedCases()...)
+}
+
 func TestDecodeReplay(t *testing.T) {
-	for _, tc := range testcases.Cases() {
+	for _, tc := range replayCases() {
 		t.Run(tc.Name, func(t *testing.T) {
 			steps, err := decodeReplay(t.Context(), tc.Goal, tc.Wire)
 			if !tc.Valid {
@@ -117,7 +121,7 @@ func TestDecodeReplayLimits(t *testing.T) {
 }
 
 func FuzzDecodeReplay(f *testing.F) {
-	cases := testcases.Cases()
+	cases := replayCases()
 	for i, tc := range cases {
 		f.Add(uint32(i), tc.Wire)
 	}

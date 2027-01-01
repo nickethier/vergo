@@ -159,3 +159,38 @@ func TestInventoryGaps(t *testing.T) {
 		t.Fatal("accepted empty selection")
 	}
 }
+
+// A callee outside the selection can call a target that it gets as a value.
+func TestEscapingTarget(t *testing.T) {
+	dir := t.TempDir()
+	for name, data := range map[string]string{
+		"go.mod": testutil.GoMod("example.org/escape"),
+		"a.go": `package escape
+
+import "slices"
+
+func Valid(x uint8) bool { return x < 5 }
+
+var Default = struct{ Check func(uint8) bool }{Valid}
+
+func Find(xs []uint8) int { return slices.IndexFunc(xs, Valid) }
+
+func Direct(x uint8) bool { return (Valid)(x) }
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src, err := Load(t.Context(), dir, Selection{Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := DiscoverCalls(src, []Target{{Package: "example.org/escape", Name: "Valid"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Sites) != 1 || len(inv.Gaps) != 2 || inv.Gaps[0].Reason != "target used as a value" {
+		t.Fatalf("sites %v, gaps %v", inv.Sites, inv.Gaps)
+	}
+}

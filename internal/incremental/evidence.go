@@ -15,7 +15,7 @@ import (
 
 // This identifies the active checker revision and execution environment.
 // It is diagnostic only. No match can authorize skipping a check.
-var nativeBuild = "vergo/certificate/v1 " + runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH
+var nativeBuild = native.Format + " " + runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH
 
 // verifyArtifact uses the caller's shared deadline for lookup, search and
 // rechecking. Only candidate bytes can cross the cache boundary.

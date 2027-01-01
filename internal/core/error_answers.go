@@ -181,7 +181,7 @@ func (g *graph) errorData(v ssa.Value, depth int) *data {
 		}
 	case *ssa.MakeInterface:
 		// Formatting such an error must be harmless too. NaN is not equal to itself.
-		if t := x.X.Type(); types.Comparable(t) && !holdsFloat(t) && !types.IsInterface(t) && !wraps(t) && g.fresh().boxedProblem(t) == "" {
+		if t := x.X.Type(); types.Comparable(t) && !holdsFloat(t) && !types.IsInterface(t) && !g.wraps(t) && g.fresh().boxedProblem(t) == "" {
 			return &data{typ: x.Type(), err: true, origin: &errorOrigin{made: x}}
 		}
 	}
@@ -189,8 +189,8 @@ func (g *graph) errorData(v ssa.Value, depth int) *data {
 }
 
 // wraps reports whether errors.Is or errors.As calls a method of t.
-func wraps(t types.Type) bool {
-	methods := types.NewMethodSet(t)
+func (g *graph) wraps(t types.Type) bool {
+	methods := g.program.MethodSets.MethodSet(t)
 	return slices.ContainsFunc([]string{"Is", "As", "Unwrap"}, func(name string) bool { return methods.Lookup(nil, name) != nil })
 }
 
@@ -210,7 +210,7 @@ func (g *graph) declaredChain(made ssa.Value, depth int) (chain []*errorOrigin, 
 			a = x.X
 		}
 		if x, ok := a.(*ssa.MakeInterface); ok && !isError(x.Type()) {
-			if wraps(x.X.Type()) {
+			if g.wraps(x.X.Type()) {
 				return nil, false
 			}
 			chain = append(chain, &errorOrigin{made: x})
@@ -543,7 +543,7 @@ func (g *graph) keepsError(t types.Type) bool {
 	if !g.answers() {
 		return false
 	}
-	return wraps(t) || g.variants.index(types.Universe.Lookup("error").Type(), t) != 0 || slices.ContainsFunc(g.variants.errors.vars, func(v *ssa.Global) bool {
+	return g.wraps(t) || g.variants.index(types.Universe.Lookup("error").Type(), t) != 0 || slices.ContainsFunc(g.variants.errors.vars, func(v *ssa.Global) bool {
 		d, _ := g.variable(v)
 		box, ok := d.origin.made.(*ssa.MakeInterface)
 		return ok && types.Identical(box.X.Type(), t)
@@ -563,7 +563,7 @@ func (l *lowering) checkMethods(inst *ssa.MakeInterface, t types.Type) {
 // keepsCode reports whether codeError gives the error its type and value, so that
 // the unit can keep it as an integer although something needs them.
 func (g *graph) keepsCode(t types.Type) bool {
-	return g.errorTexts() && !wraps(t) && !slices.ContainsFunc(g.variants.errors.vars, func(v *ssa.Global) bool {
+	return g.errorTexts() && !g.wraps(t) && !slices.ContainsFunc(g.variants.errors.vars, func(v *ssa.Global) bool {
 		d, _ := g.variable(v)
 		return d.origin.held() != nil && types.Identical(d.origin.held(), t)
 	})
@@ -780,7 +780,7 @@ func (l *lowering) boxedError(env bindings, inst *ssa.MakeInterface, held types.
 	} else if e = l.variant(inst.Type(), held, x); e == nil {
 		return nil, l.fail(inst, "error made from a value that has no model")
 	}
-	if !wraps(held) || len(l.p.Records[e.Type].Answers) == 0 {
+	if !l.wraps(held) || len(l.p.Records[e.Type].Answers) == 0 {
 		return e, nil
 	}
 	inner := l.unwrapped(env, inst, held, x)
@@ -1119,7 +1119,7 @@ func (l *lowering) errorStep(b *ssa.BasicBlock, j int, env bindings, checks *[]*
 	if n, err := l.splitEqual(b, j, env, *checks, stores); n != nil || err != nil {
 		return n, true, err
 	}
-	if v, ok := b.Instrs[j].(*ssa.MakeInterface); ok && isError(v.Type()) && structPointer(v.X.Type()) != nil && wraps(v.X.Type()) && newStruct(v.X) {
+	if v, ok := b.Instrs[j].(*ssa.MakeInterface); ok && isError(v.Type()) && structPointer(v.X.Type()) != nil && l.wraps(v.X.Type()) && newStruct(v.X) {
 		// A call has made this struct, so the pointer is not nil, but only one of
 		// two paths can say so.
 		if x := l.value(env, v.X); x != nil {
@@ -1320,7 +1320,7 @@ func (l *lowering) formatsError(env bindings, c *ssa.Call) (*Expr, error) {
 			if x = l.newError(&Expr{Op: "const", Type: "string"}); l.variants.index(of, held) != 0 {
 				x = l.variant(of, held, value)
 			}
-			if x != nil && wraps(held) {
+			if x != nil && l.wraps(held) {
 				cause := l.unwrapped(env, a, held, value)
 				if cause == nil {
 					return nil, l.fail(c, "fmt.Errorf that wraps an error whose Is, As or Unwrap method Vergo cannot follow")

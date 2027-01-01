@@ -22,7 +22,7 @@ func BenchmarkNative(b *testing.B) {
 		id := root.Origin.Program
 		benchmark(b, request(id[strings.LastIndexByte(id, '.')+1:], root.Claim))
 	}
-	// True but outside the reduction rules: x + 0 == x.
+	// The v2 identity rule: x + 0 == x.
 	o := goal(b, logic.Spec{Width: 64, Inputs: []logic.Sort{logic.BV8}, Nodes: []logic.Node{
 		{Op: logic.Arg, Sort: logic.BV8},
 		{Op: logic.Const, Sort: logic.BV8},
