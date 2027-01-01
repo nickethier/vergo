@@ -125,7 +125,7 @@ func (l *lowering) planPhases(headers []*ssa.BasicBlock, general bool) error {
 		}
 		if !l.p.Writable {
 			if !l.work.charge(len(region), maxIRSize) {
-				return l.fail(b.Instrs[0], "excessive loop region expansion")
+				return l.fail(b.Instrs[0], "excessive loop region expansion").because(errLimit)
 			}
 		}
 		phase.tag = len(p.phases)
@@ -263,7 +263,7 @@ func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]
 				// retained by the fixed point before coloring registers.
 				budget -= len(set) - len(live[b])
 				if budget < 0 {
-					return nil, l.fail(b.Instrs[0], "excessive loop liveness")
+					return nil, l.fail(b.Instrs[0], "excessive loop liveness").because(errLimit)
 				}
 				live[b] = set
 				changed = true
@@ -355,7 +355,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			if at := rangeOver(v); at != nil {
 				return l.fail(at, rangeOther).because(errMapRange)
 			}
-			return l.fail(inst, "unsupported live value at loop header")
+			return l.fail(inst, "unsupported live value at loop header").because(errLoopValue)
 		}
 		occupied := make([]bool, len(loops.registers))
 		for i, typ := range loops.registers {
@@ -382,7 +382,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 				return l.fail(inst, "cannot assign live loop slots")
 			}
 			if (len(loops.registers)+1)*len(loops.phases) > maxIRSize {
-				return l.fail(inst, "excessive loop state expansion")
+				return l.fail(inst, "excessive loop state expansion").because(errLimit)
 			}
 			slot = len(loops.registers)
 			loops.registers = append(loops.registers, t)
@@ -407,7 +407,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	l.p.StructSlots = slices.Repeat([]int{-1}, len(l.structs))
 	for _, v := range kept {
 		if (len(loops.registers)+1)*len(loops.phases) > maxIRSize {
-			return l.fail(v.(ssa.Instruction), "excessive loop state expansion")
+			return l.fail(v.(ssa.Instruction), "excessive loop state expansion").because(errLimit)
 		}
 		l.p.StructSlots[l.structs[v]-1] = loops.tagBits + len(loops.registers)
 		loops.registers = append(loops.registers, l.modelOf(v))
@@ -482,7 +482,7 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 	}
 	if l.p.genericLoop() {
 		if !l.work.charge(len(l.p.Slots), maxIRSize) {
-			return nil, l.fail(loop.header.Instrs[0], "excessive loop transition expansion")
+			return nil, l.fail(loop.header.Instrs[0], "excessive loop transition expansion").because(errLimit)
 		}
 	}
 	n := &Node{Kind: "next", Checks: checks}

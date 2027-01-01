@@ -1,6 +1,10 @@
 # Vergo examples
 
-Run these examples from the repository root with Go 1.26.12 and Lean 4.22.0 on PATH.
+The [examples index](../examples/README.md) lists every runnable folder.
+Start with the [refund rule](../examples/rules/refund) or the
+[deadline model](../examples/models/deadline).
+
+The Lean contracts below run from the repository root. You need Go 1.26 or newer and Lean 4.22.0 on PATH.
 Build the local CLI first with `go build -o ./vergo ./cmd/vergo`.
 For a project of your own, start with the [module guide](modules.md). The [command list](commands.md) covers the whole CLI.
 
@@ -14,14 +18,14 @@ These examples use contracts and proofs written in Lean.
 | --- | --- | --- |
 | Can a rejected request change quota? | [Quota.Take](../testdata/module) | Rejection preserves state. Success deducts exactly the request. |
 | Can a sequence of operations lose capacity? | [Reservation state machine](../examples/reservation) | Across every finite sequence of reserve, commit, release and cancel, the three buckets still sum to the original capacity. |
-| What happens with duplicate keys? | [Binary search](ordered.md) | For sorted `uint64` inputs, search returns the earliest insertion point and reports membership correctly. |
-| Can a sort silently drop a duplicate? | [Slice sorting](mutation.md#sorting-replay) | Under the documented size bound, the result is sorted and preserves the count of each value. |
-| Can a mixed flag pass as a valid page? | [bbolt page headers](milestones/milestone-7-results.md) | For a stable, non-nil page, the classifier accepts exactly four values. It rejects combinations like `0x03`. |
-| Can an increment corrupt another field? | [bbolt header updates](milestones/milestone-8-results.md) | The sequence wraps at 64 bits and the bucket root stays unchanged under exclusive access to a non-nil receiver. |
-| Can replacing the root change the freelist decision? | [bbolt metadata](milestones/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
+| What happens with duplicate keys? | [Binary search](history/early/ordered.md) | For sorted `uint64` inputs, search returns the earliest insertion point and reports membership correctly. |
+| Can a sort silently drop a duplicate? | [Slice sorting](history/early/mutation.md#sorting-replay) | Under the documented size bound, the result is sorted and preserves the count of each value. |
+| Can a mixed flag pass as a valid page? | [bbolt page headers](history/milestones/milestone-7-results.md) | For a stable, non-nil page, the classifier accepts exactly four values. It rejects combinations like `0x03`. |
+| Can an increment corrupt another field? | [bbolt header updates](history/milestones/milestone-8-results.md) | The sequence wraps at 64 bits and the bucket root stays unchanged under exclusive access to a non-nil receiver. |
+| Can replacing the root change the freelist decision? | [bbolt metadata](history/milestones/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
 | Can the verifier report success on an incomplete run? | [Vergo’s own checks](#check-vergo-itself) | The acceptance decision requires a positive check count, matching totals and zero failures. The counting logic has separate tests. |
 
-Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](modules.md#read-only-pointer-methods) on [nested value records](milestones/milestone-31.md) with a stable, non-nil receiver. Direct scalar helpers can [compose with typed loops, conditional maps and pointer snapshots](milestones/milestone-24.md). [Interface dispatch](milestones/milestone-21.md) is limited to closed sets of supported types. Selected loops and slice algorithms have [specialized profiles](#choose-a-profile).
+Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](modules.md#read-only-pointer-methods) on [nested value records](history/milestones/milestone-31.md) with a stable, non-nil receiver. Direct scalar helpers can [compose with typed loops, conditional maps and pointer snapshots](history/milestones/milestone-24.md). [Interface dispatch](history/milestones/milestone-21.md) is limited to closed sets of supported types. Selected loops and slice algorithms have [specialized profiles](#choose-a-profile).
 
 ## Check one function against a contract
 
@@ -60,7 +64,7 @@ A failed proof leaves the question open. The code might be wrong, the contract m
 
 ## Verify a read-only pointer method
 
-The [bbolt benchmark](../research/m7/README.md) checks that `Page.IsValidPage` accepts exactly four flag values. Its proof covers every combination of header fields for a non-nil receiver whose contents stay stable during the call. Try `vergo explain page-valid` and `vergo verify page-valid` in the [benchmark checkout](https://github.com/nickethier/bbolt/tree/vergo/page-headers). See the [supported method subset](modules.md#read-only-pointer-methods) and [experiment results](milestones/milestone-7-results.md).
+The [bbolt benchmark](history/research/m7/README.md) checks that `Page.IsValidPage` accepts exactly four flag values. Its proof covers every combination of header fields for a non-nil receiver whose contents stay stable during the call. Try `vergo explain page-valid` and `vergo verify page-valid` in the [benchmark checkout](https://github.com/nickethier/bbolt/tree/vergo/page-headers). See the [supported method subset](modules.md#read-only-pointer-methods) and [experiment results](history/milestones/milestone-7-results.md).
 
 ## Verify signed predicates
 
@@ -71,7 +75,7 @@ go run ./cmd/vergo check -pkg unicode/utf8 -func ValidRune -profile auto \
   -contract stdlib/unicode/utf8/ValidRune.lean -proof stdlib/unicode/utf8/ValidRuneProof.lean
 ```
 
-The [signed module](../testdata/signed) checks the same decision in a free function, a method, a cross-package call and a tuple. See [binder domains](modules.md#signed-inputs-and-rendering-evidence) and the [Milestone 6 results](milestones/milestone-6-results.md) for the operation limits and negative tests.
+The [signed module](../testdata/signed) checks the same decision in a free function, a method, a cross-package call and a tuple. See [binder domains](modules.md#signed-inputs-and-rendering-evidence) and the [Milestone 6 results](history/milestones/milestone-6-results.md) for the operation limits and negative tests.
 
 ## Check Vergo itself
 
@@ -80,7 +84,7 @@ From this repository's root, run `go run ./cmd/vergo verify`. The [root manifest
 - [Boolean encoding](../verify/evaluator-bool/Contract.lean) requires the evaluator's word to be 0 or 1 and its nonzero test to recover the input Boolean.
 - [Report acceptance](../verify/matrix/Contract.lean) requires a positive number of checks, identical required, completed and passed counts, and zero failures. The property covers the decision given those counts. The runner tests separately exercise how it computes them.
 
-These are local properties of generated models. The translator, Lean integration and input fingerprints remain part of the [trust boundary](consolidation.md). To check changes to the CLI with an independent binary, build Vergo from a previously reviewed revision in a separate checkout and run that binary's `verify` command here. Use the same binary for `status` because its digest is part of each receipt.
+These are local properties of generated models. The translator, Lean integration and input fingerprints remain part of the [trust boundary](architecture.md). To check changes to the CLI with an independent binary, build Vergo from a previously reviewed revision in a separate checkout and run that binary's `verify` command here. Use the same binary for `status` because its digest is part of each receipt.
 
 ## Inspect proof obligations
 
@@ -88,7 +92,7 @@ These are local properties of generated models. The translator, Lean integration
 go run ./cmd/vergo obligations -pkg slices -func Equal -profile scan -spec equal > equal.json
 ```
 
-The packet contains source locations, path conditions, stable site IDs and the generated Lean modules. The two reads in `slices.Equal` share an index. The loop guard bounds it against the first slice. Safety of the second read also needs the earlier length comparison. See [proof guidance](obligations.md) and the [24-session Sol pilot](../research/m3/README.md).
+The packet contains source locations, path conditions, stable site IDs and the generated Lean modules. The two reads in `slices.Equal` share an index. The loop guard bounds it against the first slice. Safety of the second read also needs the earlier length comparison. See [proof guidance](contributor/obligations.md) and the [24-session Sol pilot](history/research/m3/README.md).
 
 ## Check a standalone Lean proof
 
@@ -99,11 +103,11 @@ go run ./cmd/vergo check -pkg ./examples/scalars -func Quot \
   -contract examples/scalars/Quot.lean -proof examples/scalars/QuotProof.lean
 ```
 
-The [contract](../examples/scalars/Quot.lean) specifies both successful division and division by zero. The [proof](../examples/scalars/QuotProof.lean) imports Contract and uses a private helper lemma. Vergo [wraps the contract and proof in separate namespaces](consolidation.md#module-boundaries). The audit checks `Proof.proved` against `Contract.Contract` and inspects its transitive axioms. Existing JSON contracts and tactic fragments still work.
+The [contract](../examples/scalars/Quot.lean) specifies both successful division and division by zero. The [proof](../examples/scalars/QuotProof.lean) imports Contract and uses a private helper lemma. Vergo [wraps the contract and proof in separate namespaces](architecture.md#module-boundaries). The audit checks `Proof.proved` against `Contract.Contract` and inspects its transitive axioms. Existing JSON contracts and tactic fragments still work.
 
 ## Verify a value method
 
-[State.Step](../examples/records/state.go) calls a policy method and updates a copy of its receiver. The proof checks each decision and [proves quota conservation over every finite request sequence](invariants.md), including counter wraparound.
+[State.Step](../examples/records/state.go) calls a policy method and updates a copy of its receiver. The proof checks each decision and [proves quota conservation over every finite request sequence](modules.md), including counter wraparound.
 
 ```sh
 ./vergo emit -profile auto -pkg ./examples/records -func State.Step
@@ -111,7 +115,7 @@ The [contract](../examples/scalars/Quot.lean) specifies both successful division
   -contract examples/records/Step.lean -proof examples/records/StepProof.lean
 ```
 
-Vergo generates a Lean structure for each supported Go struct in the call graph. See [field types, receiver conventions and limits](records.md).
+Vergo generates a Lean structure for each supported Go struct in the call graph. See [field types, receiver conventions and limits](modules.md).
 
 ## Verify a multi-method state machine
 
@@ -123,11 +127,11 @@ The [reservation example](../examples/reservation) checks every finite sequence 
   -contract examples/reservation/Contract.lean -proof examples/reservation/Proof.lean
 ```
 
-See [machine verification](machines.md) for the feature plan, generated interface and proof boundaries.
+See [machine verification](modules.md) for the feature plan, generated interface and proof boundaries.
 
 ## Verify a standard-library CIDR operation
 
-The [standard-library records milestone](stdlib-records.md) covers 19 entry points in `net/netip` and `image`. This example proves that two prefixes overlap exactly when they admit a common address under the documented representation assumptions.
+The [standard-library records milestone](history/early/stdlib-records.md) covers 19 entry points in `net/netip` and `image`. This example proves that two prefixes overlap exactly when they admit a common address under the documented representation assumptions.
 
 ```sh
 ./vergo check -pkg net/netip -profile auto -func Prefix.Overlaps \
@@ -169,7 +173,7 @@ Vergo reads the installed Go source. The `scan` profile specializes slice elemen
 ./vergo check -profile scan -pkg slices -func Max -spec max -proof stdlib/slices/Max.proof
 ```
 
-For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses that checked first-match result to prove membership. For an empty slice, Index returns −1, Contains returns false and Min and Max panic. The [milestone report](scans.md) describes the proofs, unsupported cases and compiler freeze for Max.
+For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses that checked first-match result to prove membership. For an empty slice, Index returns −1, Contains returns false and Min and Max panic. The [milestone report](history/early/scans.md) describes the proofs, unsupported cases and compiler freeze for Max.
 
 ## Verify in-place reversal
 
@@ -180,7 +184,7 @@ For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses
   -proof stdlib/slices/ReverseRange.proof
 ```
 
-The [proof](../stdlib/slices/Reverse.proof) covers the installed Go function specialized to uint64. For every valid window of a representable backing array, it establishes successful return, exact reversal, unchanged length and identical contents on both sides. The [second proof](../stdlib/slices/ReverseRange.proof) checks the private sorting helper directly with signed bounds and the entire slice. It also proves permutation, including duplicate counts. See [mutable slice semantics and limits](mutation.md).
+The [proof](../stdlib/slices/Reverse.proof) covers the installed Go function specialized to uint64. For every valid window of a representable backing array, it establishes successful return, exact reversal, unchanged length and identical contents on both sides. The [second proof](../stdlib/slices/ReverseRange.proof) checks the private sorting helper directly with signed bounds and the entire slice. It also proves permutation, including duplicate counts. See [mutable slice semantics and limits](history/early/mutation.md).
 
 ## Verify insertion sort on a subrange
 
@@ -198,7 +202,7 @@ Vergo extracts the private helper in the installed Go standard library and its c
   -helper-proof stdlib/cmp/Less.proof -proof stdlib/slices/PartialInsertion.proof
 ```
 
-The [proof](../stdlib/slices/PartialInsertion.proof) assumes a valid nonempty window. If the window starts after index zero, the preceding value must be a lower bound for the window. A true result guarantees sortedness. Both outcomes preserve the lower bound, multiplicities and exterior elements. A false result can leave a fully sorted window after the fifth repair. See the [contract and counterexamples](mutation.md#partial-insertion-sort).
+The [proof](../stdlib/slices/PartialInsertion.proof) assumes a valid nonempty window. If the window starts after index zero, the preceding value must be a lower bound for the window. A true result guarantees sortedness. Both outcomes preserve the lower bound, multiplicities and exterior elements. A false result can leave a fully sorted window after the fifth repair. See the [contract and counterexamples](history/early/mutation.md#partial-insertion-sort).
 
 ## Verify the equal-pivot partition
 
@@ -207,7 +211,7 @@ The [proof](../stdlib/slices/PartialInsertion.proof) assumes a valid nonempty wi
   -helper-proof stdlib/cmp/Less.proof -proof stdlib/slices/PartitionEqual.proof
 ```
 
-For a valid nonempty window with a minimum pivot, the [proof](../stdlib/slices/PartitionEqual.proof) checks both the returned split and the updated slice. The first region is nonempty and contains only copies of the original pivot. Every remaining value in the window is strictly greater. The whole slice remains a permutation with an unchanged exterior. See [why the pivot assumption matters](mutation.md#equal-pivot-partition).
+For a valid nonempty window with a minimum pivot, the [proof](../stdlib/slices/PartitionEqual.proof) checks both the returned split and the updated slice. The first region is nonempty and contains only copies of the original pivot. Every remaining value in the window is strictly greater. The whole slice remains a permutation with an unchanged exterior. See [why the pivot assumption matters](history/early/mutation.md#equal-pivot-partition).
 
 ## Verify the ordinary partition
 
@@ -220,7 +224,7 @@ Choose any pivot inside a valid nonempty window. The [proof](../stdlib/slices/Pa
 
 ## Verify public `slices.Sort`
 
-[Replay the sorting proofs](mutation.md#sorting-replay) against installed Go 1.26.12 on linux/386 and linux/amd64. The public proof checks termination and a sorted permutation for `slices.Sort[[]uint64, uint64]` under `2 * xs.length < Target.intLimit`, which holds for every allocatable slice of eight-byte elements on these targets. See the [standard-library proof matrix](consolidation.md#regression-gate).
+[Replay the sorting proofs](history/early/mutation.md#sorting-replay) against installed Go 1.26.12 on linux/386 and linux/amd64. The public proof checks termination and a sorted permutation for `slices.Sort[[]uint64, uint64]` under `2 * xs.length < Target.intLimit`, which holds for every allocatable slice of eight-byte elements on these targets. See the [proofs about Go's own library](../stdlib/README.md).
 
 ## Verify standard-library binary search
 
@@ -232,7 +236,7 @@ The `ordered` profile loads the installed `slices.BinarySearch` and its actual `
   -proof stdlib/slices/BinarySearch.proof -helper-proof stdlib/cmp/Less.proof
 ```
 
-Searching for 3 in `[1, 3, 3, 9]` must return `(1, true)`. Searching for 10 must return `(4, false)` without reading position 4. The [ordered verification report](ordered.md) includes the other five standard-library checks, supported SSA forms and negative controls.
+Searching for 3 in `[1, 3, 3, 9]` must return `(1, true)`. Searching for 10 must return `(4, false)` without reading position 4. The [ordered verification report](history/early/ordered.md) includes the other five standard-library checks, supported SSA forms and negative controls.
 
 ## Verify binary search and its helper
 
@@ -268,7 +272,7 @@ The [Join example](../examples/automatic/join.go) composes two helpers and retur
   -contract examples/automatic/Join.lean -proof examples/automatic/JoinProof.lean
 ```
 
-Review the generated types and [domain restrictions](consolidation.md#selecting-a-lean-interface) before writing a contract. In particular, index helpers represented by `Nat` require nonnegative, representable inputs.
+Review the generated types and [domain restrictions](guarantees.md#limits) before writing a contract. In particular, index helpers represented by `Nat` require nonnegative, representable inputs.
 
 **Migrating helper proofs.** Generated helper namespaces now follow IR call indices. Replace names such as `Child`, `Mid` and `Cmp` with the corresponding `Callee0`, `Callee1`, etc. Check `emit` for the order in each caller. The bundled proofs use the new names.
 
@@ -279,10 +283,10 @@ Review the generated types and [domain restrictions](consolidation.md#selecting-
 | `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](../examples/scalars) over the outcome | `witness` checks a supplied counterexample |
 | `auto` | Supported typed IR graphs | Custom Lean module over the generated interface | Use `emit` to inspect the signature |
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | [Lean module](../examples/sum/Sum8.lean) or JSON over a successful return | `validate` checks translation alone |
-| `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range`, `insertion`, `partial-insertion`, `partition-equal`, `partition`, `sift-down`, `heap-sort`, `break-patterns`, `pdqsort` or `sort` | [Bind the relevant helper proofs](mutation.md#sorting-replay) |
+| `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range`, `insertion`, `partial-insertion`, `partition-equal`, `partition`, `sift-down`, `heap-sort`, `break-patterns`, `pdqsort` or `sort` | [Bind the relevant helper proofs](history/early/mutation.md#sorting-replay) |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
-| `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](ordered.md) | Pass `-spec` for every action |
+| `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](history/early/ordered.md) | Pass `-spec` for every action |
 | `lower-bound` | Two indices over a read-only uint64 slice, optional midpoint helper | Built-in sorted partition and successful return | Use `-helper-proof` for a composed call |
 | `move` | Two-field uint64 value transfer | Exact decision, resulting pool and conservation | [Single-step example](../examples/move) |
 | `sequence` | Two transfers with tuple results | Ending pool, both flags and conservation | Requires the transferred step's proof |
@@ -291,7 +295,7 @@ All profiles support `extract` for JSON IR, `emit` for Lean source and `check` f
 
 ## Trust and replay
 
-Agreement starts at the quoted Lean program. Extraction, specialization, normalization, quotation, shared rendering logic and interpreter semantics remain trusted. See the [trust boundary and current limitations](consolidation.md#what-lean-checks). Vergo does not certify compiled binaries. Review contracts and proof inputs as executable code and use a stable checkout.
+Agreement starts at the quoted Lean program. Extraction, specialization, normalization, quotation, shared rendering logic and interpreter semantics remain trusted. See the [trust boundary and current limitations](architecture.md#what-lean-checks). Vergo does not certify compiled binaries. Review contracts and proof inputs as executable code and use a stable checkout.
 
 Run `sh scripts/verify.sh` to require Lean, verify dependencies, run vet and rerun tests without cached results. Plain `go test ./...` skips Lean-backed tests when the prover is absent.
 

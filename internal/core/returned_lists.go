@@ -1,10 +1,10 @@
 package core
 
 import (
+	"errors"
 	"go/ast"
 	"go/types"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -43,7 +43,7 @@ func (g *graph) withLists(f *ssa.Function, err error, args []types.Type) (*Progr
 	if other == nil {
 		return p, nil
 	}
-	if strings.Contains(err.Error(), unknownList) || strings.Contains(err.Error(), unfollowedResult) {
+	if errors.Is(err, errReturnedList) {
 		err = other
 	}
 	return nil, err
@@ -110,7 +110,7 @@ func (u *copyUnit) returnedList(e *ast.CallExpr) *functionVar {
 	if len(last.Results) == 1 {
 		n.roots = last.Results
 		if list = n.list(last.Results[0]); list == nil {
-			u.fail(last.Pos(), unknownList)
+			u.failBecause(last.Pos(), unknownList, errReturnedList)
 		}
 	}
 	if len(n.gives) != 0 {

@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/nickethier/vergo/internal/gotarget"
 )
 
 type Manifest struct {
@@ -58,8 +60,9 @@ func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 // does not list. The words differ with the place of the package.
 var notInWorkspace = regexp.MustCompile(`workspace modules listed in go\.work|go\.work file|main modules? \(.*\) (does|do) not contain package`)
 
-func run(dir string, args ...string) ([]byte, error) {
+func run(platform gotarget.Platform, dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command("go", args...)
+	cmd.Env = platform.Environ()
 	cmd.Dir = dir
 	b, err := cmd.Output()
 	if err != nil {
@@ -76,24 +79,34 @@ func run(dir string, args ...string) ([]byte, error) {
 // Collect enumerates the active, non-test package graph on every invocation.
 // Pattern is a Go package pattern interpreted relative to dir. Empty selects ".".
 func Collect(dir, pattern string) (Manifest, error) {
-	return collect(dir, pattern, false, false)
+	return CollectFor(dir, pattern, "")
+}
+
+// CollectFor fingerprints the package graph built for platform.
+func CollectFor(dir, pattern string, platform gotarget.Platform) (Manifest, error) {
+	return collect(dir, pattern, false, false, platform)
 }
 
 // CollectTest enumerates the active package graph including test files and
 // transitive test-only dependencies under the same build flags (including
 // -race when race is true) used to run go test.
 func CollectTest(dir, pattern string, race bool) (Manifest, error) {
-	return collect(dir, pattern, true, race)
+	return CollectTestFor(dir, pattern, race, "")
 }
 
-func collect(dir, pattern string, includeTests, race bool) (Manifest, error) {
+// CollectTestFor fingerprints the test graph built for platform.
+func CollectTestFor(dir, pattern string, race bool, platform gotarget.Platform) (Manifest, error) {
+	return collect(dir, pattern, true, race, platform)
+}
+
+func collect(dir, pattern string, includeTests, race bool, platform gotarget.Platform) (Manifest, error) {
 	if pattern == "" {
 		pattern = "."
 	}
 	if strings.HasPrefix(pattern, "-") || strings.HasSuffix(pattern, ".go") {
 		return Manifest{}, errors.New("evidence: expected a package pattern")
 	}
-	raw, err := run(dir, "env", "-json", "GOOS", "GOARCH", "GOVERSION", "GOWORK", "GOFLAGS",
+	raw, err := run(platform, dir, "env", "-json", "GOOS", "GOARCH", "GOVERSION", "GOWORK", "GOFLAGS",
 		"GO386", "GOAMD64", "GOARM", "GOARM64", "GOPPC64", "GOMIPS", "GOMIPS64", "GORISCV64", "GOWASM", "GOEXPERIMENT", "CGO_ENABLED")
 	if err != nil {
 		return Manifest{}, err
@@ -127,7 +140,7 @@ func collect(dir, pattern string, includeTests, race bool) (Manifest, error) {
 		}
 	}
 	listArgs = append(listArgs, "-deps", "-json", pattern)
-	raw, err = run(dir, listArgs...)
+	raw, err = run(platform, dir, listArgs...)
 	if err != nil {
 		return Manifest{}, err
 	}

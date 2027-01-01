@@ -89,7 +89,7 @@ func (l *lowering) checkPointerOrder(calls []*ssa.Call) error {
 				}
 				return writes
 			}); c != nil {
-				return l.fail(c, unorderedRead)
+				return l.fail(c, unorderedRead).because(errHandover)
 			}
 		}
 	}
@@ -140,7 +140,7 @@ func (l *lowering) pointerCall(env bindings, c *ssa.Call, f *ssa.Function, store
 		l.p.FailureState = true
 	}
 	if q.Step != nil || !l.p.allowsHelper(q) {
-		return nil, l.fail(c, "method that can panic, loops or returns a slice or array called through a pointer input")
+		return nil, l.fail(c, "method that can panic, loops or returns a slice or array called through a pointer input").because(errBorrow)
 	}
 	l.beforeCheck[e] = l.projectRoots(env)
 	next := state

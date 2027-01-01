@@ -48,7 +48,7 @@ func runHeapLean(ctx context.Context, model string, abi core.RenderInterface, pl
 		inputs[i] = Case{Version: Version, ID: c.ID, Inputs: append(row, c.Args...)}
 	}
 	// The scalar decoder checks the entire tuple, including each snapshot.
-	layout := Plan{Results: plan.Results}
+	layout := Plan{Platform: plan.Platform, Results: plan.Results}
 	for range p.MemoryWidth() {
 		layout.PostState = append(layout.PostState, plan.PostState...)
 	}
@@ -112,7 +112,7 @@ def observeCase (row : List String) : Option (List String) := do
 			return nil, err
 		}
 	}
-	data, err := runLeanBatch(ctx, model, driver.String(), &in)
+	data, err := runLeanBatch(ctx, plan.Platform, model, driver.String(), &in)
 	if err != nil {
 		return nil, err
 	}

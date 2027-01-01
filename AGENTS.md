@@ -1,24 +1,27 @@
-# Notes for agents working on Vergo
+# Working on Vergo
 
-## Where documentation goes
+This file is for agents changing the Vergo repository. Agents using Vergo in another project should use [skills/vergo/SKILL.md](skills/vergo/SKILL.md).
 
-- `docs/roadmap.md` is the current status page. When you open, merge or close work tracked by an issue, update its **Current work** section in the same PR. When a numbered track finishes, move it into the **Completed milestones** table and link its report. Milestones from 45 on are listed from the titles of their reports, so they need no edit there.
-- `docs/roadmap-history.md` is the archived plan for Milestones 1–44 as of 2026-12-16. Do not edit it except to fix links.
-- `docs/milestones/` holds one plan or report per milestone: `milestone-N.md`, `milestone-N-results.md`, or `milestone-N-<target>.md` when a milestone has several targets. New milestone reports go here, not in `docs/`.
-- `docs/` itself holds topic guides and cross-cutting reports that stay current, such as `quint-testing.md`, `native-conformance.md`, `consolidation.md`, `semantic-cleanup.md` and `stdlib-coverage.md`. Update the guide in place instead of adding a dated copy.
-- `skills/vergo/` is the skill that `vergo setup` writes into other projects. Update it when a command, a result or the way to use Vergo changes. Tests check its examples, links and command names.
-- Use relative links. From `docs/milestones/`, the repository root is `../../` and the other docs are `../`. Before opening a PR that moves or adds docs, check that every relative Markdown link in the files you touched still resolves.
+## Read in this order
 
-## Keep pull requests independent
+1. [README.md](README.md) for the project overview.
+2. [docs/guarantees.md](docs/guarantees.md) for what each result means, trusted assumptions and limits.
+3. The user guide for the feature you are changing, listed in [docs/README.md](docs/README.md).
+4. For compiler or CLI changes, [docs/architecture.md](docs/architecture.md) and [docs/contributor/contributing.md](docs/contributor/contributing.md).
+5. [docs/testing-and-ci.md](docs/testing-and-ci.md) before running tests or opening a PR.
 
-Several pull requests are open at once. Each one should merge without touching lines that the others touch.
+## What is authoritative
 
-- Leave the generated pages alone: `docs/module-coverage.md`, `docs/rule-coverage.md`, `docs/language-coverage.md` and `docs/milestones/README.md`. CI refreshes them on main after each merge. If a merge conflicts there, take main's version.
-- Do not quote totals of the benchmarks, such as "1,010 of 5,476 functions", in a milestone report. They depend on what merged first. Say what the change adds, such as the rules it proves.
-- Start a milestone report with `# Milestone N — Title`. The list of milestones is made from these titles.
-- Put new example code for the rules benchmark in its own files in `testdata/rules/shop`, not at the end of `shop.go`. Keep `testdata/rules/rules.yaml` sorted by rule name.
-- Give each conformance suite its own file in `testdata/conformance/inventory`.
+- Current `docs/` topic pages describe current behavior. [docs/language-coverage.md](docs/language-coverage.md) is generated and is the reference for supported Go.
+- Only [docs/roadmap.md](docs/roadmap.md) describes planned and active work.
+- [docs/design/](docs/design/logical-verification.md) describes proposed work that is not the production path.
+- Ignore `docs/history/`, `docs/releases/` and `research/` unless explicitly asked about history.
+- If documentation disagrees with code, check the code and tests and fix the documentation in the same PR.
 
-## Branches
+## Changing Vergo
 
-Work happens on short-lived branches named for their issue or track, such as `feature/mNN-*`, `semantics/NN-*`, `conformance/NNN` or `feature/quint-phase3-*`. PRs are squash-merged, so a merged branch is never an ancestor of main. Delete the branch once its PR merges or closes.
+- Write idiomatic Go. Reuse existing compiler and checking logic instead of adding a parallel implementation.
+- Never weaken a rule, contract or audit, add an axiom, or use `sorry` or `native_decide` to make a check pass. Do not remove regression tests.
+- When behavior changes, update the existing topic page and `skills/vergo/` in the same PR. Do not add milestone plans or dated reports.
+- Leave generated coverage pages alone. CI refreshes them on main.
+- Check relative links and anchors after moving documentation. Run `python3 scripts/check-docs.py`.

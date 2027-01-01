@@ -413,7 +413,7 @@ func (l *lowering) pointerStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		return n, true, nil
 	}
 	if !l.work.charge(1, maxIRSize) {
-		return nil, true, l.fail(inst, "excessive path expansion")
+		return nil, true, l.fail(inst, "excessive path expansion").because(errLimit)
 	}
 	n, err = walkBranch(&Node{Checks: checks, ReceiverStores: stores}, flag, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 		if edge == 1 {
@@ -516,7 +516,7 @@ func (l *lowering) findAddresses() error {
 				for _, store := range stores {
 					// n.Next = n makes a list without an end.
 					if follows(store, use, a.Block()) || store == use && l.skips != nil && l.skips.links() {
-						return l.fail(store, "store to a local variable after its address was used")
+						return l.fail(store, "store to a local variable after its address was used").because(errStore)
 					}
 				}
 			}

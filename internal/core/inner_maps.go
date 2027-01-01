@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -44,8 +43,7 @@ func (g *graph) withInnerMaps(f *ssa.Function, err error, args ...types.Type) (*
 	if g.innerMaps || g.heldMaps || g.fieldMaps || g.opaqueMaps || g.fieldParts || g.lends || f.Pkg == nil {
 		return nil, err
 	}
-	text := err.Error()
-	if !strings.Contains(text, "map") {
+	if !hasReason(err, errMapType, errMapField, errMapTarget, errMapRange, errCalleeRange, errSharedMap, errLocalMap, errMapChanged, errLoopMap, errNilMap, errSharedElement) {
 		return nil, err
 	}
 	uses := findMapUses(f, g.code(), true)
@@ -619,7 +617,7 @@ func (l *lowering) innerMapStep(b *ssa.BasicBlock, j int, env bindings, checks [
 		return n, true, nil
 	}
 	if !l.work.charge(1, maxIRSize) {
-		return nil, true, l.fail(inst, "excessive path expansion")
+		return nil, true, l.fail(inst, "excessive path expansion").because(errLimit)
 	}
 	n, err = walkBranch(&Node{Checks: checks, ReceiverStores: *stores}, made, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 		var stores []ReceiverStore

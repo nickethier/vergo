@@ -126,7 +126,7 @@ func splitsStrings(p *core.Program) bool {
 
 // needsShortStrings reports whether no proof about p works for longer strings.
 func needsShortStrings(p *core.Program, root core.RenderInterface) bool {
-	return splitsStrings(p) || (parsesDurations(p) || decodesAddresses(p)) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) })
+	return (splitsStrings(p) || parsesDurations(p) || decodesAddresses(p)) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) })
 }
 
 // decodesAddresses reports whether p runs net/url's unescape, which reads up to two
@@ -137,26 +137,9 @@ func decodesAddresses(p *core.Program) bool {
 
 // hasString reports whether a rule's input holds a string.
 func hasString(v core.RenderValue) bool {
-	return v.GoType == "string" || v.Element != nil && hasString(*v.Element) ||
+	return v.GoType == "string" && aboveLimit(v.Max, longestString) || v.Element != nil && hasString(*v.Element) ||
 		slices.ContainsFunc(v.Fields, func(f core.RenderBinder) bool { return hasString(f.Value) })
 }
-
-// shortenStrings limits the length of each string in a rule's input.
-func shortenStrings(v *core.RenderValue) {
-	if v.GoType == "string" {
-		v.Max = longestString
-	}
-	if v.Element != nil {
-		shortenStrings(v.Element)
-	}
-	for i := range v.Fields {
-		shortenStrings(&v.Fields[i].Value)
-	}
-}
-
-// lengthLimits says which inputs of a rule its proof assumes to be shorter than
-// an int can count, and whether it assumes timeOrderAssumption.
-type lengthLimits struct{ strings, slices, times bool }
 
 // In a list of flags, the number of a flag is 64 times an index, which wraps
 // around for a slice that is almost as long as an int can count.
@@ -228,24 +211,10 @@ func isLongSlice(v core.RenderValue) bool {
 	return strings.HasPrefix(v.GoType, "[]") && v.Element != nil && takesMemory(*v.Element)
 }
 
-// hasSlice reports whether shortenSlices limits something in a rule's input.
+// hasSlice reports whether a slice bound limits something in a rule's input.
 func hasSlice(v core.RenderValue) bool {
-	return isLongSlice(v) || v.Element != nil && hasSlice(*v.Element) ||
+	return isLongSlice(v) && aboveLimit(v.Max, longestSlice) || v.Element != nil && hasSlice(*v.Element) ||
 		slices.ContainsFunc(v.Fields, func(f core.RenderBinder) bool { return hasSlice(f.Value) })
-}
-
-// shortenSlices limits the length of each slice in a rule's input whose elements
-// take memory.
-func shortenSlices(v *core.RenderValue) {
-	if isLongSlice(*v) {
-		v.Max = longestSlice
-	}
-	if v.Element != nil {
-		shortenSlices(v.Element)
-	}
-	for i := range v.Fields {
-		shortenSlices(&v.Fields[i].Value)
-	}
 }
 
 // loopProof proves a rule that needs the results of loops, its own or those of

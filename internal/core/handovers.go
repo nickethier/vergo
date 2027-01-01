@@ -1,10 +1,10 @@
 package core
 
 import (
+	"errors"
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -295,7 +295,7 @@ func (h *handovers) events(f *ssa.Function) (events []handover) {
 func handoverError(inst ssa.Instruction, why string) error {
 	e := (&lowering{f: inst.Parent(), p: &Program{}}).fail(inst, why)
 	e.feature = FeaturePointer
-	return e
+	return e.because(errHandover)
 }
 
 func (h *handovers) function(f *ssa.Function) error {
@@ -921,7 +921,7 @@ func (l *lowering) handsOver(c *ssa.Call) error {
 		}
 		if structPointer(a.Type()) != nil && !l.pointers {
 			l.refused = true
-			return l.fail(c, handsPointer)
+			return l.fail(c, handsPointer).because(errHandover)
 		}
 		if err := l.checkedHandovers(); err != nil {
 			return err
@@ -958,16 +958,16 @@ func (l *lowering) outsideStore(env bindings, v *ssa.Store) (handled bool, err e
 		return true, l.fail(v, "unresolved stored value")
 	}
 	if !nonNil(l.facts, l.field(p, pointerFlag)) {
-		return true, l.fail(v, "store through a pointer that may be nil")
+		return true, l.fail(v, "store through a pointer that may be nil").because(errBorrow)
 	}
 	old := l.field(p, pointerValue)
 	path, ok := l.modelPath(old.Type, path)
 	if !ok {
-		return true, l.fail(v, "store to a field that is not modeled")
+		return true, l.fail(v, "store to a field that is not modeled").because(errors.Join(errStore, errUnmodeled))
 	}
 	next := l.updateRecord(old, path, val)
 	if next == nil {
-		return true, l.fail(v, "unsupported local storage or address use")
+		return true, l.localStorage(v)
 	}
 	env[root] = &Expr{Op: "struct", Type: p.Type, Args: []*Expr{l.field(p, pointerFlag), next}}
 	return true, nil
@@ -975,7 +975,5 @@ func (l *lowering) outsideStore(env bindings, v *ssa.Store) (handled bool, err e
 
 // saysHandedOver reports whether err is about a rule in this file.
 func saysHandedOver(err error) bool {
-	return slices.ContainsFunc([]string{handsPointer, readsHanded, readsWritten, secondOutside, handsAnything, besideHanded, "Go does not order"}, func(s string) bool {
-		return strings.Contains(err.Error(), s)
-	})
+	return errors.Is(err, errHandover)
 }

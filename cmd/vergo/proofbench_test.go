@@ -205,13 +205,13 @@ func BenchmarkProofSource(b *testing.B) {
 			root := ifaces.Functions[0]
 			b.Run("templates", func(b *testing.B) {
 				for b.Loop() {
-					contract, err := ruleContract(root, p.JoinedTexts()...)
+					contract, err := ruleContract(root, ruleRestrictions{}, p.JoinedTexts()...)
 					if err != nil {
 						b.Fatal(err)
 					}
-					quick := quickProof(model, contract)
+					quick := quickProof(model, contract.source)
 					detailedProof(p, model, contract, root)
-					if _, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...); err != nil {
+					if _, err := project(p.Bits, model, contract.source, quick, nil, false, agreementPaths(p)...); err != nil {
 						b.Fatal(err)
 					}
 				}

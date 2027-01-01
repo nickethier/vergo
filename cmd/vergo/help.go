@@ -11,9 +11,6 @@ import (
 
 const everydayHelp = `Vergo checks that your Go code follows a rule for every input.
 
-See it work
-  vergo demo                       watch Vergo find a bug in a small example
-
 Rules written in Go. Only proofs need Lean.
   vergo scan                       find functions worth a rule and suggest one for each
   vergo rules                      list the RuleXxx functions in your _test.go files
@@ -24,7 +21,6 @@ Rules written in Go. Only proofs need Lean.
 
 Go code tested against a Quint model, for services and protocols. Needs no Lean.
   vergo setup -quint               install Quint
-  vergo init-quint                 create a small model and a service with a bug
   vergo connect -spec FILE -invariant NAME
                                    write the test that connects your model to your code
   vergo model add                  list ready-made parts for a model, such as a network

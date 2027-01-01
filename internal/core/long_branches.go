@@ -1,11 +1,11 @@
 package core
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
 	"go/types"
 	"math"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -61,12 +61,7 @@ func (p *Program) setSmallSteps() {
 
 // tooLargeModel reports whether err can come from the size of a model.
 func tooLargeModel(err error) bool {
-	for _, part := range []string{"too large for Lean", "excessive", "expanded size limit", "slice literal that is too long"} {
-		if strings.Contains(err.Error(), part) {
-			return true
-		}
-	}
-	return false
+	return errors.Is(err, errLimit)
 }
 
 // branchesOn reports whether code can go on after s in more than one way.

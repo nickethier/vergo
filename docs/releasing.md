@@ -16,9 +16,9 @@ A release has two tags on one commit: `vX.Y.Z` for the `vergo` command, and `pkg
    git push origin v0.5.0
    ```
 
-   The order matters. The first tag starts nothing. The second starts the release workflow, which refuses to publish unless `pkg/v0.5.0` is on the same commit, because `go install` of the command downloads the library in that version, and `vergo connect` and `vergo init-quint` tell users to download the library in the version of their command. If the workflow failed for that reason, push the missing tag and rerun it.
+   The order matters. The first tag starts nothing. The second starts the release workflow, which refuses to publish unless `pkg/v0.5.0` is on the same commit, because `go install` of the command downloads the library in that version, and `vergo connect` tells users to download the library in the version of their command. If the workflow failed for that reason, push the missing tag and rerun it.
 
-5. When the workflow finishes, check the install with `go install github.com/nickethier/vergo/cmd/vergo@v0.5.0` and `vergo version`. Then run `vergo init-quint` and the commands that it prints in a new module, which downloads the library.
+5. When the workflow finishes, check the install with `go install github.com/nickethier/vergo/cmd/vergo@v0.5.0` and `vergo version`. Then run `vergo verify` in `examples/models/deadline` from a checkout of that tag, which downloads the library.
 6. Update the version in `site`. The website deploys as soon as that merges, which is why it comes after the tag.
 
 If a published version can report a false rule as proved, add it to `retract` in `go.mod` and say in the notes which rules are affected. The Go command reads `retract` from the newest release.

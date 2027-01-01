@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Hand-assembled from docs/logical-ir.md. Do not derive this from encode.
+// Hand-assembled from docs/design/logical-verification.md. Do not derive this from encode.
 func overflowWire() []byte {
 	wire, err := hex.DecodeString(
 		"766572676f2e6f626c69676174696f6e00" + // vergo.obligation and NUL

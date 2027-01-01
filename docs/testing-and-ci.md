@@ -106,7 +106,7 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
   - Every PR checks that `stdlib/vergo.yaml` lists every proof (`TestStdlibManifest`).
   - Local full replay: `sh scripts/verify.sh`. Only the tagged tests: `go run ./internal/citest -tags stdlib -only-tagged`.
 - **Frozen `bbolt` benchmark** (57 targets / 114 checks) and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
-- **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](../research/m3/README.md).
+- **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](history/research/m3/README.md).
 
 ## The GitHub Action
 
@@ -114,9 +114,9 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
 
 ## macOS
 
-`.github/workflows/macos.yml` runs on a Mac with Apple silicon and on one with Intel. A pull request runs a smoke test if it changes the workflow, [`try-macos.sh`](../.github/workflows/try-macos.sh) or the Lean install. The smoke test runs the newest released archive, then `vergo setup`, `vergo demo` and `vergo verify` from the checkout. The full validation also compares the rules benchmark with Linux. It runs every night at 08:00 UTC. Before a release, start it by hand with **Run workflow**.
+`.github/workflows/macos.yml` runs on a Mac with Apple silicon and on one with Intel. A pull request runs a smoke test if it changes the workflow, [`try-macos.sh`](../.github/workflows/try-macos.sh) or the Lean install. The smoke test runs the newest released archive, then `vergo setup`, the refund example and `vergo verify` from the checkout. The full validation also compares the rules benchmark with Linux. It runs every night at 08:00 UTC. Before a release, start it by hand with **Run workflow**.
 
-- [`try-macos.sh`](../.github/workflows/try-macos.sh) runs the newest released archive, then `vergo setup`, `vergo demo` and `vergo verify` from the checkout.
+- [`try-macos.sh`](../.github/workflows/try-macos.sh) runs the newest released archive, then `vergo setup`, the refund example and `vergo verify` from the checkout.
 - On the full run, `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform, all of them across three Apple silicon jobs (using `-part 1/3`, `2/3` and `3/3`) and a subset on Intel. Each rule gets up to 15 minutes instead of 5, because GitHub's Intel Macs are slow. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
 
 GitHub sometimes has too few Macs. A job that it cancels with "not acquired by Runner" never started, so start it again.
@@ -132,9 +132,11 @@ Four pages are generated. The **Vergo Coverage** workflow (`.github/workflows/co
 | [Go language coverage](language-coverage.md) | `go test ./cmd/vergo -run TestLanguageCoverage -update-coverage` | |
 | [Real module coverage](module-coverage.md) | `go run ./internal/modbench` | Network |
 | [Rule coverage](rule-coverage.md) | `go run ./internal/rulebench` | Lean |
-| [Milestones](milestones/README.md) | `sh scripts/refresh-coverage.sh`, which refreshes all four | Network, Lean |
+| [History index](history/README.md) | not generated | |
 
 The two benchmarks print their page, so you can measure a local change without editing it. On a pull request, CI checks the outcomes of the language probes and that every benchmark rule is listed, but proves none of the benchmark rules. A rule that Vergo no longer settles therefore shows up after the merge: the refresh still commits the new page, then fails and names the rule. It also fails if Vergo proves a rule that is false.
+
+Both benchmarks build Vergo with the `go.work` in the checkout being measured. For a revision without that file they set `GOWORK=off`. A workspace set by the caller or found in a parent directory cannot substitute a different library.
 
 The refresh compares only with the page before it, so only the first run after a loss fails. The nightly run therefore also compares with the last release: `go run ./internal/rulebench -since v0.4.0` builds that version, tries it on every rule that the current code leaves open, and fails if it settles one. Because it runs the older version itself, it also covers rules that are newer than the release. The nightly run splits the rules over four computers with `-part 1/4` and so on. [Releasing](releasing.md) needs a nightly run that passes. If a loss is meant to stay, for example because the old model was wrong, give the rule a `lost` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml).
 

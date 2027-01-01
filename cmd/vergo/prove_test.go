@@ -409,7 +409,8 @@ func TestRuleContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		contracts[rule.Name], _ = ruleContract(in.Functions[0])
+		built, _ := ruleContract(in.Functions[0], ruleRestrictions{})
+		contracts[rule.Name] = built.source
 	}
 	for name, parts := range map[string][]string{
 		"RuleTake":      {"∀ (q : GoRecords.«Quota») (n : BitVec 64),\n  implementation q n = true"},
@@ -1038,8 +1039,8 @@ func TestVerifyPointerRules(t *testing.T) {
 		if want := adapters[rule.Name]; want != "" && in.Functions[0].Adapter != want {
 			t.Errorf("%s: %s, want %s", rule.Name, in.Functions[0].Adapter, want)
 		}
-		if contract, err := ruleContract(in.Functions[0]); err != nil || !strings.Contains(contract, "ruleHolds (implementation b_id ") && !strings.Contains(contract, "ruleHolds (implementation a_id b_id ") {
-			t.Errorf("%s: %v\n%s", rule.Name, err, contract)
+		if contract, err := ruleContract(in.Functions[0], ruleRestrictions{}); err != nil || !strings.Contains(contract.source, "ruleHolds (implementation b_id ") && !strings.Contains(contract.source, "ruleHolds (implementation a_id b_id ") {
+			t.Errorf("%s: %v\n%s", rule.Name, err, contract.source)
 		}
 		if missing != nil {
 			continue

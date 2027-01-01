@@ -8,7 +8,6 @@ import (
 	"reflect"
 
 	"github.com/nickethier/vergo/internal/conform"
-	"github.com/nickethier/vergo/internal/core"
 )
 
 func loadHeapCases(root, path string) ([]conform.HeapCase, error) {
@@ -48,7 +47,7 @@ func executeHeap(root string, pc plannedCheck, cases []conform.HeapCase, saved *
 	if err != nil {
 		return a, err
 	}
-	p, err := core.Load(root, t.Package, t.Func)
+	p, err := pc.loadFunction(root)
 	if err != nil {
 		return a, err
 	}

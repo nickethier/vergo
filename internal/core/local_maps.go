@@ -236,7 +236,7 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 		return l.walkTail(b, j+1, env, checks, stores)
 	}
 	if l.p.WritableReceiver || l.p.Writable || l.p.hasMemory() || !l.work.charge(len(b.Instrs)-j, maxMapWork) {
-		return nil, l.fail(i, "unsupported local map context or excessive expansion")
+		return nil, l.fail(i, "unsupported local map context or excessive expansion").because(errLimit)
 	}
 	// A branch takes the checks and the stores that came before it.
 	resume := func(path bindings, c []*Expr, s []ReceiverStore) (*Node, error) {

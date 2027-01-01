@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickethier/vergo/internal/gotarget"
 	"github.com/nickethier/vergo/pkg/shared/home"
 )
 
@@ -49,17 +50,22 @@ var ErrMissingToolchain = errors.New("elan does not have Lean " + Version)
 // Resolve selects the executable once for a project, including its version
 // query. A launcher must already have the pinned toolchain on disk.
 func Resolve(ctx context.Context) (string, error) {
+	return ResolveFor(ctx, "")
+}
+
+// ResolveFor also runs the elan preflight in the selected environment.
+func ResolveFor(ctx context.Context, platform gotarget.Platform) (string, error) {
 	path, err := exec.LookPath(Command())
 	if err != nil {
 		return "", err
 	}
-	if err := checkElan(ctx, path); err != nil {
+	if err := checkElan(ctx, path, platform); err != nil {
 		return "", err
 	}
 	return path, nil
 }
 
-func checkElan(ctx context.Context, path string) error {
+func checkElan(ctx context.Context, path string, platform gotarget.Platform) error {
 	launcher, err := os.Stat(path)
 	if err != nil {
 		return err
@@ -72,7 +78,7 @@ func checkElan(ctx context.Context, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, elan, "toolchain", "list")
-	cmd.Env = Environment()
+	cmd.Env = EnvironmentFor(platform)
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -88,9 +94,12 @@ func checkElan(ctx context.Context, path string) error {
 
 // Environment restricts Lean imports to the pinned toolchain and the
 // caller's working directory. Keep unrelated settings such as ELAN_HOME.
-func Environment() []string {
+func Environment() []string { return EnvironmentFor("") }
+
+// EnvironmentFor preserves the selected build target in the pinned Lean environment.
+func EnvironmentFor(platform gotarget.Platform) []string {
 	env := []string{"ELAN_TOOLCHAIN=" + Toolchain, "LEAN_PATH=."}
-	for _, v := range os.Environ() {
+	for _, v := range platform.Environ() {
 		if !strings.HasPrefix(v, "LEAN") && !strings.HasPrefix(v, "ELAN_TOOLCHAIN=") && !strings.HasPrefix(v, "PWD=") {
 			env = append(env, v)
 		}

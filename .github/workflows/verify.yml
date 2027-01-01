@@ -50,6 +50,9 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
+      - name: Check documentation links
+        run: python3 scripts/check-docs.py
+
       - name: Verify modules, vet, and run non-Lean tests
         run: |
           set -eu
@@ -162,7 +165,7 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestCounterMBT|TestPaymentMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestRecoveryWitness|TestRecoveryWitnessDiff|TestRecoveryBMC|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
+          go test -count=1 -v -run '^(TestDeadlineExample|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestCounterMBT|TestPaymentMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestRecoveryWitness|TestRecoveryWitnessDiff|TestRecoveryBMC|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
             ./cmd/vergo ./pkg/shared/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/counter ./examples/distributed/payment ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
           grep -q '^--- PASS: TestInspectMBT ' "$log"
           grep -q '^--- PASS: TestReplayTimeline ' "$log"
@@ -183,8 +186,7 @@ jobs:
           grep -q '^--- PASS: TestCausalChains ' "$log"
           grep -q '^--- SKIP: TestCausalChainMonitor ' "$log"
           grep -q '^--- SKIP: TestFencedModel ' "$log"
-          grep -q '^--- PASS: TestInitQuint ' "$log"
-          grep -q '^--- SKIP: TestInitQuintWalkthrough ' "$log"
+          grep -q '^--- SKIP: TestDeadlineExample ' "$log"
           grep -q '^--- PASS: TestExplainModelAttribution ' "$log"
           grep -q '^--- PASS: TestExplainBeforeFirstVerification ' "$log"
           grep -q '^--- PASS: TestTemporalIncompleteNoReceipt ' "$log"

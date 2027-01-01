@@ -609,7 +609,7 @@ func (l *lowering) standStep(b *ssa.BasicBlock, j int, c *ssa.Call, env bindings
 	}
 	x := l.value(env, c.Call.Args[0])
 	if x == nil {
-		return nil, l.fail(c, "unresolved argument")
+		return nil, l.unresolvedArgument(c)
 	}
 	if kind == standType {
 		// The answer can be nil, as it is for a nil x.
@@ -637,7 +637,7 @@ func (l *lowering) standStep(b *ssa.BasicBlock, j int, c *ssa.Call, env bindings
 	}
 	if null.Op != "const" {
 		if !l.work.charge(1+len(b.Instrs)-j, maxIRSize) {
-			return nil, l.fail(c, "excessive path expansion")
+			return nil, l.fail(c, "excessive path expansion").because(errLimit)
 		}
 		return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, null, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 			if edge == 0 {
@@ -675,7 +675,7 @@ func (l *lowering) standStep(b *ssa.BasicBlock, j int, c *ssa.Call, env bindings
 			e.Args[variantKind] = kindLiteral(otherKind)
 			env[c] = e
 		default:
-			return nil, l.fail(c, "result of type "+c.Type().String()+outsideResult)
+			return nil, l.fail(c, "result of type "+c.Type().String()+outsideResult).because(errOutsideResult)
 		}
 		return nil, nil
 	case standValue:

@@ -68,7 +68,7 @@ func opaqueAssumption(id string) string {
 // withOpaqueMaps lowers f again with a model for the keys of such maps. err says
 // why the other attempts failed, and stays the answer.
 func (g *graph) withOpaqueMaps(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
-	if g.opaqueMaps || g.heldMaps || g.triedOpaque || !strings.Contains(err.Error(), "map[") && !strings.Contains(err.Error(), "is not modeled") && !strings.Contains(err.Error(), "unsupported argument") {
+	if g.opaqueMaps || g.heldMaps || g.triedOpaque || !hasReason(err, errMapType, errMapField, errUnmodeled, errArgument) {
 		return nil, err
 	}
 	if g.fieldMaps && g.meetsOpaque != nil && !*g.meetsOpaque {

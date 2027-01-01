@@ -51,9 +51,11 @@
 
 <section id="demo">
 <h2>See it work</h2>
-<p>Install Vergo and run its demo. It takes a few seconds, and shows a payment check whose tests pass and that still allows an enormous refund.</p>
+<p>Install Vergo, clone this repository and prove the refund example. The folder holds the fixed function. Its README shows the wrapping version, whose tests pass and that still allows an enormous refund.</p>
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
-vergo demo</code></pre></div>
+git clone https://github.com/nickethier/vergo
+cd vergo/examples/rules/refund
+vergo verify ./...</code></pre></div>
 <p class="note">This guide needs Vergo v0.5.0 or newer. <code>vergo version</code> shows yours. Older versions <a href="https://github.com/nickethier/vergo/releases/tag/v0.5.0">can report a false rule as proved</a>, so update if you have one.</p>
 </section>
 
@@ -239,7 +241,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 <h2>Work with coding agents</h2>
 <p><code>vergo setup</code> adds a skill for coding agents to your module, in <code>.agents/skills/vergo</code>, with a link for Claude Code. Commit it with your code. It tells an agent which commands to run, what each result means and who owns what. You decide what must be true, and the agent gets the code there. It can draft a rule for you to confirm, but it must ask before it changes a rule that you have accepted.</p>
 <p>Setup also adds a pointer to the skill at the end of your <code>AGENTS.md</code> or <code>CLAUDE.md</code>, and creates an <code>AGENTS.md</code> if you have neither. It never changes the text that is already there. To add only the skill, without Lean, run <code>vergo setup -lean=false</code>.</p>
-<p>The skill is an instruction, not a lock. Review a changed rule as you would review a changed test.</p>
+<p>The skill is an instruction, not a lock. Review a changed rule as you would review a changed test. The <a href="https://github.com/nickethier/vergo/blob/main/examples/README.md">examples</a> are patterns an agent can copy.</p>
 </section>
 
 <section id="ci">

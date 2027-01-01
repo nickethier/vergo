@@ -57,7 +57,7 @@ func implField(f *types.Var) bool {
 // findMessages looks for Protobuf messages in the inputs of the rules in p. It
 // lists what a oneof field can hold, because the types for this belong to the
 // package of the message, and the names of enum values.
-func (h *HeldTypes) findMessages(p *packages.Package, names map[string]string) {
+func (h *HeldTypes) findMessages(p *packages.Package, names map[string]string, inputs []types.Type) {
 	seen := map[types.Type]bool{}
 	// write returns a type as source for a file in p, or nothing.
 	write := func(t types.Type) string {
@@ -134,12 +134,8 @@ func (h *HeldTypes) findMessages(p *packages.Package, names map[string]string) {
 			}
 		}
 	}
-	for _, name := range p.Types.Scope().Names() {
-		if f, ok := p.Types.Scope().Lookup(name).(*types.Func); ok && strings.HasPrefix(name, "Rule") {
-			for v := range f.Signature().Params().Variables() {
-				visit(v.Type(), false)
-			}
-		}
+	for _, input := range inputs {
+		visit(input, false)
 	}
 }
 

@@ -5,6 +5,7 @@
 set -eu
 
 platform=$(go env GOOS)_$(go env GOARCH)
+root=$(pwd)
 work=$(mktemp -d)
 export VERGO_HOME="$work/home"
 
@@ -20,9 +21,10 @@ grep " $name.tar.gz\$" checksums.txt | shasum -a 256 -c -
 tar -xzf "$name.tar.gz"
 "$name/vergo" version | tee version.txt
 grep -qF "vergo $tag " version.txt
-"$name/vergo" demo >demo.txt || { cat demo.txt; exit 1; }
-grep "passed  RuleCanRefund" demo.txt
-cd - >/dev/null
+# Check the released binary on the refund example. try needs only Go.
+(cd "$root/examples/rules/refund" && "$work/$name/vergo" try) | tee "$work/release-try.txt"
+grep -q "passed   RuleCanRefund" "$work/release-try.txt"
+cd "$root"
 
 go build -o "$work/bin/vergo" ./cmd/vergo
 vergo="$work/bin/vergo"
@@ -34,9 +36,31 @@ grep -q "Installed Lean" "$work/setup.txt"
 grep -q "Built the proof library" "$work/setup.txt"
 test -f "$work/module/.claude/skills/vergo/SKILL.md"
 
-echo "== The demo proves its fix"
-"$vergo" demo >"$work/demo.txt" || { cat "$work/demo.txt"; exit 1; }
-grep "proved  RuleCanRefund" "$work/demo.txt"
+echo "== The refund example finds the bug and proves the fix"
+refund="$work/refund"
+cp -R examples/rules/refund "$refund"
+# Put the wrapping return back so try can show the counterexample.
+python3 - "$refund/pay.go" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text()
+old = "refunded <= paid && amount <= paid-refunded"
+new = "refunded+amount <= paid"
+if old not in text:
+    raise SystemExit("refund example is missing the fixed return")
+path.write_text(text.replace(old, new, 1))
+PY
+if (cd "$refund" && "$vergo" try) >"$work/refund-try.txt" 2>&1; then
+  cat "$work/refund-try.txt"
+  echo "vergo try did not find the wrapping bug" >&2
+  exit 1
+fi
+cat "$work/refund-try.txt"
+grep -qF "RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)" "$work/refund-try.txt"
+(cd examples/rules/refund && "$vergo" verify ./...) >"$work/refund.txt" || { cat "$work/refund.txt"; exit 1; }
+cat "$work/refund.txt"
+grep -q "proved   RuleCanRefund" "$work/refund.txt"
 
 echo "== Verify proves a rule and finds a broken one"
 (cd testdata/action/good && "$vergo" verify ./...)

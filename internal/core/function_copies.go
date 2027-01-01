@@ -87,6 +87,7 @@ type copyPackage struct {
 
 // copyError explains why there is no copy.
 type copyError struct {
+	cause   error
 	pos     token.Pos
 	msg     string
 	feature Feature // FeatureClosure if empty
@@ -127,7 +128,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args
 		tables: map[*types.Var]*functionVar{}, readers: map[*types.Func]bool{}, variables: map[string]bool{}, changes: func(o *types.Var) string { return g.changes(f.Prog, o) },
 	}
 	explain := func(problem copyError) *instructionError {
-		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
+		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, cause: problem.cause, feature: cmp.Or(problem.feature, FeatureClosure)}
 	}
 	defer func() {
 		about.locks, about.slices, about.reserves, about.shares = c.locks, c.slices, c.reserves, c.sharing
@@ -145,7 +146,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args
 			if !ok {
 				panic(r)
 			}
-			if c.lost != nil && strings.HasPrefix(problem.msg, unfollowedUse) {
+			if c.lost != nil && problem.cause == errFunctionUse {
 				problem = *c.lost // It is the reason why a method does not know a function.
 			}
 			out, err = nil, explain(problem)
@@ -534,7 +535,7 @@ func (u *copyUnit) call(v *functionValue, e *ast.CallExpr) ast.Expr {
 	}
 	u.retype(e, out)
 	if t := u.c.info.Types[out]; holdsFunctions(t.Type) {
-		u.fail(e.Pos(), unfollowedResult)
+		u.failBecause(e.Pos(), unfollowedResult, errReturnedList)
 	} else if tuple, ok := t.Type.(*types.Tuple); ok && slices.ContainsFunc(tupleTypes(tuple), holdsFunctions) {
 		u.fail(e.Pos(), "a function is returned beside another result")
 	}
@@ -1046,7 +1047,7 @@ func (cp *functionCopy) emit() {
 	cp.started = true
 	_, body := cp.source()
 	if slices.ContainsFunc(cp.results, func(v *types.Var) bool { return holdsFunctions(v.Type()) }) {
-		cp.unit.fail(cp.unit.node.Pos(), unfollowedResult)
+		cp.unit.failBecause(cp.unit.node.Pos(), unfollowedResult, errReturnedList)
 	}
 	out := cp.unit.whole(body)
 	if len(cp.unit.gives) != 0 {

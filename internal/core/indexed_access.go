@@ -134,15 +134,15 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 		written := storesElement(v.X)
 		if check == nil || !localAccesses(v, isList(check.Args[0].Type)) {
 			if check == nil || written || !l.keepElement(v, check.Args[0].Type) {
-				return nil, true, l.fail(v, "expected a direct collection access")
+				return nil, true, l.fail(v, "expected a direct collection access").because(errAddress)
 			}
 		}
 		if written && !held && !l.p.Writable && isSequence(check.Args[0].Type) {
 			if !l.makes(v.X) {
-				return nil, true, l.fail(v, "store to read-only slice")
+				return nil, true, l.fail(v, "store to read-only slice").because(errStore)
 			}
 			if !l.exclusive(v.X) {
-				return nil, true, l.fail(v, "store to a slice that something else may read")
+				return nil, true, l.fail(v, "store to a slice that something else may read").because(errStore)
 			}
 		}
 		env[v] = check
@@ -212,7 +212,7 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 		}
 		path, ok := l.modelPath(checked.Type, path)
 		if !ok {
-			return nil, true, l.fail(inst, "access to a field that is not modeled")
+			return nil, true, l.fail(inst, "access to a field that is not modeled").because(errUnmodeled)
 		}
 		if load != nil {
 			for _, i := range path {

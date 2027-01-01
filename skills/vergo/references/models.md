@@ -8,6 +8,10 @@ For a protocol, a queue or a service that must survive crashes and lost messages
 
 **You own the Go test** that connects the model to the code, and the code itself.
 
+## Copy a working example
+
+[`examples/models/deadline`](https://github.com/nickethier/vergo/blob/main/examples/models/deadline/README.md) is a complete model, test and `vergo.yaml`. Run `vergo verify` in that folder to see the check fail, then follow its README to fix the code. Copy that layout for a new service. For messages, clocks and crashes, copy from [`examples/distributed`](https://github.com/nickethier/vergo/blob/main/examples/README.md#distributed-services).
+
 ## Connect a model to the code
 
 1. `vergo setup -quint` installs Quint. It is a download of up to 140 MB, so ask the person first.

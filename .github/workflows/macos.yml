@@ -50,7 +50,7 @@ jobs:
       - name: Check the platform
         run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
 
-      - name: Run the release, setup, demo and verify
+      - name: Run the release, setup, refund example and verify
         run: sh .github/workflows/try-macos.sh
 
   full:
@@ -92,7 +92,7 @@ jobs:
       - name: Check the platform
         run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
 
-      - name: Run the release, setup, demo and verify
+      - name: Run the release, setup, refund example and verify
         if: matrix.part == '1/3' || matrix.platform == 'darwin/amd64'
         run: sh .github/workflows/try-macos.sh
 

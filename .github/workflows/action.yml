@@ -7,6 +7,7 @@ on:
       - action.yml
       - comment/**
       - internal/action/**
+      - internal/rulename/**
       - internal/core/**
       - internal/install/**
       - internal/lean/**

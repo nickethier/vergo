@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickethier/vergo/internal/gotarget"
 	"github.com/nickethier/vergo/internal/lean"
 )
 
@@ -104,7 +105,7 @@ func compile(ctx context.Context, m Module, imports ...Compiled) (Compiled, erro
 	if err != nil {
 		return Compiled{}, err
 	}
-	p, err := newProjectIn(ctx, 0)
+	p, err := newProjectIn(ctx, 0, "")
 	if err != nil {
 		return Compiled{}, err
 	}
@@ -156,6 +157,7 @@ func Parallel() int { return min(4, max(1, runtime.NumCPU()-1)) }
 // has a bounded total budget as well as a per-process limit, because it can
 // include independently compiled helper proofs and support modules.
 type project struct {
+	platform gotarget.Platform
 	ctx      context.Context
 	cancel   context.CancelFunc
 	dir      string
@@ -170,16 +172,16 @@ type project struct {
 }
 
 func newProject() (*project, error) {
-	return newProjectIn(context.Background(), 10*time.Minute)
+	return newProjectIn(context.Background(), 10*time.Minute, "")
 }
 
 // newProjectIn has no total budget if limit is 0.
-func newProjectIn(ctx context.Context, limit time.Duration) (*project, error) {
+func newProjectIn(ctx context.Context, limit time.Duration, platform gotarget.Platform) (*project, error) {
 	dir, err := os.MkdirTemp("", "vergo-modules-*")
 	if err != nil {
 		return nil, err
 	}
-	p := &project{dir: dir, env: lean.Environment()}
+	p := &project{dir: dir, env: lean.EnvironmentFor(platform), platform: platform}
 	if limit == 0 {
 		p.ctx, p.cancel = context.WithCancel(ctx)
 	} else {
@@ -220,7 +222,7 @@ func (p *project) run(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(p.ctx, limit)
 	defer cancel()
 	if p.launcher == "" {
-		path, err := lean.Resolve(ctx)
+		path, err := lean.ResolveFor(ctx, p.platform)
 		if err != nil {
 			return "", err
 		}
@@ -277,11 +279,11 @@ func (p *project) build(path string, m Module, keep bool) (string, error) {
 // Like Run, this isolates imports and build products, not executable code.
 // All Lean sources must be trusted to run with the caller's permissions.
 func RunModules(ms []Module) (version, output string, err error) {
-	version, output, _, err = runModules(context.Background(), ms, "", GoRuleOptions{})
+	version, output, _, err = RunModulesFor(ms, "", false)
 	return version, output, err
 }
 
-func runModules(ctx context.Context, ms []Module, ruleCheck string, opts GoRuleOptions) (version, output string, rule RuleVerdict, err error) {
+func runModules(ctx context.Context, ms []Module, ruleCheck string, opts GoRuleOptions, platform gotarget.Platform) (version, output string, rule RuleVerdict, err error) {
 	if len(ms) == 0 || ms[len(ms)-1].Name != "Audit" {
 		return "", "", "", errors.New("expected a final Audit module")
 	}
@@ -303,11 +305,12 @@ func runModules(ctx context.Context, ms []Module, ruleCheck string, opts GoRuleO
 		// The limit bounds each step. The library can take as long as it needs.
 		total = 0
 	}
-	p, err := newProjectIn(ctx, total)
+	p, err := newProjectIn(ctx, total, platform)
 	if err != nil {
 		return "", "", "", err
 	}
 	defer p.close()
+
 	p.limited, p.left = opts.Limit > 0, opts.Limit
 	p.shared = p.limited
 	if opts.Spent != nil {

@@ -82,7 +82,7 @@ func TestSetupQuint(t *testing.T) {
 			t.Errorf("the plan lacks %q:\n%s", part, messages)
 		}
 	}
-	if !strings.Contains(out.String(), "Installed Quint 0.35.0 in "+dir) || !strings.Contains(out.String(), "vergo init-quint") || strings.Contains(out.String(), "Lean") {
+	if !strings.Contains(out.String(), "Installed Quint 0.35.0 in "+dir) || !strings.Contains(out.String(), "examples/models/deadline") || strings.Contains(out.String(), "Lean") {
 		t.Errorf("unexpected result:\n%s", &out)
 	}
 	if files, _ := os.ReadDir("."); len(files) != 0 || *leans != 0 || *quints != 2 {

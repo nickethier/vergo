@@ -86,7 +86,7 @@ func (l *lowering) jump(from, b *ssa.BasicBlock, j *join, env bindings, checks [
 		return nil, err
 	}
 	if !l.work.charge(1+len(j.live), maxIRSize) {
-		return nil, l.fail(b.Instrs[0], "excessive edge arguments")
+		return nil, l.fail(b.Instrs[0], "excessive edge arguments").because(errLimit)
 	}
 	edge := &Node{Kind: "jump", Checks: checks}
 	for _, v := range j.live {
@@ -98,7 +98,7 @@ func (l *lowering) jump(from, b *ssa.BasicBlock, j *join, env bindings, checks [
 	}
 	if j.target == 0 {
 		if !l.work.charge(len(b.Instrs), maxIRSize) || len(l.active) > 512 {
-			return nil, l.fail(b.Instrs[0], "excessive block expansion")
+			return nil, l.fail(b.Instrs[0], "excessive block expansion").because(errLimit)
 		}
 		l.active[b], l.seen[b] = true, true
 		defer delete(l.active, b)

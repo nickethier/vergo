@@ -1,12 +1,11 @@
 # Vergo commands
 
-Start with `scan`, which suggests a rule, and `try`, which looks for an input that breaks it. Neither needs more than Go. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one.
+Start with `scan`, which suggests a rule, and `try`, which looks for an input that breaks it. Neither needs more than Go. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one. To watch a check on a small program first, run the [refund example](../examples/rules/refund) or the [deadline example](../examples/models/deadline).
 
 ## Everyday commands
 
 | Command | What it does | Read more |
 | --- | --- | --- |
-| `vergo demo` | Watch Vergo find a bug in a small example | [README](../README.md) |
 | `vergo scan ./...` | Suggest functions and Go rules to start with. `--all` lists every function | [Find a place to start](rules.md#find-a-place-to-start) |
 | `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
 | `vergo try` | Look for inputs that break them, without Lean. Also for code that Vergo cannot model | [Rules in Go](rules.md) |
@@ -41,11 +40,10 @@ The [native conformance guide](native-conformance.md) covers these.
 
 ### Test a Go service against a Quint model
 
-Start with the [distributed systems overview](distributed.md). The [Quint testing guide](quint-testing.md) takes you through your first model, and the [reference](quint-reference.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
+Start with the [distributed systems overview](quint-messages.md). The [Quint testing guide](quint-testing.md) takes you through your first model, and the [reference](quint-reference.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
 
 | Command | What it does |
 | --- | --- |
-| `vergo init-quint` | Create a small example and show how to run it |
 | `vergo connect` | Write the Go test that [connects your own model](quint-testing.md#connect-your-own-model) to your code |
 | `vergo model` | [Try or check a model](quint-testing.md#work-on-the-model-alone) on its own |
 | `vergo model add` | List and copy [ready-made parts for a model](quint-messages.md#the-model), such as a network that loses messages |
@@ -66,6 +64,6 @@ These print JSON or Lean source. The [examples](examples.md) show them in use, a
 | `vergo extract` | Write the intermediate form as JSON |
 | `vergo emit` | Write the Lean model |
 | `vergo validate` | Check the translation, without a rule |
-| `vergo obligations` | Export [what has to be proved](obligations.md) |
+| `vergo obligations` | Export [what has to be proved](contributor/obligations.md) |
 | `vergo check` | Check a proof |
 | `vergo witness` | Check that one input breaks a rule |

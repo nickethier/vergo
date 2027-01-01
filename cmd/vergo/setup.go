@@ -689,10 +689,10 @@ func (r *setupReport) summary() string {
 		}
 	}
 	if r.Lean != nil || r.Quint == nil {
-		out += "\nNext, write a RuleXxx function in a _test.go file and run vergo try. To see an example first, run vergo demo."
+		out += "\nNext, write a RuleXxx function in a _test.go file and run vergo try. To see an example first, clone the Vergo repository and run vergo verify ./... in examples/rules/refund."
 	}
 	if r.Quint != nil {
-		out += "\nTo test Go code against a Quint model, run vergo init-quint in a new Go module. To connect a model you already have, see vergo help connect."
+		out += "\nTo test Go code against a Quint model, clone the Vergo repository and run vergo verify in examples/models/deadline. To connect a model you already have, see vergo help connect."
 	}
 	return out
 }

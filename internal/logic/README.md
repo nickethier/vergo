@@ -1,6 +1,6 @@
 # L1 scalar obligations
 
-The package implements the [v1 format and RuleOverflow vector](../../docs/logical-ir.md) using only the Go standard library. The compiler and experimental translator appear only in tests.
+The package implements the [v1 format and RuleOverflow vector](../../docs/design/logical-verification.md) using only the Go standard library. The compiler and experimental translator appear only in tests.
 
 1. Build a Spec using earlier node indices. New validates every node, including dead code, and returns an immutable Obligation. It interns reachable expressions, preserves assumption order and sorts distinct dependency IDs. Duplicate dependencies are invalid.
 2. Use ID for indexing and Bytes for canonical content comparisons. Spec and Bytes return independent copies. Decode requires the exact canonical encoding, including versions, sorted dependencies and no trailing data.

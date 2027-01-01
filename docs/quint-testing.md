@@ -5,7 +5,7 @@ A Go test adapts those inputs to the service. Vergo compares the observed
 state at initialization and after every step. It can also check the model
 independently, or validate a history produced by the service.
 
-## Start in a fresh module
+## Start with the deadline example
 
 You need Go 1.26 or newer and nothing else. Install Vergo and Quint.
 
@@ -16,26 +16,17 @@ vergo setup -quint -lean=false -guide=false
 
 [`vergo setup -quint`](setup.md#the-quint-install) shows what it downloads and
 asks first. It uses a Quint 0.35 that you already have. The `-quint` option
-and `vergo connect` need Vergo v0.3.0 or newer. Then create the starter.
+and `vergo connect` need Vergo v0.3.0 or newer. Then clone this repository and
+run the example.
 
 ```sh
-mkdir deadline && cd deadline
-go mod init example.org/deadline
-vergo init-quint
-```
-
-It prints the commands to run next, with the library version that matches your
-`vergo` command in place of VERSION. The verification fails on purpose, on the
-second busy poll.
-
-```sh
-go get github.com/nickethier/vergo/pkg@VERSION
-go mod tidy
+git clone https://github.com/nickethier/vergo
+cd vergo/examples/models/deadline
 vergo verify
 ```
 
-If you built Vergo from a checkout, no published library matches it. The
-printed command is then `go mod edit -replace`, which links your checkout.
+The verification fails on purpose, on the second busy poll. The example already
+points `go.mod` at the library in this checkout.
 
 The library, `github.com/nickethier/vergo/pkg`, is a Go module of its own. It
 needs nothing but Go 1.25, so it adds no other requirement to your `go.mod`. Up
@@ -69,13 +60,11 @@ in the model. Below them are the two values that differ.
     pending   model false   code true
 ```
 
-Follow the generated
-[walkthrough](../cmd/vergo/init_quint/README.md#inspect-the-expected-failure)
+Follow the
+[walkthrough](../examples/models/deadline/README.md)
 to replay the failing ITF, fix the Go boundary condition, promote the
-case and recheck both targets. The starter counts scheduling steps in polls.
+case and recheck both targets. The example counts scheduling steps in polls.
 It makes no promise about elapsed time or eventual scheduling.
-`init-quint` refuses an existing `vergo.yaml` or `quintstarter/`. It does not
-change `go.mod`.
 
 ## Connect your own model
 
@@ -423,6 +412,6 @@ To run the second kind in `vergo verify` as well, set `mode: both` and
   state.
 - [Test code that sends messages](quint-messages.md) is the next guide. It is
   about messages that get lost or arrive twice.
-- [Test distributed services](distributed.md) lists the examples and the tools
+- [Test distributed services](quint-messages.md) lists the examples and the tools
   for networks, clocks and recorded histories.
 - The [raft example](../examples/distributed/raft/) tests an existing library.
