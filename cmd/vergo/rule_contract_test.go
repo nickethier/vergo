@@ -88,3 +88,19 @@ func TestRuleContractRefusesMissingPremises(t *testing.T) {
 		t.Fatalf("failed attempt leaked restrictions: %+v", r)
 	}
 }
+
+func TestRuleContractTimeInputs(t *testing.T) {
+	root := contractInputs()
+	fuel := root.Binders[3]
+	at := *root.Binders[2].Value.Element
+	root.Binders = []core.RenderBinder{{Name: "a", Value: at}, {Name: "b", Value: at}, fuel}
+	want := ruleRestrictions{times: true}
+	if _, err := ruleContract(root, want); err == nil {
+		t.Fatal("accepted time ordering without a triple")
+	}
+	root.Binders[2] = core.RenderBinder{Name: "c", Value: at}
+	root.Binders = append(root.Binders, fuel)
+	if got, err := ruleContract(root, want); err != nil || !got.emitted.times {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
