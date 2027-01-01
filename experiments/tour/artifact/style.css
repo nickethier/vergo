@@ -269,7 +269,7 @@ section[id], details, h2, .anchor { scroll-margin-top: 7.5rem; }
   font: 600 12px/1 var(--mono);
 }
 .stops a[aria-current="true"],
-body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target) .stops a[href="#stop-0"],
+body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target, #lease-verdict:target) .stops a[href="#stop-0"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-controls:target) .stops a[href="#stop-1"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"],
@@ -280,7 +280,7 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
   color: var(--on-navy);
 }
 .stops a[aria-current="true"] .sn,
-body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target) .stops a[href="#stop-0"] .sn,
+body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target, #lease-verdict:target) .stops a[href="#stop-0"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-controls:target) .stops a[href="#stop-1"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"] .sn,
@@ -292,7 +292,7 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
 }
 @media (prefers-color-scheme: dark) {
   .stops a[aria-current="true"],
-  body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target) .stops a[href="#stop-0"],
+  body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target, #lease-verdict:target) .stops a[href="#stop-0"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-controls:target) .stops a[href="#stop-1"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"],
@@ -763,14 +763,19 @@ p.phone-diagram { padding-left: 0; }
 .switch-grid { display: grid; gap: .4rem; }
 .lease-out { background: #020e38; color: #fef5e4; }
 .lease-out .btn.secondary { color: #fef5e4; border-color: #fef5e4; }
+.lease-out a { color: #1de8e4; }
+.verdict-panel .changed { color: #020e38; }
 .lease-out .lease-trace { color: #fef5e4; }
 .lease-trace li.stale { color: #ffb4a2; font-weight: 700; }
 .verdict-panel { margin-top: 1rem; padding: 1rem; border: 2px solid #1de8e4; border-radius: 12px; }
+.verdict-panel.corrupt { border-color: #ff7a66; }
+.lease-now { margin: .6rem 0 0; }
+.lease-switches .btn { padding-left: 10px; padding-right: 10px; }
 .verdict-panel p { color: #fef5e4; }
 .prompt a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 @media (min-width: 800px) {
-  .lease-play { grid-template-columns: minmax(240px, 320px) 1fr; align-items: start; }
-  .switch-grid { grid-template-columns: 1fr; }
+  .lease-play { grid-template-columns: minmax(280px, 420px) 1fr; align-items: start; }
+  .switch-grid .row { flex-wrap: nowrap; }
 }
 .phone-diagram li::marker { color: var(--stop, var(--ink)); font-family: var(--mono); font-weight: 700; }
 .lease-trace { margin: .4rem 0 1rem; padding-left: 1.2rem; }
@@ -889,6 +894,7 @@ html.js .replay { display: inline-flex; margin: .4rem 0 .2rem; }
   .stop-6 .list a, .stop-6 p > a, .bytes-link, .tap { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
   #stop-5 .split { display: flex; flex-direction: column; }
   #stop-5 .split > .card { order: -1; }
+  #stop-5 #checker-result { order: -2; }
 }
 
 @media (prefers-reduced-motion: reduce) {

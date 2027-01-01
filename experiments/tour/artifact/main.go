@@ -893,7 +893,7 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 	const (
 		width    = 520
 		top      = 36
-		rowH     = 28
+		rowH     = 34
 		issuer   = 70
 		clientA  = 190
 		clientB  = 310
@@ -942,10 +942,11 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 			end = 12
 		}
 		y2 := yOf(end)
-		if step < 12 {
-			fmt.Fprintf(&b, `<line class="msg delay packet" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, y2)
+		fmt.Fprintf(&b, `<line class="msg delay packet" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+16, y1, clientA+16, y2)
+		if step >= 12 {
+			fmt.Fprintf(&b, `<line class="msg delay packet" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+16, yOf(12), resource-10, yOf(12))
 		} else {
-			fmt.Fprintf(&b, `<line class="msg delay packet" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, yOf(12))
+			fmt.Fprintf(&b, `<line class="msg delay packet" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+16, y2, resource-10, y2)
 		}
 	}
 	if step >= 6 {
@@ -962,7 +963,7 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 			label = "accepted"
 		}
 		fmt.Fprintf(&b, `<line class="msg delay %s arrive" x1="%d" y1="%d" x2="%d" y2="%d"/>`, cls, clientA, y, resource, y)
-		fmt.Fprintf(&b, `<text class="lbl %s arrive" x="%d" y="%d" text-anchor="middle">packet 3 %s</text>`, cls, (clientA+resource)/2, y-6, label)
+		fmt.Fprintf(&b, `<text class="lbl %s arrive" x="%d" y="%d" text-anchor="middle">packet 3 %s</text>`, cls, (clientA+resource)/2, y-10, label)
 	}
 	y := yOf(step)
 	fmt.Fprintf(&b, `<line class="now" x1="16" y1="%d" x2="%d" y2="%d"/>`, y+10, width-12, y+10)
@@ -1185,7 +1186,7 @@ const pageHTML = `<!doctype html>
 <p class="eyebrow">a tour of vergo</p>
 <h1>Verify what your agent wrote, <span class="accent">in Go.</span></h1>
 <p class="lede">Your coding agent just wrote a distributed lease service in Go. The unit tests pass. How do you know an arithmetic edge case or a delayed write from an expired client can't corrupt your storage?</p>
-<p>The tour shows two kinds of check: proofs that one Go function is correct for every modeled input, and tests that the order of events across machines matches a short model. A modeled input is every value of the input types, such as every uint64, that Vergo's model of the Go function covers. Lean is the proof checker. You write no Lean.</p>
+<p>The tour shows two kinds of check. A proof checks one Go function for every value of its input types, such as every uint64. A model test checks that events across machines follow a short description. Lean checks the proofs. You write no Lean.</p>
 <p class="row"><a class="btn" href="#stop-0">Start the tour</a> <a class="btn secondary" href="#stop-6">Try it on your code</a></p>
 <p class="legend small">
 <span class="prov"><i class="mark mark-main"></i>on main</span>
@@ -1195,12 +1196,12 @@ const pageHTML = `<!doctype html>
 </p>
 <p class="small muted">The lease is the running example. Stop 0 runs the real fenced package. Stop 1 is a 60-second warm-up on a bug that go test misses.</p>
 </div>
-<svg class="hero-flow" viewBox="0 0 280 220" role="img" aria-label="Go source, SSA/IR, Lean model, result">
+<svg class="hero-flow" viewBox="0 0 280 220" role="img" aria-label="Go source, simplified Go, Lean model, result">
 <rect x="16" y="8" width="248" height="36" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
 <text x="140" y="31" text-anchor="middle" fill="#fef5e4" font-size="14">Go source</text>
 <line x1="140" y1="44" x2="140" y2="58" stroke="#1de8e4" stroke-width="2"/>
 <rect x="16" y="58" width="248" height="36" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
-<text x="140" y="81" text-anchor="middle" fill="#fef5e4" font-size="14">SSA/IR</text>
+<text x="140" y="81" text-anchor="middle" fill="#fef5e4" font-size="14">simplified Go</text>
 <line x1="140" y1="94" x2="140" y2="108" stroke="#1de8e4" stroke-width="2"/>
 <rect x="16" y="108" width="248" height="36" rx="10" fill="#0c1d55" stroke="#ffd59a"/>
 <text x="140" y="131" text-anchor="middle" fill="#fef5e4" font-size="14">Lean model</text>
@@ -1229,32 +1230,41 @@ const pageHTML = `<!doctype html>
 <h2>Watch a stale write hit storage</h2></div></div>
 <p>A lease lets one client write. The issuer gives that client a token, a number for the current lease. Storage keeps the highest token it has accepted. A paused client can still send an old token after the lease expires.</p>
 <p>Accept decides whether a token is new enough. Protect calls Accept before it stores a write.</p>
-<pre>{{tint "func Accept(token, high uint64) bool {\n\treturn token > 0 && token >= high\n}" "go"}}</pre>
-<pre>{{tint "if kernel.Accept(token, r.High) {\n\tr.High = token\n\tr.Writes++\n} else {\n\tr.Rejected++\n}" "go"}}</pre>
+<figure class="code go"><figcaption><span class="lang">Go</span> · Accept, pinned commit</figcaption><pre>func Accept(token, high uint64) bool {
+	return token &gt; 0 &amp;&amp; token &gt;= high
+}</pre></figure>
+<figure class="code go"><figcaption><span class="lang">Go</span> · Protect, pinned commit</figcaption><pre>if kernel.Accept(token, r.High) {
+	r.High = token
+	r.Writes++
+} else {
+	r.Rejected++
+}</pre></figure>
 <p class="small"><span class="prov"><i class="mark mark-live"></i>live run of the real fenced package at {{.CommitShort}}, driven by a tour harness. One run is one schedule, not a proof.</span></p>
 <p>With fencing off, the tour swaps in a handler that accepts every write. The harness records the stored value after each accepted write. The real resource stores only the high token and the counters.</p>
-{{if and (eq .Pause "yes") (eq .Acquire "yes") (eq .Fence "on")}}<p class="prompt"><a href="/?pause=yes&amp;acquire=yes&amp;fence=off&amp;edit={{.Edit}}#lease-controls">Try turning fencing off</a></p>{{end}}
+{{if and (eq .Pause "yes") (eq .Acquire "yes") (eq .Fence "on")}}<p class="prompt"><a href="/?pause=yes&amp;acquire=yes&amp;fence=off&amp;edit={{.Edit}}#lease-verdict">Try turning fencing off</a></p>{{end}}
+{{if eq .Edit "orig"}}<p class="prompt"><a href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit=miss#lease-verdict">Try the Accept edit</a></p>{{end}}
 <div class="lease-play">
 <div class="card anchor lease-switches" id="lease-controls">
 <p>Choose the schedule. Each choice runs again on the server.</p>
 <div class="switch-grid">
 <p class="row">
-<a class="btn {{if eq .Pause "yes"}}{{else}}secondary{{end}}" {{if eq .Pause "yes"}}aria-current="true"{{end}} href="/?pause=yes&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-controls">A pauses: yes</a>
-<a class="btn {{if eq .Pause "no"}}{{else}}secondary{{end}}" {{if eq .Pause "no"}}aria-current="true"{{end}} href="/?pause=no&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-controls">A pauses: no</a>
+<a class="btn {{if eq .Pause "yes"}}{{else}}secondary{{end}}" {{if eq .Pause "yes"}}aria-current="true"{{end}} href="/?pause=yes&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-verdict">A pauses: yes</a>
+<a class="btn {{if eq .Pause "no"}}{{else}}secondary{{end}}" {{if eq .Pause "no"}}aria-current="true"{{end}} href="/?pause=no&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-verdict">A pauses: no</a>
 </p>
 <p class="row">
-<a class="btn {{if eq .Acquire "yes"}}{{else}}secondary{{end}}" {{if eq .Acquire "yes"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire=yes&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-controls">B acquires: yes</a>
-<a class="btn {{if eq .Acquire "no"}}{{else}}secondary{{end}}" {{if eq .Acquire "no"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire=no&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-controls">B acquires: no</a>
+<a class="btn {{if eq .Acquire "yes"}}{{else}}secondary{{end}}" {{if eq .Acquire "yes"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire=yes&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-verdict">B acquires: yes</a>
+<a class="btn {{if eq .Acquire "no"}}{{else}}secondary{{end}}" {{if eq .Acquire "no"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire=no&amp;fence={{.Fence}}&amp;edit={{.Edit}}#lease-verdict">B acquires: no</a>
 </p>
 <p class="row">
-<a class="btn {{if eq .Fence "on"}}{{else}}secondary{{end}}" {{if eq .Fence "on"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence=on&amp;edit={{.Edit}}#lease-controls">Fencing: on</a>
-<a class="btn {{if eq .Fence "off"}}{{else}}secondary{{end}}" {{if eq .Fence "off"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence=off&amp;edit={{.Edit}}#lease-controls">Fencing: off</a>
+<a class="btn {{if eq .Fence "on"}}{{else}}secondary{{end}}" {{if eq .Fence "on"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence=on&amp;edit={{.Edit}}#lease-verdict">Fencing: on</a>
+<a class="btn {{if eq .Fence "off"}}{{else}}secondary{{end}}" {{if eq .Fence "off"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence=off&amp;edit={{.Edit}}#lease-verdict">Fencing: off</a>
 </p>
 <p class="row">
-<a class="btn {{if eq .Edit "orig"}}{{else}}secondary{{end}}" {{if eq .Edit "orig"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit=orig#lease-controls">Original Accept</a>
-<a class="btn {{if eq .Edit "miss"}}{{else}}secondary{{end}}" {{if eq .Edit "miss"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit=miss#lease-controls">Use the Accept edit from stop 3 (it passes go test)</a>
+<a class="btn {{if eq .Edit "orig"}}{{else}}secondary{{end}}" {{if eq .Edit "orig"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit=orig#lease-verdict">Original Accept</a>
+<a class="btn {{if eq .Edit "miss"}}{{else}}secondary{{end}}" {{if eq .Edit "miss"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}&amp;edit=miss#lease-verdict">Accept edit</a>
 </p>
 </div>
+{{if not .LeaseErr}}<p class="lease-now anchor" id="lease-verdict"><span class="status {{if .Lease.Intact}}ok{{else}}bad{{end}}"><i class="ring"></i>{{.Lease.Verdict}}</span> {{.Lease.Value}}</p>{{end}}
 </div>
 <div class="card lease-out">
 {{if .LeaseErr}}<p class="status bad"><i class="ring"></i>The live run failed: {{.LeaseErr}}</p>
@@ -1265,26 +1275,29 @@ const pageHTML = `<!doctype html>
 <li class="{{if .Stale}}stale{{end}}">{{.Line}}</li>
 {{end}}
 </ol>
-<div class="verdict-panel">
+<div class="verdict-panel {{if .Lease.Intact}}intact{{else}}corrupt{{end}}">
 <p><span class="status {{if .Lease.Intact}}ok{{else}}bad{{end}}"><i class="ring"></i>{{.Lease.Verdict}}</span></p>
 <p>{{.Lease.Explain}}</p>
 <p class="small">Stored value: {{.Lease.Value}}. High token {{.Lease.High}}, writes {{.Lease.Writes}}, rejected {{.Lease.Rejected}}.</p>
-</div>
-{{end}}
-</div>
-</div>
 {{if eq .Edit "miss"}}
-<figure class="code go is-changed"><figcaption><span class="lang">Go</span> · Accept edit from stop 3</figcaption>
-<pre>{{tintChanged "func Accept(token, high uint64) bool {\n\treturn token > 0 && token >= high && !(token == 4 && high == 4)\n}" "&& !(token == 4 && high == 4)" "go"}}</pre>
+<figure class="code go is-changed"><figcaption><span class="lang">Go</span> · Accept edit</figcaption>
+<pre>func Accept(token, high uint64) bool {
+	return token &gt; 0 &amp;&amp; token &gt;= high <span class="changed">&amp;&amp; !(token == 4 &amp;&amp; high == 4)</span>
+}</pre>
 </figure>
+<p><a href="/?fn=accept&amp;ver=miss#proof-controls">See this edit checked in stop 3</a></p>
 {{end}}
+</div>
+{{end}}
+</div>
+</div>
 <details><summary>Full package source · {{.CommitShort}}</summary>
 <p class="small">Pinned commit {{.B.Commit}}. lease.go differs only in the import path. The Accept edit is the stop 3 missed edit, not a file from the pin. <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/lease.go">lease.go at the pin</a> · <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/kernel/kernel.go">kernel.go at the pin</a></p>
 <pre>{{tint .LeaseSource "go"}}</pre>
 <pre>{{tint .KernelSource "go"}}</pre>
 {{if eq .Edit "miss"}}<pre>{{tint .MissKernel "go"}}</pre>{{end}}
 </details>
-<p>How do we know Accept rejects every older token? This run, like the tests, only tries the schedules it was given, so the edit slips through. Stop 3 shows vergo rejecting it for every input. <a href="#stop-1">Go to stop 1</a>.</p>
+<p>This run tried one schedule. A proof checks Accept against the contract for every modeled input.{{if eq .Edit "miss"}} Stop 3 checks the same Accept edit, which passes go test but fails that proof.{{end}} <a href="#stop-1">Go to stop 1</a></p>
 </div>
 </section>
 
@@ -1292,11 +1305,7 @@ const pageHTML = `<!doctype html>
 <div class="wrap stack">
 <div class="stop-head"><span class="stop-num" aria-hidden="true">1</span><div><p class="eyebrow">Stop 1 · warm-up</p>
 <h2>A bug your unit tests miss</h2></div></div>
-<p>Stop 0 tried one lease schedule. A test does the same kind of check: it tries the inputs someone wrote down. This short detour uses one refund function whose tests pass. Stop 3 applies the same lesson to the lease.</p>
-<details><summary>What a Go rule is</summary>
-<p>A Go rule is an ordinary function named RuleXxx in a _test.go file that returns true whenever the property you want to always hold is true. It imports nothing from vergo and does not touch go.mod. vergo try searches for an input that makes the rule return false. vergo verify tries to prove that no such input exists. try does not prove anything.</p>
-<p>Stops 2 and 3 use the same kind of property, written as a Lean contract instead of a Go rule. The Lean contract is the reviewed statement for one function.</p>
-</details>
+<p>A smaller function first, so you can see the tools before the lease comes back in stop 3. Both refund versions pass go test. A Go rule is a function named RuleXxx in a _test.go file. It returns true when the property holds. vergo try looks for an input that makes it return false. vergo verify tries to prove that no such input exists.</p>
 <div class="card split watch anchor {{if eq .Refund "wrap"}}is-changed{{end}}" id="refund-controls">
 <div>
 <p>Toggle the return. The rule and the unit tests stay unchanged.</p>
@@ -1362,7 +1371,7 @@ const pageHTML = `<!doctype html>
 <div class="wrap stack">
 <div class="stop-head"><span class="stop-num" aria-hidden="true">2</span><div><p class="eyebrow">Stop 2 · pipeline</p>
 <h2>How Go becomes a proof</h2></div></div>
-<p>The running example is a distributed lease service (examples/distributed/fenced). An issuer hands out strictly increasing fencing tokens. The token is the lease epoch: the number of the current lease. A storage resource remembers the highest token it has seen and rejects older writes. Your agent wrote Accept and Next in ordinary Go.</p>
+<p>The lease from stop 0 is the running example. Your agent wrote Accept and Next in ordinary Go.</p>
 <svg class="roles" viewBox="0 0 640 150" width="100%" role="img" aria-label="Issuer grants tokens to clients A and B. A write from A is delayed. B writes to the resource.">
 <rect class="hub" x="8" y="48" width="110" height="54" rx="8"/><text class="hub" x="63" y="70" text-anchor="middle">issuer</text><text class="hub" x="63" y="88" text-anchor="middle">tokens 1, 2</text>
 <rect x="200" y="8" width="120" height="48" rx="8"/><text x="260" y="28" text-anchor="middle">client A</text><text x="260" y="44" text-anchor="middle">token 1</text>
@@ -1429,7 +1438,7 @@ const pageHTML = `<!doctype html>
 <p><strong>Still trusted:</strong> Go-to-IR extraction, and Lean's kernel (the small checker inside Lean that accepts or rejects a finished proof).</p>
 <p>The compiled binary is outside the claim: proofs cover Go source semantics, not machine code.</p>
 </div>
-<p>The pipeline translates the Go your agent wrote. A later edit can still break the contract. Next, keep the contract fixed and plant a bug in the Go.</p>
+<p>The pipeline translates the Go your agent wrote. Next, keep the contract fixed and check the Accept edit from stop 0. <a href="/?fn=accept&amp;ver=miss#proof-controls">Open that edit in stop 3</a></p>
 </div>
 </section>
 
@@ -1439,7 +1448,7 @@ const pageHTML = `<!doctype html>
 <div class="wrap stack">
 <div class="stop-head"><span class="stop-num" aria-hidden="true">3</span><div><p class="eyebrow">Stop 3 · proofs</p>
 <h2>Lock the spec, let the agent edit the Go</h2></div></div>
-<p>Stop 0's Accept edit passed this schedule because the schedule never issued token 4. Select <strong>Missed by tests</strong>. Those recorded edits pass go test. Vergo still returns proof_error on linux/amd64 and linux/386, because the contract is checked for every modeled input.</p>
+<p><span class="mono">model_proved</span> means Lean checked the contract for every modeled input. <span class="mono">proof_error</span> means Lean could not complete that proof. It is not a counterexample by itself. Select <strong>Missed by tests</strong>. Those edits pass go test and are proof_error on linux/amd64 and linux/386.</p>
 <p>Pick Accept or Next, then Original, Planted bug, or Missed by tests.</p>
 <p class="row anchor" id="proof-controls">
 <a class="btn {{if eq .Fn "accept"}}{{else}}secondary{{end}}" {{if eq .Fn "accept"}}aria-current="true"{{end}} href="/?fn=accept&amp;ver={{.Ver}}#proof-controls">Accept</a>
@@ -1666,11 +1675,6 @@ const pageHTML = `<!doctype html>
 {{else}}
 <p class="small">This click ran the checker on a changed or malformed certificate. The result is rejected.</p>
 {{end}}
-<form method="post" action="/checker" class="row anchor" id="checker-controls">
-<button class="btn" name="action" value="check">Check certificate</button>
-<button class="btn secondary" name="action" value="damage">Damage a step</button>
-<button class="btn secondary" name="action" value="restore">Restore certificate</button>
-</form>
 {{if .Checked}}
 <div class="check-result anchor" id="checker-result" style="--result-delay: {{.ResultDelay}}">
 <p>{{if .CheckOK}}<span class="status ok"><i class="ring"></i>accepted</span>{{else}}<span class="status bad"><i class="ring"></i>rejected</span>{{end}}
@@ -1680,6 +1684,11 @@ const pageHTML = `<!doctype html>
 <p class="note small">A checked certificate shows the steps match the obligation, not that the obligation matches the Go source.</p>
 </div>
 {{end}}
+<form method="post" action="/checker" class="row anchor" id="checker-controls">
+<button class="btn" name="action" value="check">Check certificate</button>
+<button class="btn secondary" name="action" value="damage">Damage a step</button>
+<button class="btn secondary" name="action" value="restore">Restore certificate</button>
+</form>
 <details><summary>Malformed cases</summary>
 <p class="small">Each button sends a recorded bad certificate. The names are the test-case names. In those names, hypothesis means an assumption, and refl means a step that says something equals itself.</p>
 {{range .B.Checker.Malformed}}
@@ -1742,7 +1751,7 @@ const pageHTML = `<!doctype html>
 <pre>go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo scan</pre>
 <pre>vergo try</pre>
-<p class="small">Needs Go 1.26+. This install line installs v0.5.0. vergo scan suggests starter rules. Copy a suggested rule into a _test.go file, review it, then run vergo try. vergo try prints passed or broken for each rule, without Lean. A successful vergo try prints passed for each rule. Stop 1 shows a recorded broken vergo try result and, after you pick Fixed return, a recorded proved vergo verify result.</p></div>
+<p class="small">Needs Go 1.26+. This install line installs v0.5.0. vergo scan suggests starter rules. Copy a suggested rule into a _test.go file, review it, then run vergo try. vergo try prints passed or broken for each rule, without Lean. Stop 1 shows a recorded broken vergo try result and, after you pick Fixed return, a recorded proved vergo verify result.</p></div>
 <div class="card"><h3>2. Add Lean and the agent skill</h3>
 <pre>vergo setup
 vergo verify ./...</pre>
