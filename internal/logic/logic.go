@@ -1,5 +1,5 @@
 // Package logic represents immutable scalar proof obligations. See
-// docs/design/logical-verification.md for the v1 wire format and semantics.
+// docs/design/logical-verification.md for the wire format and semantics.
 package logic
 
 import (
@@ -41,7 +41,7 @@ var ErrLimit = errors.New("logic resource limit exceeded")
 type ID [sha256.Size]byte
 
 // Node references earlier nodes by index. Value holds the input index for
-// Arg or the unsigned literal for Const. All other operations require zero.
+// Arg or the raw literal for Const. All other operations require zero.
 type Node struct {
 	Op    Op
 	Sort  Sort
@@ -83,7 +83,7 @@ func (o *Obligation) Spec() Spec {
 	return s
 }
 
-// New validates every node, then interns reachable expressions in v1 order.
+// New validates every node, then interns reachable expressions in postorder.
 func New(s Spec) (*Obligation, error) {
 	c, err := canonical(s)
 	if err != nil {

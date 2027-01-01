@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -26,7 +27,32 @@ func issuerRunner(t *testing.T) *quint.Runner {
 	return r
 }
 
-// Keep the receipt, simulation, negative controls and symbolic witnesses
+// boundedCheckers returns both engines for bounded checks. They share no code
+// but the model, so each test expects the same answer of them.
+func boundedCheckers(t *testing.T, r *quint.Runner) map[string]quint.BoundedChecker {
+	t.Helper()
+	checkers := map[string]quint.BoundedChecker{}
+	g, err := quint.ResolveGoint()
+	switch {
+	case err == nil:
+		checkers[quint.BackendGoint] = g
+	case !errors.Is(err, exec.ErrNotFound) || os.Getenv("VERGO_REQUIRE_QUINT") == "1":
+		t.Fatal(err)
+	}
+	java := "java"
+	if r.JavaHome != "" {
+		java = filepath.Join(r.JavaHome, "bin", "java")
+	}
+	if quint.JavaMajor(t.Context(), java, 5*time.Second) >= 21 {
+		checkers[quint.BackendApalache] = r
+	}
+	if len(checkers) == 0 {
+		t.Skip("neither goint nor Java 21 is here")
+	}
+	return checkers
+}
+
+// Keep the receipt, simulation, negative controls and bounded witnesses
 // on one transition system with one depth. No Go test implements this model.
 func issuerOptions(t *testing.T) quint.SimOpts {
 	t.Helper()
@@ -62,36 +88,40 @@ func TestIssuerBMC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	safety, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, Invariant: opts.Invariant, MaxSteps: opts.MaxSteps, RequireSelectors: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if safety.Status != "checked_bounded" || safety.Failure != nil {
-		t.Fatalf("safety: %s", safety.Status)
-	}
-	for _, goal := range []struct {
-		name  string
-		first int
-	}{
-		{"twoGrants", 4},
-		{"staleRejected", 7},
-	} {
-		t.Run(goal.name, func(t *testing.T) {
-			for _, depth := range []int{goal.first - 1, goal.first} {
-				result, err := r.CheckBMCObservation(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, MaxSteps: depth}, goal.name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if depth < goal.first {
-					if result.Reached || len(result.ITF) != 0 {
-						t.Fatalf("unexpected witness at depth %d", depth)
+	for engine, r := range boundedCheckers(t, r) {
+		t.Run(engine, func(t *testing.T) {
+			safety, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, Invariant: opts.Invariant, MaxSteps: opts.MaxSteps, RequireSelectors: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if safety.Status != "checked_bounded" || safety.Failure != nil {
+				t.Fatalf("safety: %s", safety.Status)
+			}
+			for _, goal := range []struct {
+				name  string
+				first int
+			}{
+				{"twoGrants", 4},
+				{"staleRejected", 7},
+			} {
+				t.Run(goal.name, func(t *testing.T) {
+					for _, depth := range []int{goal.first - 1, goal.first} {
+						result, err := r.CheckBMCObservation(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, MaxSteps: depth}, goal.name)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if depth < goal.first {
+							if result.Reached || len(result.ITF) != 0 {
+								t.Fatalf("unexpected witness at depth %d", depth)
+							}
+							continue
+						}
+						if !result.Reached || result.Step != depth {
+							t.Fatalf("expected witness at step %d, reached=%t step=%d", depth, result.Reached, result.Step)
+						}
+						checkIssuerWitness(t, goal.name, depth, result.ITF)
 					}
-					continue
-				}
-				if !result.Reached || result.Step != depth {
-					t.Fatalf("expected witness at step %d, reached=%t step=%d", depth, result.Reached, result.Step)
-				}
-				checkIssuerWitness(t, goal.name, depth, result.ITF)
+				})
 			}
 		})
 	}

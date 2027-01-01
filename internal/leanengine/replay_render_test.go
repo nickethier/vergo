@@ -12,7 +12,7 @@ import (
 )
 
 func TestReplayTerms(t *testing.T) {
-	for _, tc := range testcases.Cases() {
+	for _, tc := range replayCases() {
 		if !tc.Valid {
 			continue
 		}
@@ -30,6 +30,11 @@ func TestReplayTerms(t *testing.T) {
 			strings.ContainsAny(proof, "\n\r\t") || strings.Contains(proof, "by ") ||
 			strings.Count(proof, "have p") != len(steps) {
 			t.Fatalf("%s: unexpected artifact %q", tc.Name, artifact)
+		}
+		if tc.Name == "substitute hypothesis" {
+			if !strings.Contains(proof, "eq_of_beq h0;") || !strings.Contains(proof, "congrArg (fun z => (BitVec.sub z (BitVec.ofNat 64 1))) p0;") {
+				t.Fatalf("lost substitution: %q", proof)
+			}
 		}
 		if tc.Name == "shared premises" {
 			for _, term := range []string{
