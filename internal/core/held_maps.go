@@ -382,7 +382,7 @@ func (u *mapUses) order(f *ssa.Function) error {
 		at := syntaxAt(f.Syntax(), c.Pos())
 		for _, r := range reads {
 			if !elementSequenced(r, at, c.Pos(), called) {
-				return u.fail(c, "Go does not order a map read against a call that may change the map in the same statement")
+				return u.fail(c, "Go does not order a map read against a call that may change the map in the same statement").because(errHandover)
 			}
 		}
 	}
@@ -860,7 +860,7 @@ func (l *lowering) heldMapStep(b *ssa.BasicBlock, j int, env bindings, checks []
 			return fault(&Node{Kind: "panic", Checks: checks, ReceiverStores: *stores}), true, nil
 		}
 		if !l.work.charge(1, maxIRSize) {
-			return nil, true, l.fail(v, "excessive path expansion")
+			return nil, true, l.fail(v, "excessive path expansion").because(errLimit)
 		}
 		n, err := walkBranch(&Node{Checks: checks, ReceiverStores: *stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 			if edge == 1 {

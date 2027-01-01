@@ -282,12 +282,12 @@ func (l *lowering) unwindNext(s unwindState, depth int) (*Node, error) {
 
 func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) (*Node, error) {
 	if depth > maxIRDepth {
-		return nil, fmt.Errorf("cyclic or excessive unwind control flow")
+		return nil, refusal{fmt.Errorf("cyclic or excessive unwind control flow"), errLimit}
 	}
 	val := l.operands(s.values)
 	for i, inst := range code {
 		if !l.work.charge(1, maxIRSize) {
-			return nil, l.fail(inst, "excessive unwind work")
+			return nil, l.fail(inst, "excessive unwind work").because(errLimit)
 		}
 		switch x := inst.(type) {
 		case *ssa.Alloc:

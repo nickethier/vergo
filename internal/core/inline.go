@@ -565,7 +565,7 @@ func (u *copyUnit) expand(v *functionValue, e *ast.CallExpr, loop *loopBody) ([]
 		}
 		r := code.sig.Results().At(i)
 		if holdsFunctions(r.Type()) {
-			u.fail(e.Pos(), unfollowedResult)
+			u.failBecause(e.Pos(), unfollowedResult, errReturnedList)
 		}
 		var v *types.Var
 		if id := names.results[i]; id != nil && id.Name != "_" {

@@ -7,7 +7,6 @@ import (
 	"go/types"
 	"reflect"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -75,12 +74,8 @@ func (m moreCopies) help(r copyReason) bool {
 // functions, so err, which says why f has no model, has to be about such code. The
 // error of a rule can come from another function.
 func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program {
-	about := func(problems ...string) bool {
-		return g.rule || slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(err.Error(), p) })
-	}
-	lent := about("unsupported local storage", "local struct", "unsupported receiver", "through a pointer", "something else may reach") ||
-		strings.Contains(err.Error(), "unresolved argument: ") && strings.Contains(err.Error(), "(&")
-	written := about("store to ", "live value at loop header", "something else may reach")
+	lent := g.rule || retryBorrow(err)
+	written := g.rule || retryWrites(err)
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || g.linked || g.owned || g.unknown != nil && !(g.rule && g.plainCalls) {
 		return nil
@@ -164,7 +159,7 @@ func (g *graph) lastCopy(f *ssa.Function, more moreCopies, args []types.Type) (*
 	}
 	p, err := g.lowerCopy(f, other, elements, true, more, args)
 	if err != nil && g.unknown == nil {
-		g.plainCalls = g.plainCalls || slices.ContainsFunc(plainCalls, func(name string) bool { return strings.Contains(err.Error(), name) })
+		g.plainCalls = g.plainCalls || errors.Is(err, errPlainCall)
 	}
 	if err != nil || elements.check(p, f.Prog.Fset) != nil {
 		return nil, elements.stays

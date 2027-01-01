@@ -173,7 +173,7 @@ func (c callContinuation) resume(p *Program, bodies ...**Node) error {
 			return scan(&n.No)
 		case "return":
 			if !work.charge(size, maxIRSize) {
-				return fmt.Errorf("%s: excessive loop call expansion", p.Function)
+				return refusal{fmt.Errorf("%s: excessive loop call expansion", p.Function), errLimit}
 			}
 			frame := loopFrame{result: n.Values[0]}
 			if len(n.Values) != 1 {
@@ -406,7 +406,7 @@ func extendLoopFrames(p, q *Program) error {
 			return extend(n.No, inner)
 		case "next":
 			if !work.charge(len(p.Slots)+len(q.Slots)+1, maxIRSize) {
-				return fmt.Errorf("%s: excessive loop call expansion", p.Function)
+				return refusal{fmt.Errorf("%s: excessive loop call expansion", p.Function), errLimit}
 			}
 			if inner {
 				n.Values = slices.Concat(frozen, n.Values)

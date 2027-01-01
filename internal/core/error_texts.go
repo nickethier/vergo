@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"go/constant"
 	"go/types"
@@ -31,7 +32,7 @@ const (
 )
 
 // asksText reports whether a function has no model because it needs a message.
-func asksText(err error) bool { return strings.Contains(err.Error(), noMessage) }
+func asksText(err error) bool { return errors.Is(err, errMessage) }
 
 // errorTexts reports whether errors have messages in this model.
 func (g *graph) errorTexts() bool { return g != nil && g.answers() && g.variants.errors.texts }
@@ -186,8 +187,8 @@ func (l *lowering) errorfText(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, nil
 	}
 	parts, problem := l.textParts(c)
-	if problem != "" {
-		return nil, l.errorFail(c, strings.Replace(problem, "fmt.Sprintf", "fmt.Errorf", 1))
+	if problem != nil {
+		return nil, l.errorFail(c, strings.Replace(problem.Error(), "fmt.Sprintf", "fmt.Errorf", 1)).because(problem)
 	}
 	text, err := l.joinedParts(env, c, parts)
 	l.p.Erased |= erasedFormat | erasedErrorText

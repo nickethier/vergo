@@ -97,7 +97,7 @@ func (l *lowering) dispatchIdentities(width int, leaf func() (*Node, *Node, erro
 	var visit func(int, int) (*Node, *Node, error)
 	visit = func(i, j int) (*Node, *Node, error) {
 		if !l.work.charge(1, maxIRSize) {
-			return nil, nil, fmt.Errorf("excessive memory partition expansion")
+			return nil, nil, refusal{fmt.Errorf("excessive memory partition expansion"), errLimit}
 		}
 		if i == width {
 			return leaf()
@@ -212,7 +212,7 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 		return nil, err
 	}
 	if call != nil && l.loops != nil {
-		return nil, l.fail(call, "pointer method called through a pointer input in a function with a loop")
+		return nil, l.fail(call, "pointer method called through a pointer input in a function with a loop").because(errBorrow)
 	}
 	for _, block := range f.Blocks {
 		for _, inst := range block.Instrs {

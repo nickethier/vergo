@@ -22,7 +22,7 @@ func (u *copyUnit) mustValue(e ast.Expr, held bool) *functionValue {
 func (u *copyUnit) mustList(e ast.Expr) *functionVar {
 	l := u.list(e)
 	if l == nil {
-		u.fail(e.Pos(), unknownList)
+		u.failBecause(e.Pos(), unknownList, errReturnedList)
 	}
 	return l
 }

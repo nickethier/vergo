@@ -129,8 +129,7 @@ func (p *Program) hasNilPairs() bool {
 
 // asksNil reports whether err says that the model has no nil.
 func asksNil(err error) bool {
-	s := err.Error()
-	return strings.Contains(s, nilSlice) || strings.Contains(s, nilMap)
+	return hasReason(err, errNilSlice, errNilMap)
 }
 
 // withNils lowers f again in the model above. err says why the others failed.
@@ -530,7 +529,7 @@ func (l *lowering) splitMade(b *ssa.BasicBlock, j int, made *Expr, env bindings,
 		return l.walkTail(b, next(path, made.Value == "true"), path, checks, stores)
 	}
 	if !l.work.charge(1+len(b.Instrs)-j, maxIRSize) {
-		return nil, l.fail(b.Instrs[j], "excessive path expansion")
+		return nil, l.fail(b.Instrs[j], "excessive path expansion").because(errLimit)
 	}
 	return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, made, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 		facts := l.facts

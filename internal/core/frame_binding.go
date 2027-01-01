@@ -76,7 +76,7 @@ type frameResult struct {
 // A panic terminates that path and never runs the caller suffix.
 func (l *lowering) enterFrame(child *lowering, call *ssa.Call, index int, inputs bindings, checks []*Expr, resume frameContinuation[bindings, frameResult]) (*Node, error) {
 	if l.frameDepth >= maxIRDepth || len(child.f.Blocks) == 0 {
-		return nil, l.fail(call, "missing or excessive inline call frames")
+		return nil, l.fail(call, "missing or excessive inline call frames").because(errLimit)
 	}
 	l.frameDepth++
 	defer func() { l.frameDepth-- }()
@@ -84,7 +84,7 @@ func (l *lowering) enterFrame(child *lowering, call *ssa.Call, index int, inputs
 	child.resume = func(after bindings, result frameResult, depth int) (*Node, error) {
 		// The enclosing block already paid for its first traversal.
 		if resumed && !l.work.charge(len(call.Block().Instrs)-index-1, maxIRSize) {
-			return nil, l.fail(call, "excessive frame continuation work")
+			return nil, l.fail(call, "excessive frame continuation work").because(errLimit)
 		}
 		resumed = true
 		return resume(after, result, depth)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"reflect"
@@ -66,10 +67,10 @@ func (l *lowering) findLocalStructs(loops bool) error {
 				continue
 			}
 			if l.header != nil {
-				return l.fail(inst, "pointer to a local struct used in a function with a loop")
+				return l.fail(inst, "pointer to a local struct used in a function with a loop").because(errBorrow)
 			}
 			if l.p.Writable || l.p.hasMemory() || l.callback != nil || l.borrow != nil {
-				return l.fail(inst, "pointer to a local struct used in an unsupported context")
+				return l.fail(inst, "pointer to a local struct used in an unsupported context").because(errBorrow)
 			}
 			if err := l.checkLocalStruct(a); err != nil {
 				return err
@@ -112,23 +113,23 @@ func (l *lowering) checkLocalStruct(a ssa.Value) error {
 		switch v := ref.(type) {
 		case *ssa.Store:
 			if v.Addr != a {
-				return l.fail(v, "address of a local struct is stored")
+				return l.fail(v, "address of a local struct is stored").because(errBorrow)
 			}
 		case *ssa.UnOp:
 			if v.Op != token.MUL {
-				return l.fail(v, "unsupported use of the address of a local struct")
+				return l.fail(v, "unsupported use of the address of a local struct").because(errBorrow)
 			}
 		case *ssa.FieldAddr:
 			if !localAccesses(v, true) {
-				return l.fail(v, "unsupported use of the address of a field in a local struct")
+				return l.fail(v, "unsupported use of the address of a field in a local struct").because(errBorrow)
 			}
 		case *ssa.Call:
 			if structCall(v, a) == nil {
-				return l.fail(v, "address of a local struct is passed to something other than its own method")
+				return l.fail(v, "address of a local struct is passed to something other than its own method").because(errBorrow)
 			}
 		case *ssa.MakeInterface:
 			if !isError(v.Type()) {
-				return l.fail(ref, "unsupported use of the address of a local struct")
+				return l.fail(ref, "unsupported use of the address of a local struct").because(errBorrow)
 			}
 		case *ssa.Return:
 			// Every pointer result of l.f is new, so the caller takes over.
@@ -136,7 +137,7 @@ func (l *lowering) checkLocalStruct(a ssa.Value) error {
 				return err
 			}
 		default:
-			return l.fail(ref, "unsupported use of the address of a local struct")
+			return l.fail(ref, "unsupported use of the address of a local struct").because(errBorrow)
 		}
 	}
 	if c := unorderedWrite(l.f, a, func(c *ssa.Call) [][]int {
@@ -145,7 +146,7 @@ func (l *lowering) checkLocalStruct(a ssa.Value) error {
 		}
 		return nil
 	}); c != nil {
-		return l.fail(c, unorderedRead)
+		return l.fail(c, unorderedRead).because(errHandover)
 	}
 	return nil
 }
@@ -179,7 +180,7 @@ func (b *bodyValidator) validateLocalStructs() error {
 			return fmt.Errorf("a returned struct loses a store or call")
 		}
 		if n.Kind == "next" && !b.keepsStates(n, states) {
-			return fmt.Errorf("a loop loses a store to a local struct")
+			return refusal{fmt.Errorf("a loop loses a store to a local struct"), errors.Join(errBorrow, errStore)}
 		}
 		return nil
 	}
@@ -199,7 +200,7 @@ func (b *bodyValidator) validateLocalStructs() error {
 		return fmt.Errorf("struct slots without a loop")
 	}
 	if !found && len(b.p.NewResults) == 0 {
-		return fmt.Errorf("no method is called on a local struct")
+		return refusal{fmt.Errorf("no method is called on a local struct"), errBorrow}
 	}
 	return nil
 }
@@ -213,10 +214,10 @@ func (p *Program) slotStates() ([]*Expr, error) {
 			continue
 		}
 		if slot < 0 || slot >= len(p.Slots) || used[slot] {
-			return nil, fmt.Errorf("invalid slot of local struct %d", i+1)
+			return nil, refusal{fmt.Errorf("invalid slot of local struct %d", i+1), errBorrow}
 		}
 		if _, ok := p.Records[p.Slots[slot]]; !ok {
-			return nil, fmt.Errorf("invalid slot of local struct %d", i+1)
+			return nil, refusal{fmt.Errorf("invalid slot of local struct %d", i+1), errBorrow}
 		}
 		used[slot] = true
 		states[i] = &Expr{Op: "slot", Type: p.Slots[slot], ID: slot}
@@ -328,7 +329,7 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 		}
 	}
 	if len(calls) != 0 {
-		return fmt.Errorf("call of a pointer method on something other than a local struct")
+		return refusal{fmt.Errorf("call of a pointer method on something other than a local struct"), errBorrow}
 	}
 	if len(fresh) != 0 {
 		return fmt.Errorf("a struct that a call returned has no number")

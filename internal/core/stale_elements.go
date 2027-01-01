@@ -61,7 +61,7 @@ func (l *lowering) checkElementReads() error {
 						continue // indexedAccess reads the current element.
 					}
 					if runsAfter(w, a, a) && runsAfter(read, w, a) {
-						return l.fail(read, "read through the address of an element that a store may have overwritten")
+						return l.fail(read, "read through the address of an element that a store may have overwritten").because(errStale)
 					}
 				}
 				for _, w := range later {
@@ -75,7 +75,7 @@ func (l *lowering) checkElementReads() error {
 						known[s.Elem()] = found
 					}
 					if found.overwrites(w) {
-						return l.fail(read, staleElement)
+						return l.fail(read, staleElement).because(errStale)
 					}
 				}
 			}

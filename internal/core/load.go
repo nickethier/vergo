@@ -313,7 +313,7 @@ func (g *graph) lowerCopy(f, other *ssa.Function, about elementCalls, generic bo
 // that Vergo does not follow.
 func stopsAtElement(err error) bool {
 	var a *instructionError
-	return errors.As(err, &a) && strings.Contains(a.message, "expected a direct collection access")
+	return errors.As(err, &a) && errors.Is(a, errAddress)
 }
 
 // atElement gives the problem of a copy the place of the original error, if it
@@ -329,6 +329,7 @@ func atElement(original, problem error) error {
 	}
 	e := *a
 	e.message = msg
+	e.cause = problem
 	return &e
 }
 
@@ -360,7 +361,7 @@ func (g *graph) direct(f *ssa.Function, args ...types.Type) (*Program, error) {
 	h := g.fresh()
 	h.rule, h.copied, h.linked = g.rule, g.copied, true
 	q, other := h.unlinked(f, args...)
-	if other != nil && !strings.Contains(err.Error(), "is not modeled") {
+	if other != nil && !errors.Is(err, errUnmodeled) {
 		return nil, err
 	}
 	return q, other
@@ -377,7 +378,7 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 		return p, nil
 	}
 	p, err = g.withInterfaces(f, err, args...)
-	if err != nil && g.rule && strings.Contains(err.Error(), unknownErrors) && g.errors.sources.safeErrors() {
+	if err != nil && g.rule && errors.Is(err, errIdentity) && g.errors.sources.safeErrors() {
 		h := g.fresh()
 		h.rule, h.copied, h.identities = true, g.copied, true
 		if q, other := h.withInterfaces(f, err, args...); other == nil && !q.untrackedErrors() {
@@ -456,14 +457,14 @@ func (g *graph) withInterfaces(f *ssa.Function, err error, args ...types.Type) (
 			}
 			// The second error says more if it got past the field. It says less if the
 			// code needs the type that has the field.
-			if !strings.Contains(second.Error(), "of a type that has no model inside an interface") {
+			if !errors.Is(second, errInterfaceType) {
 				err, other = second, second
 			}
 		}
 		g.asksText = g.asksText || asksText(other)
 		// A result that has no model either says less than the instruction that
 		// made it.
-		if answers || interfaceFeature(f, err) && !strings.Contains(other.Error(), ": unsupported result ") {
+		if answers || interfaceFeature(f, err) && !errors.Is(other, errResult) {
 			err = other
 		}
 	}
@@ -549,7 +550,7 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 		if other == nil {
 			return q, nil
 		}
-		if !refusesHeldMap(err) && (refused || saysHandedOver(other) || g.unknown != nil && strings.Contains(err.Error(), outsideResult) || errors.Is(other, errMapChanged)) {
+		if !refusesHeldMap(err) && (refused || saysHandedOver(other) || g.unknown != nil && errors.Is(err, errOutsideResult) || errors.Is(other, errMapChanged)) {
 			err = other
 		}
 	}
@@ -624,7 +625,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 			return nil, fmt.Errorf("%s: %w", f, g.nils.missed(err))
 		}
 		if name := p.tooLarge(); name != "" {
-			return nil, &instructionError{position: f.Prog.Fset.PositionFor(f.Pos(), false), code: "unsupported_callee", message: fmt.Sprintf("the model of %s is too large for Lean to check", name), feature: FeatureCall}
+			return nil, &instructionError{position: f.Prog.Fset.PositionFor(f.Pos(), false), code: "unsupported_callee", message: fmt.Sprintf("the model of %s is too large for Lean to check", name), feature: FeatureCall, cause: errLimit}
 		}
 	}
 	p.Variadic = f.Signature.Variadic()
@@ -958,6 +959,9 @@ type instructionError struct {
 func (e *instructionError) Unwrap() error { return e.cause }
 
 func (e *instructionError) because(cause error) *instructionError {
+	if e.cause != nil {
+		cause = errors.Join(e.cause, cause)
+	}
 	e.cause = cause
 	return e
 }
@@ -968,6 +972,17 @@ func (e *instructionError) Error() string {
 }
 
 func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
+	e := l.instructionFailure(i, msg)
+	if mapOperand(i) {
+		e.because(errMapType)
+	}
+	if c, ok := i.(*ssa.Call); ok && plainCall(c) {
+		e.because(errPlainCall)
+	}
+	return e
+}
+
+func (l *lowering) instructionFailure(i ssa.Instruction, msg string) *instructionError {
 	pos := i.Pos()
 	if !pos.IsValid() {
 		pos = l.f.Pos()
@@ -1097,7 +1112,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 				// the assumption about it, says is non-nil.
 				if test := receiverTest(f); err == nil && test != nil && (len(g.active) == 0 || g.nilable) {
 					g.refused = true
-					err = l.fail(test, "unsupported receiver use")
+					err = l.fail(test, "unsupported receiver use").because(errBorrow)
 				}
 			}
 			if err != nil {
@@ -1119,14 +1134,14 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			snapshot, err = g.readOnly.receiver(f)
 		} else if snapshot, err = g.readOnly.method(f); err == nil && g.nilable && receiverTest(f) != nil {
 			g.refused = true
-			err = l.fail(receiverTest(f), "unsupported receiver use")
+			err = l.fail(receiverTest(f), "unsupported receiver use").because(errBorrow)
 		}
 		if err != nil {
 			return nil, err
 		}
 	}
 	if g.active[f] || len(g.active) >= 32 {
-		return nil, fmt.Errorf("%s: recursive or excessively deep call", f)
+		return nil, refusal{fmt.Errorf("%s: recursive or excessively deep call", f), errLimit}
 	}
 	g.active[f] = true
 	defer delete(g.active, f)
@@ -1225,7 +1240,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		if t == "" {
 			g.refused = g.refused || holdsPointer(x.Type(), map[types.Type]bool{})
-			return nil, fmt.Errorf("%s: unsupported argument %s", f, x.Type())
+			return nil, signatureFailure(f, x.Type(), errArgument)
 		}
 		if x == l.borrow {
 			l.locals[x] = t
@@ -1282,7 +1297,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			case returnsReceiverType(sig):
 				return nil, l.resultError(v, "which may not be the receiver")
 			}
-			return nil, fmt.Errorf("%s: unsupported result %s", f, v.Type())
+			return nil, signatureFailure(f, v.Type(), errResult)
 		}
 		if g.nils.result(f, i) {
 			t = l.nilPair(t)
@@ -1329,7 +1344,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		return nil, err
 	}
 	if p.Writable && g.pointers {
-		return nil, fmt.Errorf("%s: store to a slice beside a pointer that may lead to it", f)
+		return nil, refusal{fmt.Errorf("%s: store to a slice beside a pointer that may lead to it", f), errStore}
 	}
 	if p.Writable {
 		if p.Inputs[0] != "[]uint64" && (l.header != nil || l.loops != nil) {
@@ -1861,7 +1876,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			x = l.newMap(env, a)
 		}
 		if x == nil {
-			return nil, l.fail(c, "unresolved argument")
+			return nil, l.unresolvedArgument(c)
 		}
 		e.Args = append(e.Args, x)
 	}
@@ -1952,7 +1967,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			}
 		}
 		if !handled && slices.Contains(e.Args, nil) {
-			return nil, l.fail(c, "unresolved argument")
+			return nil, l.unresolvedArgument(c)
 		}
 		if !handled && l.graph.borrows(f) && !l.pointers && local == nil && !l.onReceiver(c) && !l.ignoredArgument(c, 0) {
 			return nil, l.fail(c, "function called with a pointer to a struct that the caller does not own")
@@ -1997,7 +2012,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	results := callee.Results
 	if local != nil && callee.Step != nil && !l.p.readableValue(callee.Inputs[0]) {
-		return nil, l.fail(c, "method with a loop called on a local struct with an array")
+		return nil, l.fail(c, "method with a loop called on a local struct with an array").because(errBorrow)
 	}
 	if callee.WritableReceiver {
 		root := local
@@ -2089,7 +2104,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 		return l.jump(from, b, j, env, checks)
 	}
 	if !l.work.charge(len(b.Instrs), maxIRSize) || len(l.active) > 512 || l.active[b] {
-		return nil, l.fail(b.Instrs[0], "cycle or excessive path expansion")
+		return nil, l.fail(b.Instrs[0], "cycle or excessive path expansion").because(errLimit)
 	}
 	l.active[b], l.seen[b] = true, true
 	defer delete(l.active, b)
@@ -2400,21 +2415,21 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				continue
 			}
-			return nil, l.fail(inst, "unsupported local storage or address use")
+			return nil, l.localStorage(inst)
 		case *ssa.BinOp:
 			// Normalized range increments are already bound to slots.
 			if env[v] != nil {
 				continue
 			}
 			if _, slice := v.X.Type().Underlying().(*types.Slice); slice {
-				return nil, l.fail(v, nilSlice)
+				return nil, l.fail(v, nilSlice).because(errNilSlice)
 			}
 			if len(l.f.Params) != 0 && nilTest(v, l.f.Params[0]) && (l.readOnly == l.f.Params[0] || l.p.WritableReceiver) {
 				env[v] = boolLiteral(v.Op == token.NEQ)
 				continue
 			}
 			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !l.localMapTest(env, v) && !l.fixed(v) {
-				return nil, l.fail(v, nilMap)
+				return nil, l.fail(v, nilMap).because(errNilMap)
 			}
 			if l.localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue

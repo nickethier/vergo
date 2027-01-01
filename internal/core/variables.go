@@ -996,7 +996,8 @@ func (l *lowering) variableProblem(inst ssa.Instruction) error {
 }
 
 func (l *lowering) variableError(inst ssa.Instruction, message string) error {
-	err := l.fail(inst, message)
+	// The refusal concerns global state, regardless of the operand type.
+	err := l.instructionFailure(inst, message)
 	err.message, err.feature = message, FeatureGlobal
 	return err
 }

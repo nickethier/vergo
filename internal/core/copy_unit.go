@@ -92,7 +92,11 @@ func (u *copyUnit) start() {
 	u.findDigests()
 }
 
-func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos: pos, msg: msg}) }
+func (u *copyUnit) fail(pos token.Pos, msg string) { u.failBecause(pos, msg, nil) }
+
+func (u *copyUnit) failBecause(pos token.Pos, msg string, cause error) {
+	panic(copyError{pos: pos, msg: msg, cause: cause})
+}
 
 func (u *copyUnit) typ(t types.Type, pos token.Pos) types.Type {
 	if len(u.subst) == 0 || t == nil {
@@ -1191,7 +1195,7 @@ func (u *copyUnit) ident(id *ast.Ident) ast.Expr {
 		u.fail(id.Pos(), "a timer that is used for more than a select: "+id.Name)
 	}
 	if u.known[o] != nil {
-		u.fail(id.Pos(), unfollowedUse+id.Name)
+		u.failBecause(id.Pos(), unfollowedUse+id.Name, errFunctionUse)
 	}
 	if u.objects[o] != nil {
 		u.fail(id.Pos(), "a struct with functions is used in a way that Vergo does not follow: "+id.Name)

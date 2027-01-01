@@ -348,7 +348,7 @@ func (o *ownership) analyze() error {
 	}
 	for at := range o.extends {
 		if o.sharesArray(at) {
-			return fmt.Errorf("append or store to a slice that may share an array of the same struct")
+			return refusal{fmt.Errorf("append or store to a slice that may share an array of the same struct"), errStore}
 		}
 	}
 	return o.checkElementAppends()
@@ -369,7 +369,7 @@ func (o *ownership) sharesArray(at place) bool {
 
 func (o *ownership) charge() error {
 	if o.budget--; o.budget < 0 {
-		return fmt.Errorf("excessive slice ownership check")
+		return refusal{fmt.Errorf("excessive slice ownership check"), errLimit}
 	}
 	return nil
 }
@@ -598,7 +598,7 @@ func (o *ownership) current(e *Expr, past history) error {
 		return err
 	}
 	if stale {
-		return fmt.Errorf("use of elements that an earlier append or store may have overwritten")
+		return refusal{fmt.Errorf("use of elements that an earlier append or store may have overwritten"), errStale}
 	}
 	return nil
 }
@@ -764,7 +764,7 @@ func (o *ownership) extend(op string, base, tail *Expr, result string, overwrite
 		if op == "put" || overwrites {
 			op = "store" // An append to a shorter part writes over elements too.
 		}
-		return fmt.Errorf("%s to a slice that something else may reach", op)
+		return refusal{fmt.Errorf("%s to a slice that something else may reach", op), errSharedSlice}
 	}
 	if op == "append" && (base.Op == "const" || base.Op == "list" && !overwrites) {
 		// It has no spare capacity, so append copies it. A callee that shortens

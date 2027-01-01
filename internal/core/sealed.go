@@ -222,7 +222,7 @@ func (l *lowering) sealedStep(b *ssa.BasicBlock, j int, c *ssa.Call, x *Expr, en
 		}
 	}
 	if !l.work.charge(1+len(b.Instrs)-j, maxIRSize) {
-		return nil, l.fail(c, "excessive path expansion")
+		return nil, l.fail(c, "excessive path expansion").because(errLimit)
 	}
 	return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 		facts := l.facts

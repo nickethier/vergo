@@ -204,7 +204,7 @@ func (l *lowering) buildSlice(env bindings, inst ssa.Instruction) (e *Expr, hand
 			return &Expr{Op: "const", Type: t, Value: "[]"}, true, nil
 		}
 		if size > maxIRSize || !l.work.charge(int(size), maxIRSize) {
-			return nil, true, l.fail(v, "slice literal that is too long")
+			return nil, true, l.fail(v, "slice literal that is too long").because(errLimit)
 		}
 		elem := sequenceElem(t)
 		e := &Expr{Op: "list", Type: t, Args: make([]*Expr, size)}

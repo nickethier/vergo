@@ -60,7 +60,7 @@ type validation struct {
 
 func (v *validation) charge(n, depth int) error {
 	if depth > maxIRDepth || n > v.remaining {
-		return fmt.Errorf("IR exceeds depth or expanded size limit")
+		return refusal{fmt.Errorf("IR exceeds depth or expanded size limit"), errLimit}
 	}
 	v.remaining -= n
 	return nil
@@ -163,7 +163,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 			d.receiver = d.receiver && member.receiver
 			d.partial = d.partial || member.partial
 			if d.size > maxIRSize || d.depth > maxIRDepth {
-				return recordDetails{}, fmt.Errorf("record schema %q exceeds depth or expanded size limit", id)
+				return recordDetails{}, refusal{fmt.Errorf("record schema %q exceeds depth or expanded size limit", id), errLimit}
 			}
 		}
 		delete(active, id)
@@ -296,7 +296,7 @@ func (v *validation) program(p *Program) error {
 		return fmt.Errorf("invalid unwind boundary")
 	}
 	if len(v.stack) >= 32 {
-		return fmt.Errorf("excessive call depth")
+		return refusal{fmt.Errorf("excessive call depth"), errLimit}
 	}
 	for _, parent := range v.stack {
 		if parent == p || (p.Function != "" && p.Package == parent.Package && p.Function == parent.Function) {
@@ -868,7 +868,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid result index")
 		}
 		if slices.Contains(b.p.callee(id).NilResults, e.ID) && !b.p.localStructs() {
-			return fmt.Errorf("struct that may be nil used outside a local struct")
+			return refusal{fmt.Errorf("struct that may be nil used outside a local struct"), errBorrow}
 		}
 		t = results[e.ID]
 		args = []string{"tuple"}
