@@ -12,6 +12,7 @@ import (
 // SummaryPlan is an experimental calculus. An entry using fresh-result
 // hypotheses is meaningful only with all its bridges and prerequisites.
 type SummaryPlan struct {
+	Domains      []DomainReport
 	Version      int
 	Inventory    mc.Inventory
 	Declarations mc.Registry

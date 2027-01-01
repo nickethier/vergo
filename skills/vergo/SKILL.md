@@ -14,6 +14,8 @@ The person you work for may not know formal verification. They must be able to t
 For explicitly requested scalar proofs, use `vergo prove -policy native -run REGEXP .` for Go-only checking. Choose `lean`, `both` or `replay` only as requested. Keep the standard verification path for existing projects. Report missing checks and model witnesses separately. Only use `-confirm-go` on trusted packages. A scalar receipt is separate from ordinary verification status.
 For repeated checks from the module root, use `vergo prove -watch --json -policy native .` and send `check` on its own line. Inspect each response status.
 
+Use the experimental contract workflow only on request. Put `--contracts` first after `status`, `try` or `verify` and select packages explicitly. Report external boundaries, gaps and domain viability. Run `try` only on trusted code. A sample or inventory is not a proof. Contract verification remains outside production receipts.
+
 ## Who owns what
 
 **The person owns what must be true. You own getting there, and saying honestly how far you got.**

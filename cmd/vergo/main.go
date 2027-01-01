@@ -210,6 +210,9 @@ func run(args []string, w io.Writer) error {
 	if args[0] == "--version" {
 		return runModule("version", args[1:], w)
 	}
+	if len(args) > 1 && args[1] == "--contracts" && (args[0] == "try" || args[0] == "verify" || args[0] == "status") {
+		return runContracts(args[0], args[2:], w)
+	}
 	if moduleHelp[args[0]] != "" {
 		return runModule(args[0], args[1:], w)
 	}
