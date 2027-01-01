@@ -74,6 +74,8 @@ func runModule(cmd string, args []string, w io.Writer) error {
 	if slices.ContainsFunc(args, asksForHelp) {
 		human = moduleHelp[cmd]
 		result = map[string]string{"help": human}
+	} else if cmd == "prove" && asJSON && len(args) > 0 && args[0] == "-watch" {
+		return watchScalar(args[1:], os.Stdin, w)
 	} else if cmd == "version" {
 		result, human, err = versionModule(args)
 	} else if cmd == "setup" {

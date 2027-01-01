@@ -38,7 +38,7 @@ Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-i
 | [N5 #448](https://github.com/nickethier/vergo/issues/448) | Lower structured values and storage with explicit frames | N1 |
 | [N6 #449](https://github.com/nickethier/vergo/issues/449) | [Generate and check inductive loop obligations](design/logical-verification.md#n6-read-only-range-induction) | N5 |
 | [N7 #450](https://github.com/nickethier/vergo/issues/450) | [Integrate native verification policies and receipts](design/logical-verification.md#scalar-rollout-boundary) | N3, N4, N6 |
-| [N8 #451](https://github.com/nickethier/vergo/issues/451) | Reuse source analysis and recheck affected dependencies | N7 |
+| [N8 #451](https://github.com/nickethier/vergo/issues/451) | [Reuse source analysis and recheck affected dependencies](design/logical-verification.md#n8-analysis-sessions) | N7 |
 
 [N5 storage coverage and gaps](design/logical-verification.md#n5-structured-storage) include the shop state and account controls.
 
