@@ -110,6 +110,7 @@ func TestDifferential(t *testing.T) {
 				t.Fatal("missing or repeated audit")
 			}
 			if f.module == "Sum" || f.module == "Contains" {
+				checkInduction(t, dir, f, src, examples)
 				examples = bytes.Join([][]byte{view, examples}, nil)
 			}
 			program := bytes.Replace(src, audit, append(examples, audit...), 1)

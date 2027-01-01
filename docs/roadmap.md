@@ -36,7 +36,7 @@ Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-i
 | [N3 #446](https://github.com/nickethier/vergo/issues/446) | Prove branches, guards and arithmetic bounds | N1, N2 |
 | [N4 #447](https://github.com/nickethier/vergo/issues/447) | Decide finite scalar goals with checked bit-vector proofs | N2 |
 | [N5 #448](https://github.com/nickethier/vergo/issues/448) | Lower structured values and storage with explicit frames | N1 |
-| [N6 #449](https://github.com/nickethier/vergo/issues/449) | Generate and check inductive loop obligations | N5 |
+| [N6 #449](https://github.com/nickethier/vergo/issues/449) | [Generate and check inductive loop obligations](design/logical-verification.md#n6-read-only-range-induction) | N5 |
 | [N7 #450](https://github.com/nickethier/vergo/issues/450) | Integrate native verification policies and receipts | N3, N4, N6 |
 | [N8 #451](https://github.com/nickethier/vergo/issues/451) | Reuse source analysis and recheck affected dependencies | N7 |
 
