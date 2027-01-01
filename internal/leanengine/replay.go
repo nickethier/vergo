@@ -10,6 +10,7 @@ import (
 	certfmt "github.com/nickethier/vergo/internal/certificate/format"
 	"github.com/nickethier/vergo/internal/engine"
 	"github.com/nickethier/vergo/internal/logic"
+	"github.com/nickethier/vergo/internal/proofpath"
 )
 
 // ReplayCheck binds two checks of one derivation. A plain Check from
@@ -52,7 +53,7 @@ func (a *Adapter) Replay(ctx context.Context, r engine.Request, wire []byte, exp
 	if sha256.Sum256(wire) != expected {
 		return ReplayCheck{}, fmt.Errorf("%w: certificate digest mismatch", ErrReplay)
 	}
-	steps, err := decodeReplay(ctx, r.Goal, wire)
+	artifact, err := replayArtifact(ctx, r.Goal, wire)
 	if err != nil {
 		return ReplayCheck{}, err
 	}
@@ -63,10 +64,6 @@ func (a *Adapter) Replay(ctx context.Context, r engine.Request, wire []byte, exp
 	if native.ArtifactDigest != expected || native.ObligationID != r.Goal.ID() {
 		return ReplayCheck{}, fmt.Errorf("%w: native binding", ErrReplay)
 	}
-	artifact, err := renderReplay(ctx, r.Goal, steps)
-	if err != nil {
-		return ReplayCheck{}, err
-	}
 	stats, err := a.exchange(ctx, r.ID, native.ObligationID, artifact)
 	if err != nil {
 		return ReplayCheck{}, fmt.Errorf("Lean replay: %w", err)
@@ -75,4 +72,22 @@ func (a *Adapter) Replay(ctx context.Context, r engine.Request, wire []byte, exp
 		return ReplayCheck{}, err
 	}
 	return ReplayCheck{Native: native, Lean: Check{RequestID: r.ID, ObligationID: native.ObligationID, ArtifactDigest: sha256.Sum256([]byte(artifact)), Environment: a.env, LeanBuild: build, Policy: r.Policy, Stats: stats}}, nil
+}
+
+func replayArtifact(ctx context.Context, o *logic.Obligation, wire []byte) (string, error) {
+	v, payload, err := proofpath.Unpack(o.ID(), wire)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrReplay, err)
+	}
+	switch v {
+	case proofpath.Branch:
+		return renderBranch(ctx, o, payload)
+	case proofpath.Bits:
+		return "", proofpath.ErrUnsupported
+	}
+	steps, err := decodeReplay(ctx, o, wire)
+	if err != nil {
+		return "", err
+	}
+	return renderReplay(ctx, o, steps)
 }

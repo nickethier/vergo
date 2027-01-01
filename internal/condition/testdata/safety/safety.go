@@ -1,6 +1,6 @@
 package safety
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 func Guarded(x, y uint8) bool    { return y != 0 && x/y > 0 }
 func Reversed(x, y uint8) bool   { return x/y > 0 && y != 0 }

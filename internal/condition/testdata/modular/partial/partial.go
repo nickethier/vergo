@@ -1,6 +1,6 @@
 package partial
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 // Requires alone must not hide a potentially panicking implementation.
 func Divide(x uint8) (r uint8) {

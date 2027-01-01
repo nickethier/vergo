@@ -26,7 +26,7 @@ import (
 )
 
 // Runner invokes Quint using trusted executable configuration. JavaHome
-// applies to Apalache and TLC verification.
+// applies to Apalache.
 type Runner struct {
 	Bin      string
 	JavaHome string
@@ -68,7 +68,7 @@ func Resolve() (*Runner, error) {
 	return r, nil
 }
 
-// JavaHome finds a Java for Apalache and TLC. It is empty for the one on PATH.
+// JavaHome finds a Java for Apalache. It is empty for the one on PATH.
 func JavaHome() string {
 	javaHome := os.Getenv("VERGO_JAVA_HOME")
 	if javaHome == "" {
@@ -139,7 +139,7 @@ func (r *Runner) needsJava(ctx context.Context) error {
 	case n > 0:
 		found = fmt.Sprintf("found version %d", n)
 	}
-	return fmt.Errorf("this check needs Java 21 or newer, and Vergo %s. Install a JDK, or set VERGO_JAVA_HOME to its directory. Random runs of the model need no Java", found)
+	return fmt.Errorf("Apalache needs Java 21 or newer, and Vergo %s. Install a JDK, or set VERGO_JAVA_HOME to its directory. Other checks of the model need no Java", found)
 }
 
 func FileSHA256(path string) (string, error) {
@@ -407,7 +407,12 @@ type SimResult struct {
 
 // NoSteps explains a simulation whose Longest is 0. Its invariant was checked
 // in initial states only.
-const NoSteps = `no random run of the model took a step, so the invariant was only checked at the start.
+const NoSteps = "no random run of the model took a step" + onlyInitial
+
+// StuckModel explains a bounded check whose result is Stuck.
+const StuckModel = "the model never takes a step" + onlyInitial
+
+const onlyInitial = `, so the invariant was only checked at the start.
 Every action of the model is impossible in its initial state. A common reason is a nondet in step that picks from a set which is still empty. That stops the actions that do not use it too. Move such a nondet into the action that needs it.`
 
 func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error) {
@@ -496,6 +501,7 @@ type BMCOpts struct {
 type BMCResult struct {
 	Failure        *ModelFailure
 	Status         string
+	Stuck          bool // No step is possible, so only the initial states were checked. Apalache does not tell.
 	Duration       time.Duration
 	Stdout, Stderr string
 }
@@ -518,9 +524,9 @@ func (r *Runner) VerifyBMC(ctx context.Context, opts BMCOpts) (*BMCResult, error
 	status := "checked_bounded"
 	if out.status == "violation" {
 		status = "refuted"
-		failure = &ModelFailure{Mode: "verify", MaxSteps: opts.MaxSteps, ITF: out.itf, captureErr: out.captureErr}
+		failure = &ModelFailure{Mode: "verify", Backend: BackendApalache, MaxSteps: opts.MaxSteps, ITF: out.itf, captureErr: out.captureErr}
 	}
-	return &BMCResult{failure, status, out.duration, out.stdout, out.stderr}, nil
+	return &BMCResult{Failure: failure, Status: status, Duration: out.duration, Stdout: out.stdout, Stderr: out.stderr}, nil
 }
 
 func specPath(spec string) (string, error) {
@@ -556,7 +562,11 @@ type commandOutput struct {
 }
 
 func (o commandOutput) diagnostic(op string, err error) error {
-	return fmt.Errorf("quint %s: %w\nstdout: %s\nstderr: %s", op, err, strings.TrimSpace(o.stdout), strings.TrimSpace(o.stderr))
+	return o.diagnosticOf("quint", op, err)
+}
+
+func (o commandOutput) diagnosticOf(tool, op string, err error) error {
+	return fmt.Errorf("%s %s: %w\nstdout: %s\nstderr: %s", tool, op, err, strings.TrimSpace(o.stdout), strings.TrimSpace(o.stderr))
 }
 
 func (r *Runner) command(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {

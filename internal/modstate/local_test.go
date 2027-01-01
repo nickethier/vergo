@@ -114,7 +114,7 @@ func TestLocalRejectsUnsupported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod := strings.TrimSpace(testutil.GoMod("example.org/scans")) + ".0\n\nrequire github.com/nickethier/vergo v0.0.0\nreplace github.com/nickethier/vergo => " + fmt.Sprintf("%q", filepath.ToSlash(root)) + "\n"
+	mod := strings.TrimSpace(testutil.GoMod("example.org/scans")) + ".0\n\nrequire github.com/nickethier/vergo/pkg v0.0.0\nreplace github.com/nickethier/vergo/pkg => " + fmt.Sprintf("%q", filepath.ToSlash(filepath.Join(root, "pkg"))) + "\n"
 	const loop = `for i,v:=range xs {
 	if contract.Spec {var c contract.C; c.Invariant(0<=i); c.Assert(i<len(xs))}
 	if v==0 {continue}
@@ -143,7 +143,7 @@ func TestLocalRejectsUnsupported(t *testing.T) {
 		"Label":       {"continue", "continue outer"},
 	}
 	code := `package scans
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 type Alias = contract.C
 const fake=false
 func change(x uint64)uint64{return x+1}

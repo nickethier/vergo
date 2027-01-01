@@ -1,6 +1,6 @@
 package local
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 func Scan(xs []uint64) {
 	for i, v := range xs {

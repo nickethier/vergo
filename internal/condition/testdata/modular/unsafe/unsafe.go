@@ -1,6 +1,6 @@
 package unsafe
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 // The predicate itself is undefined on an entry input.
 func Identity(x uint8) (r uint8) {
