@@ -5,9 +5,22 @@ description: Check Go code against written rules for every possible input, and G
 
 # Work with Vergo
 
+The experimental `contract` package supplies specification markers. A `ContractF` declaration in a test file can target `F` or select another function with a leading `c.For(target)`. Alternatively, put a leading `if contract.Spec` block with a local `var c contract.C` and named results in the target. Use only one form per target. The marker calls perform no runtime checks. Do not count discovery as a proof or as coverage by a Rule.
+
 Vergo checks that Go code follows a written rule for every input, not only for the inputs a test tries. A rule is a Go function named `RuleXxx` in a `_test.go` file that returns `true` when the code is right.
 
 The person you work for may not know formal verification. They must be able to trust what you report without learning it.
+
+For explicitly requested scalar proofs, use `vergo prove -policy native -run REGEXP .` for Go-only checking. Choose `lean`, `both` or `replay` only as requested. Keep the standard verification path for existing projects. Report missing checks and model witnesses separately. Only use `-confirm-go` on trusted packages. A scalar receipt is separate from ordinary verification status.
+For repeated checks from the module root, use `vergo prove -watch --json -policy native .` and send `check` on its own line. Inspect each response status.
+
+Use the experimental contract workflow only on request. Put `--contracts` first after `status`, `try` or `verify` and select packages explicitly. Report external boundaries, gaps and domain viability. Run `try` only on trusted code. A sample or inventory is not a proof. Contract verification remains outside production receipts.
+
+Use `status --contracts --safety` for an independent operation inventory, or `verify --contracts --safety` to check those implications. Report the entry assumptions and any unsupported operations. This does not verify caller requirements or function results.
+
+Use `status --contracts --suggest` for advisory safety conditions. Discuss local guards and affected callers before proposing changes. Only the user decides which conditions to adopt.
+
+Local range markers and versioned storage checks are experimental model interfaces only. The scalar CLI does not verify general loops, arbitrary mutation or recursive summaries.
 
 ## Who owns what
 

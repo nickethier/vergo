@@ -26,6 +26,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: read
     env:
       GOTOOLCHAIN: local
     steps:
@@ -86,6 +87,14 @@ jobs:
               exit 1
             }
           done
+          # The hunt may miss today what it found yesterday, so a finding counts
+          # until its issue is closed.
+          failures=$(gh api "repos/$GITHUB_REPOSITORY/issues?labels=main-failure&state=open" --jq '.[] | "#\(.number) \(.title)"')
+          test -z "$failures" || {
+            echo "Close these failures on main first, then rerun this workflow:" >&2
+            echo "$failures" >&2
+            exit 1
+          }
 
       # Use the newest supported Go. A binary built with an older release may
       # fail to load code for a newer one.
