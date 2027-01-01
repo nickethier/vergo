@@ -300,6 +300,13 @@ jobs:
           "$RUNNER_TEMP/vergo" verify
           "$RUNNER_TEMP/vergo" status
 
+      # One worker processes the scalar corpus, including a deliberate
+      # mismatch. Independent fresh runs check the expected outcomes too.
+      - name: Check the pinned scalar corpus with persistent and fresh Lean
+        if: strategy.job-index == 0
+        timeout-minutes: 5
+        run: go run ./internal/proofbench/run -repeat 1 -fresh 1
+
   # Every test runs once on the newest Go release, split across runners by
   # internal/citest. The nightly run covers the older release and the proofs about
   # Go's own library (stdlib.yml). When changing the number of shards, change every "i/n".

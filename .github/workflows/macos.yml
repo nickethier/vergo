@@ -21,16 +21,23 @@ concurrency:
 
 jobs:
   proofs:
-    name: ${{ matrix.platform }}
+    name: ${{ matrix.platform }} ${{ matrix.part }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
+          # The full benchmark exceeded two hours on a single Mac.
           - platform: darwin/arm64
             runner: macos-26
-            rules: ""
+            part: "1/3"
+          - platform: darwin/arm64
+            runner: macos-26
+            part: "2/3"
+          - platform: darwin/arm64
+            runner: macos-26
+            part: "3/3"
           - platform: darwin/amd64
             runner: macos-15-intel
             # Some of the rules. All 393 took 80 minutes on this
@@ -52,6 +59,7 @@ jobs:
         run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
 
       - name: Run the release, setup, refund example and verify
+        if: matrix.part == '1/3' || matrix.platform == 'darwin/amd64'
         run: sh .github/workflows/try-macos.sh
 
       # The page has the results on Linux. A rule that is settled there must be
@@ -59,8 +67,9 @@ jobs:
       - name: Compare the rules benchmark with Linux
         if: ${{ !cancelled() }}
         env:
+          PART: ${{ matrix.part }}
           RULES: ${{ matrix.rules }}
         run: |
           set -eu
           go run ./cmd/vergo setup -yes -guide=false -library=false
-          go run ./internal/rulebench -native -run "$RULES"
+          go run ./internal/rulebench -native -part "$PART" -run "$RULES"

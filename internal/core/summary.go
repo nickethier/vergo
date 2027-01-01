@@ -84,3 +84,11 @@ func summarizeEffects(p *Program) effectSummary {
 	}
 	return s
 }
+
+// TotalScalarHelper reports whether a validated program and all of its
+// callees satisfy the composition checker’s single-result scalar effect
+// restriction. Callers still need to check model assumptions and supported
+// operations for their particular backend.
+func (p *Program) TotalScalarHelper() bool {
+	return summarizeEffects(p).totalScalarHelper()
+}

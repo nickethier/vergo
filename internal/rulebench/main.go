@@ -77,7 +77,7 @@ func main() {
 	since := flag.String("since", "", "fail if this version, such as a release tag, settles more of the rules")
 	native := flag.Bool("native", false, "use this computer's platform and compare with "+reportFile)
 	only := flag.String("run", "", "with -native, check only the rules that match this regular `expression`")
-	part := flag.String("part", "", "with -since, check only this part of the rules, such as 1/4")
+	part := flag.String("part", "", "with -since or -native, check only this part of the rules, such as 1/4")
 	flag.Parse()
 	if err := run(*write, *since, *native, *only, *part); err != nil {
 		fmt.Fprintln(os.Stderr, "rulebench:", err)
@@ -89,8 +89,8 @@ func run(write bool, since string, native bool, only, part string) error {
 	if native && (write || since != "") || !native && only != "" {
 		return errors.New("-write and -since need every rule on linux/amd64, so they exclude -native and -run, and -run needs -native")
 	}
-	if part != "" && since == "" {
-		return errors.New("-part needs -since")
+	if part != "" && (only != "" || since == "" && !native) {
+		return errors.New("-part needs -since or -native without -run")
 	}
 	selected, err := regexp.Compile(only)
 	if err != nil {
