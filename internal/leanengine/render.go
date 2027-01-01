@@ -8,7 +8,9 @@ import (
 )
 
 const maxText = 1 << 18
-const format = "lean.scalar.v1"
+
+// Format identifies the generated proposition and fixed proof script.
+const Format = "lean.scalar.v1"
 const script = "by intros; first | assumption | (simp_all [BitVec.add_sub_cancel, Bool.cond_eq_ite, BitVec.ule, BitVec.ult] <;> (try split) <;> omega)"
 
 var sorts = [...]string{logic.Bool: "Bool", logic.BV8: "BitVec 8", logic.BV64: "BitVec 64"}

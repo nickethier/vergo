@@ -29,6 +29,17 @@ func TestBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	rejected := r.Reply(Native, Error, "audit failed")
+	rejected.InvalidEvidence = true
+	if err := rejected.Validate(r, Native); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []Attempt{a, w, r.Reply(Native, Unknown, "no match")} {
+		x.InvalidEvidence = true
+		if x.Validate(r, Native) == nil {
+			t.Fatal("accepted invalid evidence flag", x)
+		}
+	}
 	bad := []Attempt{r.Reply(Native, Unknown, ""), r.Reply(Native, "bogus", "x"), r.Reply(Native, Candidate, ""), r.Reply(Lean, Unknown, "x")}
 	for _, change := range []func(*Attempt){
 		func(x *Attempt) { x.Witness = w.Witness }, func(x *Attempt) { x.ObligationID = logic.ID{} }, func(x *Attempt) { x.RequestID = "older" }, func(x *Attempt) { x.Reason = "failed" },

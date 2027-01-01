@@ -63,6 +63,9 @@ type Attempt struct {
 	Artifact     *Artifact
 	Witness      *Assignment
 	Reason       string
+	// InvalidEvidence distinguishes checker rejection during search from an
+	// operational error. Only Error may carry this marker.
+	InvalidEvidence bool
 }
 
 // Runner receives a deadline that includes worker startup and checking.
@@ -102,6 +105,9 @@ func (a Attempt) Validate(r Request, k Kind) error {
 	}
 	if a.Engine != k || a.RequestID != r.ID || a.ObligationID != r.Goal.ID() {
 		return errors.New("attempt binding mismatch")
+	}
+	if a.InvalidEvidence && a.Status != Error {
+		return errors.New("evidence rejection requires error status")
 	}
 	switch a.Status {
 	case Candidate:

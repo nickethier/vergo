@@ -41,7 +41,9 @@ func failure(r engine.Request, err error) engine.Attempt {
 	case errors.Is(err, logic.ErrLimit):
 		status = engine.Unknown
 	}
-	return r.Reply(engine.Native, status, err.Error())
+	a := r.Reply(engine.Native, status, err.Error())
+	a.InvalidEvidence = errors.Is(err, certificate.ErrInvalid)
+	return a
 }
 
 func search(ctx context.Context, r engine.Request) engine.Attempt {

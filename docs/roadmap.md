@@ -19,7 +19,7 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 | [L4 #403](https://github.com/nickethier/vergo/issues/403) | [Check v1 native certificates](native-certificates.md) with a bounded Go kernel | L1 |
 | [L5 #404](https://github.com/nickethier/vergo/issues/404) | [Search for scalar certificates and witnesses](../internal/native) in Go | L2, L4 |
 | [L6 #405](https://github.com/nickethier/vergo/issues/405) | [Replay exact native certificates in Lean](native-certificates.md#replaying-a-certificate) | L3, L5 |
-| [L7 #406](https://github.com/nickethier/vergo/issues/406) | Reuse checked obligations incrementally | L6 |
+| [L7 #406](https://github.com/nickethier/vergo/issues/406) | [Recheck cached scalar proof artifacts against current source](verification-engines.md#incremental-scalar-verification) | L6 |
 | [L8 #407](https://github.com/nickethier/vergo/issues/407) | Extend logical coverage to loops and storage | L7 |
 
 ### Proof performance experiments
