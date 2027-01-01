@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nickethier/vergo/experiments/tour/artifact/certificate"
 	"github.com/nickethier/vergo/experiments/tour/artifact/certificate/format"
@@ -241,10 +242,12 @@ func main() {
 		log.Fatal(err)
 	}
 	page = template.Must(template.New("page").Funcs(template.FuncMap{
-		"short":     shortCommit,
-		"add":       func(a, b int) int { return a + b },
-		"sub":       func(a, b int) int { return a - b },
-		"stepLabel": stepLabel,
+		"short":       shortCommit,
+		"add":         func(a, b int) int { return a + b },
+		"sub":         func(a, b int) int { return a - b },
+		"stepLabel":   stepLabel,
+		"tint":        tint,
+		"tintChanged": tintChanged,
 	}).Parse(pageHTML))
 
 	mux := http.NewServeMux()
@@ -255,7 +258,7 @@ func main() {
 	})
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#fdfaf2"/><path d="M3 8h10" stroke="#1c1410" stroke-width="2"/></svg>`))
+		w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#020e38"/><path d="M3 8h10" stroke="#1de8e4" stroke-width="2"/></svg>`))
 	})
 	mux.HandleFunc("POST /checker", checker)
 	mux.HandleFunc("GET /checker", func(w http.ResponseWriter, r *http.Request) {
@@ -666,19 +669,180 @@ func highlightNeedle(fn, ver string) string {
 func highlightSource(src, needle string) template.HTML {
 	var b strings.Builder
 	for _, line := range strings.Split(src, "\n") {
-		esc := template.HTMLEscapeString(line)
-		if needle != "" && strings.Contains(line, needle) && !(needle == "return epoch" && strings.Contains(line, "return epoch + 1")) {
-			frag := template.HTMLEscapeString(needle)
-			esc = strings.Replace(esc, frag, `<span class="changed">`+frag+`</span>`, 1)
+		changed := needle != "" && strings.Contains(line, needle) && !(needle == "return epoch" && strings.Contains(line, "return epoch + 1"))
+		if changed {
+			before, after, _ := strings.Cut(line, needle)
 			b.WriteString(`<span class="changed-line"><span class="gutter">+</span>`)
-			b.WriteString(esc)
+			b.WriteString(string(tintLang(before, "go")))
+			b.WriteString(`<span class="changed">`)
+			b.WriteString(string(tintLang(needle, "go")))
+			b.WriteString(`</span>`)
+			b.WriteString(string(tintLang(after, "go")))
 			b.WriteString("</span>\n")
 			continue
 		}
-		b.WriteString(esc)
+		b.WriteString(string(tintLang(line, "go")))
 		b.WriteByte('\n')
 	}
 	return template.HTML(b.String())
+}
+
+func tint(src, lang string) template.HTML {
+	return tintLines(src, lang)
+}
+
+func tintChanged(src, needle, lang string) template.HTML {
+	lines := strings.Split(src, "\n")
+	var b strings.Builder
+	for i, line := range lines {
+		if needle != "" && strings.Contains(line, needle) {
+			before, after, _ := strings.Cut(line, needle)
+			b.WriteString(`<span class="changed-line">`)
+			b.WriteString(string(tintLang(before, lang)))
+			b.WriteString(`<span class="changed">`)
+			b.WriteString(string(tintLang(needle, lang)))
+			b.WriteString(`</span>`)
+			b.WriteString(string(tintLang(after, lang)))
+			b.WriteString("</span>")
+		} else {
+			b.WriteString(string(tintLang(line, lang)))
+		}
+		if i < len(lines)-1 {
+			b.WriteByte('\n')
+		}
+	}
+	return template.HTML(b.String())
+}
+
+func tintLines(src, lang string) template.HTML {
+	lines := strings.Split(src, "\n")
+	var b strings.Builder
+	for i, line := range lines {
+		b.WriteString(string(tintLang(line, lang)))
+		if i < len(lines)-1 {
+			b.WriteByte('\n')
+		}
+	}
+	return template.HTML(b.String())
+}
+
+func tintLang(src, lang string) template.HTML {
+	var b strings.Builder
+	i := 0
+	for i < len(src) {
+		if lang != "json" && strings.HasPrefix(src[i:], "//") {
+			j := strings.IndexByte(src[i:], '\n')
+			if j < 0 {
+				j = len(src) - i
+			}
+			b.WriteString(`<span class="c">`)
+			b.WriteString(template.HTMLEscapeString(src[i : i+j]))
+			b.WriteString(`</span>`)
+			i += j
+			continue
+		}
+		if lang == "lean" && strings.HasPrefix(src[i:], "--") {
+			j := strings.IndexByte(src[i:], '\n')
+			if j < 0 {
+				j = len(src) - i
+			}
+			b.WriteString(`<span class="c">`)
+			b.WriteString(template.HTMLEscapeString(src[i : i+j]))
+			b.WriteString(`</span>`)
+			i += j
+			continue
+		}
+		if src[i] == '"' || (lang == "go" && src[i] == '`') {
+			quote := src[i]
+			j := i + 1
+			for j < len(src) {
+				if src[j] == '\\' && quote == '"' && j+1 < len(src) {
+					j += 2
+					continue
+				}
+				if src[j] == quote {
+					j++
+					break
+				}
+				j++
+			}
+			b.WriteString(`<span class="s">`)
+			b.WriteString(template.HTMLEscapeString(src[i:j]))
+			b.WriteString(`</span>`)
+			i = j
+			continue
+		}
+		if src[i] >= '0' && src[i] <= '9' && (i == 0 || !isIdent(src[i-1])) {
+			j := i + 1
+			for j < len(src) && ((src[j] >= '0' && src[j] <= '9') || src[j] == '_') {
+				j++
+			}
+			b.WriteString(`<span class="n">`)
+			b.WriteString(src[i:j])
+			b.WriteString(`</span>`)
+			i = j
+			continue
+		}
+		if isIdentStart(src[i]) {
+			j := i + 1
+			for j < len(src) && isIdent(src[j]) {
+				j++
+			}
+			word := src[i:j]
+			if keyword(lang, word) {
+				b.WriteString(`<span class="k">`)
+				b.WriteString(word)
+				b.WriteString(`</span>`)
+			} else if lang == "out" {
+				switch word {
+				case "proved", "passed", "accepted", "model_proved", "translation_validated":
+					b.WriteString(`<span class="v-ok">`)
+					b.WriteString(word)
+					b.WriteString(`</span>`)
+				case "broken", "rejected", "proof_error", "failed":
+					b.WriteString(`<span class="v-bad">`)
+					b.WriteString(word)
+					b.WriteString(`</span>`)
+				default:
+					b.WriteString(template.HTMLEscapeString(word))
+				}
+			} else {
+				b.WriteString(template.HTMLEscapeString(word))
+			}
+			i = j
+			continue
+		}
+		_, size := utf8.DecodeRuneInString(src[i:])
+		if size < 1 {
+			size = 1
+		}
+		b.WriteString(template.HTMLEscapeString(src[i : i+size]))
+		i += size
+	}
+	return template.HTML(b.String())
+}
+
+func isIdentStart(c byte) bool {
+	return c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+}
+
+func isIdent(c byte) bool {
+	return isIdentStart(c) || (c >= '0' && c <= '9')
+}
+
+func keyword(lang, word string) bool {
+	var set string
+	switch lang {
+	case "go":
+		set = " break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var true false nil "
+	case "lean":
+		set = " def theorem lemma example by intro exact apply rw simp have let fun match with do if then else where structure inductive class instance axiom variable namespace open section end "
+	case "quint":
+		set = " module import export const var pure def action temporal val if else and or not iff all any "
+	default:
+		return false
+	}
+	return strings.Contains(set, " "+word+" ")
 }
 
 func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
@@ -694,16 +858,6 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 	height := top + 13*rowH + 16
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="seq" viewBox="0 0 %d %d" width="100%%" role="img" aria-label="Lease message flow through step %d">`, width, height, step)
-	b.WriteString(`<style>
-.seq text{font:12px ui-monospace,monospace;fill:currentColor}
-.seq .lane{stroke:currentColor;stroke-opacity:.35}
-.seq .msg{stroke:currentColor;stroke-width:1.4;fill:none}
-.seq .delay{stroke-dasharray:5 4}
-.seq .now{stroke:currentColor;stroke-opacity:.55}
-.seq .ok{stroke:#166534;fill:#166534}
-.seq .bad{stroke:#b42318;fill:#b42318}
-.seq .lbl{font-size:11px}
-</style>`)
 	lanes := []struct {
 		x    int
 		name string
@@ -726,12 +880,14 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 		{11, clientB, resource, "B write", false},
 	}
 	yOf := func(i int) int { return top + i*rowH }
+	drawn := 0
 	for _, ar := range arrows {
 		if ar.at > step {
 			continue
 		}
+		drawn++
 		y := yOf(ar.at)
-		fmt.Fprintf(&b, `<line class="msg" x1="%d" y1="%d" x2="%d" y2="%d"/>`, ar.from, y, ar.to, y)
+		fmt.Fprintf(&b, `<line class="msg m%d" x1="%d" y1="%d" x2="%d" y2="%d"/>`, drawn, ar.from, y, ar.to, y)
 		fmt.Fprintf(&b, `<text class="lbl" x="%d" y="%d" text-anchor="middle">%s</text>`, (ar.from+ar.to)/2, y-5, ar.label)
 	}
 	if step >= 4 {
@@ -743,9 +899,9 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 		}
 		y2 := yOf(end)
 		if step < 12 {
-			fmt.Fprintf(&b, `<line class="msg delay" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, y2)
+			fmt.Fprintf(&b, `<line class="msg delay packet" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, y2)
 		} else {
-			fmt.Fprintf(&b, `<line class="msg delay" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, yOf(12))
+			fmt.Fprintf(&b, `<line class="msg delay packet" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, yOf(12))
 		}
 	}
 	if step >= 6 {
@@ -761,8 +917,8 @@ func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
 			cls = "bad"
 			label = "accepted"
 		}
-		fmt.Fprintf(&b, `<line class="msg delay %s" x1="%d" y1="%d" x2="%d" y2="%d"/>`, cls, clientA, y, resource, y)
-		fmt.Fprintf(&b, `<text class="lbl %s" x="%d" y="%d" text-anchor="middle">packet 3 %s</text>`, cls, (clientA+resource)/2, y-6, label)
+		fmt.Fprintf(&b, `<line class="msg delay %s arrive" x1="%d" y1="%d" x2="%d" y2="%d"/>`, cls, clientA, y, resource, y)
+		fmt.Fprintf(&b, `<text class="lbl %s arrive" x="%d" y="%d" text-anchor="middle">packet 3 %s</text>`, cls, (clientA+resource)/2, y-6, label)
 	}
 	y := yOf(step)
 	fmt.Fprintf(&b, `<line class="now" x1="16" y1="%d" x2="%d" y2="%d"/>`, y+10, width-12, y+10)
@@ -977,9 +1133,11 @@ const pageHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>A tour of vergo</title>
 <link rel="stylesheet" href="/style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fdfaf2'/%3E%3Cpath d='M3 8h10' stroke='%231c1410' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23020e38'/%3E%3Cpath d='M3 8h10' stroke='%231de8e4' stroke-width='2'/%3E%3C/svg%3E">
 </head><body>
-<main class="page wide">
+<header class="hero">
+<div class="wrap hero-grid">
+<div>
 <p class="eyebrow">a tour of vergo</p>
 <h1>Verify what your agent wrote, <span class="accent">in Go.</span></h1>
 <p class="lede">Your coding agent just wrote a distributed lease service in Go. The unit tests pass. How do you know an arithmetic edge case or a delayed write from an expired client can't corrupt your storage?</p>
@@ -992,49 +1150,65 @@ const pageHTML = `<!doctype html>
 <span class="prov"><i class="mark mark-live"></i>checked live in this page</span>
 </p>
 <p class="small muted">The lease is the running example. First, a 60-second warm-up shows a bug that go test misses.</p>
-
+</div>
+<svg class="hero-flow" viewBox="0 0 280 220" role="img" aria-label="Go source, SSA/IR, Lean model, result">
+<rect x="16" y="16" width="248" height="40" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
+<text x="140" y="41" text-anchor="middle" fill="#fef5e4" font-size="14">Go source</text>
+<rect x="16" y="68" width="248" height="40" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
+<text x="140" y="93" text-anchor="middle" fill="#fef5e4" font-size="14">SSA/IR</text>
+<rect x="16" y="120" width="248" height="40" rx="10" fill="#0c1d55" stroke="#ffd59a"/>
+<text x="140" y="145" text-anchor="middle" fill="#fef5e4" font-size="14">Lean model</text>
+<rect x="16" y="172" width="248" height="40" rx="10" fill="#0c1d55" stroke="#ff7a66"/>
+<text x="140" y="197" text-anchor="middle" fill="#fef5e4" font-size="14">result</text>
+</svg>
+</div>
+</header>
 <nav class="stops" aria-label="Stops">
-<a href="#stop-1">1 Warm-up</a>
-<a href="#stop-2">2 Pipeline</a>
-<a href="#stop-3">3 Proofs</a>
-<a href="#stop-4">4 Messages</a>
-<a href="#stop-5">5 Checker</a>
-<a href="#stop-6">6 Try it</a>
+<div class="wrap">
+<a href="#stop-1"><span class="sn">1</span> Warm-up</a>
+<a href="#stop-2"><span class="sn">2</span> Pipeline</a>
+<a href="#stop-3"><span class="sn">3</span> Proofs</a>
+<a href="#stop-4"><span class="sn">4</span> Messages</a>
+<a href="#stop-5"><span class="sn">5</span> Checker</a>
+<a href="#stop-6"><span class="sn">6</span> Try it</a>
+</div>
 </nav>
+<main>
 
-<section id="stop-1" class="stack">
-<p class="eyebrow">Stop 1 · warm-up</p>
-<h2>A bug your unit tests miss</h2>
+<section id="stop-1" class="stack stop stop-1">
+<div class="wrap stack">
+<div class="stop-head"><span class="stop-num" aria-hidden="true">1</span><div><p class="eyebrow">Stop 1 · warm-up</p>
+<h2>A bug your unit tests miss</h2></div></div>
 <p>Before the lease service, take 60 seconds on one Go function. Both versions of CanRefund below pass go test. Unit tests only check inputs someone thought to write down.</p>
 <p>A Go rule is an ordinary function named RuleXxx in a _test.go file that returns true whenever the property you want to always hold is true. It imports nothing from vergo and does not touch go.mod. vergo try searches for an input that makes the rule return false. vergo verify tries to prove that no such input exists. try does not prove anything.</p>
 <p>Stops 2 and 3 use the same kind of property, written as a Lean contract instead of a Go rule. You or your agent write the Go rule. The Lean contract is the reviewed statement for one function. Both say what must stay true. The rule is Go that a test can run. The contract is a Lean statement that the proof checks.</p>
-<div class="card split">
+<div class="card split {{if eq .Refund "wrap"}}is-changed{{end}}">
 <div>
 <p>Toggle the return. The rule and the unit tests stay unchanged.</p>
 <p class="row">
 <a class="btn {{if eq .Refund "wrap"}}{{else}}secondary{{end}}" href="/?refund=wrap#stop-1">Wrapping return (buggy)</a>
 <a class="btn {{if eq .Refund "fixed"}}{{else}}secondary{{end}}" href="/?refund=fixed#stop-1">Fixed return</a>
 </p>
-<figure class="code go"><figcaption>Go · pay.go</figcaption>
+<figure class="code go {{if eq .Refund "wrap"}}is-changed{{end}}"><figcaption><span class="lang">Go</span> · pay.go</figcaption>
 {{if eq .Refund "wrap"}}
-<pre>{{.B.Refund.WrapSource}}</pre>
+<pre>{{tintChanged .B.Refund.WrapSource "refunded+amount" "go"}}</pre>
 <p class="small">The overflowing expression is <span class="changed">refunded+amount</span> in that return.</p>
 {{else}}
-<pre>{{.B.Refund.FixedSource}}</pre>
+<pre>{{tint .B.Refund.FixedSource "go"}}</pre>
 {{end}}
 </figure>
 <details><summary>See RuleCanRefund and TestCanRefund</summary>
 <p class="small">The if refunded &gt; paid { return true } guard skips impossible starting states, so the rule only checks valid payments.</p>
-<pre>{{.B.Refund.Rule}}</pre>
+<pre>{{tint .B.Refund.Rule "go"}}</pre>
 </details>
 </div>
 <div>
 {{if eq .Refund "wrap"}}
 <p>This selection is the wrapping return. go test passed. vergo try found a breaking input.</p>
 <p>go test: <span class="status ok"><i class="ring"></i>passed</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre class="prose">{{.B.Refund.WrapTests.Stdout}}</pre>
+<pre class="prose">{{tint .B.Refund.WrapTests.Stdout "out"}}</pre>
 <p>vergo try: <span class="status bad"><i class="ring"></i>broken</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre class="prose">{{.B.Refund.WrapTry.Stdout}}</pre>
+<pre class="prose">{{tint .B.Refund.WrapTry.Stdout "out"}}</pre>
 <div class="table-scroll"><table>
 <thead><tr><th>paid</th><th>refunded</th><th>amount</th></tr></thead>
 <tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">18446744073709551615</td></tr></tbody>
@@ -1043,9 +1217,9 @@ const pageHTML = `<!doctype html>
 {{else}}
 <p>This selection is the fixed return. go test still passed. vergo verify proved the rule.</p>
 <p>go test: <span class="status ok"><i class="ring"></i>passed</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre class="prose">{{.B.Refund.FixedTests.Stdout}}</pre>
+<pre class="prose">{{tint .B.Refund.FixedTests.Stdout "out"}}</pre>
 <p>vergo verify: <span class="status ok"><i class="ring"></i>proved</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre class="prose">{{.B.Refund.FixedVerify.Stdout}}</pre>
+<pre class="prose">{{tint .B.Refund.FixedVerify.Stdout "out"}}</pre>
 <p>Comparing without adding removes the wraparound. The recorded verify proved RuleCanRefund on linux/amd64.</p>
 {{end}}
 </div>
@@ -1064,19 +1238,21 @@ const pageHTML = `<!doctype html>
 {{else}}
 <p>The fixed function is proved. Lean is the proof checker; you do not write Lean yourself. Next, follow one function from the lease service through the same pipeline, so you can see how ordinary Go becomes that proof.</p>
 {{end}}
+</div>
 </section>
 
 <hr class="rule">
 
-<section id="stop-2" class="stack">
-<p class="eyebrow">Stop 2 · pipeline</p>
-<h2>How Go becomes a proof</h2>
+<section id="stop-2" class="stack stop stop-2">
+<div class="wrap stack">
+<div class="stop-head"><span class="stop-num" aria-hidden="true">2</span><div><p class="eyebrow">Stop 2 · pipeline</p>
+<h2>How Go becomes a proof</h2></div></div>
 <p>The running example is a distributed lease service (examples/distributed/fenced). An issuer hands out strictly increasing fencing tokens. The token is the lease epoch: the number of the current lease. A storage resource remembers the highest token it has seen and rejects older writes. Your agent wrote Accept and Next in ordinary Go.</p>
 <svg class="roles" viewBox="0 0 640 150" width="100%" role="img" aria-label="Issuer grants tokens to clients A and B. A write from A is delayed. B writes to the resource.">
-<rect x="8" y="48" width="110" height="54" rx="8"/><text x="63" y="70" text-anchor="middle">issuer</text><text x="63" y="88" text-anchor="middle">tokens 1, 2</text>
+<rect class="hub" x="8" y="48" width="110" height="54" rx="8"/><text class="hub" x="63" y="70" text-anchor="middle">issuer</text><text class="hub" x="63" y="88" text-anchor="middle">tokens 1, 2</text>
 <rect x="200" y="8" width="120" height="48" rx="8"/><text x="260" y="28" text-anchor="middle">client A</text><text x="260" y="44" text-anchor="middle">token 1</text>
 <rect x="200" y="94" width="120" height="48" rx="8"/><text x="260" y="114" text-anchor="middle">client B</text><text x="260" y="130" text-anchor="middle">token 2</text>
-<rect x="500" y="48" width="130" height="54" rx="8"/><text x="565" y="70" text-anchor="middle">resource</text><text x="565" y="88" text-anchor="middle">highest token</text>
+<rect class="hub" x="500" y="48" width="130" height="54" rx="8"/><text class="hub" x="565" y="70" text-anchor="middle">resource</text><text class="hub" x="565" y="88" text-anchor="middle">highest token</text>
 <line x1="118" y1="64" x2="200" y2="32"/><text x="140" y="40">grant</text>
 <line x1="118" y1="86" x2="200" y2="118"/><text x="140" y="118">grant</text>
 <line class="delay" x1="320" y1="32" x2="500" y2="64"/><text x="390" y="36">A write, delayed</text>
@@ -1104,23 +1280,23 @@ const pageHTML = `<!doctype html>
 {{if eq .Stage "go"}}
 <p>You write and review ordinary Go. Accept is true when the token is nonzero and at least the resource's highest accepted token. Next advances the epoch and stays at MaxUint64 instead of wrapping to 0. Protect calls Accept before it updates the fence.</p>
 <p><span class="prov"><i class="mark mark-main"></i>on main</span></p>
-<figure class="code go"><figcaption>Go · kernel.go</figcaption><pre>{{(index .Excerpt "accept").Text}}
-{{(index .Excerpt "next").Text}}</pre></figure>
+<figure class="code go"><figcaption><span class="lang">Go</span> · kernel.go</figcaption><pre>{{tint (index .Excerpt "accept").Text "go"}}
+{{tint (index .Excerpt "next").Text "go"}}</pre></figure>
 <p class="small">Protect calls <span class="mono">kernel.Accept(token, r.High)</span>.</p>
 {{else if eq .Stage "ssa"}}
 <p>vergo uses Go's type checker and builds SSA, the simplified control-flow form the Go compiler uses. It then lowers that to IR, vergo's JSON version of the function, so types, branches, and integer widths are explicit.</p>
 <p>Look for the entry branch on token &gt; 0, and the comparison token &gt;= high.</p>
 <p><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<details><summary>Show the recorded JSON IR</summary><figure class="code json"><figcaption>JSON · extracted IR</figcaption><pre>{{.IR}}</pre></figure></details>
+<details><summary>Show the recorded JSON IR</summary><figure class="code json"><figcaption><span class="lang">JSON</span> · extracted IR</figcaption><pre>{{tint .IR "json"}}</pre></figure></details>
 {{else if eq .Stage "lean"}}
 <p>From that IR, vergo emits a Lean program. Lean is a proof assistant, the checker for these proofs. You do not write this file. Open the model only if you want the generated text. Skip the earlier definitions: they are the shared interpreter vergo uses for every function. The Accept lines are the ones that mention token and high.</p>
 <p><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<details><summary>Show the recorded Lean model</summary><figure class="code lean"><figcaption>Lean · generated model</figcaption><pre>{{.B.Pipeline.EmitLean}}</pre></figure></details>
+<details><summary>Show the recorded Lean model</summary><figure class="code lean"><figcaption><span class="lang">Lean</span> · generated model</figcaption><pre>{{tint .B.Pipeline.EmitLean "lean"}}</pre></figure></details>
 {{else}}
 <p>vergo reports two separate checks.</p>
 <p>In English: Accept(token, high) returns true if and only if token != 0 and token &gt;= high.</p>
 <p class="small">The Lean below says the same thing. <span class="mono">implementation</span> is Accept translated to Lean. <span class="mono">∀ token high : Nat</span> means for every token and high. <span class="mono">Nat</span> means a natural number. <span class="mono">Prop</span> means a statement that is true or false. <span class="mono">↔</span> means if and only if.</p>
-<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption>Lean · Accept contract</figcaption><pre>{{.B.Proofs.AcceptContract}}</pre></figure></details>
+<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption><span class="lang">Lean</span> · Accept contract</figcaption><pre>{{tint .B.Proofs.AcceptContract "lean"}}</pre></figure></details>
 <div class="annot small">
 <p><span class="status ok"><i class="ring"></i>translation_validated</span> — the generated Lean model agrees with the extracted IR on the checked interface. This checks the translation, not the contract.</p>
 <p><span class="status ok"><i class="ring"></i>model_proved</span> — Lean accepted the proof and the axiom audit passed. The axiom audit checks which starting facts the proof used. The allowed ones are propext, Classical.choice, and Quot.sound: three standard axioms of Lean's logic. A proof that used anything else would not count.</p>
@@ -1139,13 +1315,15 @@ const pageHTML = `<!doctype html>
 <p>The compiled binary is outside the claim: proofs cover Go source semantics, not machine code.</p>
 </div>
 <p>The pipeline translates the Go your agent wrote. A later edit can still break the contract. Next, keep the contract fixed and plant a bug in the Go.</p>
+</div>
 </section>
 
 <hr class="rule">
 
-<section id="stop-3" class="stack">
-<p class="eyebrow">Stop 3 · proofs</p>
-<h2>Lock the spec, let the agent edit the Go</h2>
+<section id="stop-3" class="stack stop stop-3">
+<div class="wrap stack">
+<div class="stop-head"><span class="stop-num" aria-hidden="true">3</span><div><p class="eyebrow">Stop 3 · proofs</p>
+<h2>Lock the spec, let the agent edit the Go</h2></div></div>
 <p>What this stop shows is the fixed contract. The reviewed statement stays the same while the Go changes, and vergo checks it for every modeled input, not only the inputs a test names.</p>
 <p>Select <strong>Missed by tests</strong>. Those recorded edits were chosen to hit inputs the kernel tests do not name. They pass go test. Vergo still returns proof_error on linux/amd64 and linux/386. The tests check the inputs someone wrote down. The contract is checked for every modeled input. The other planted bug is also caught by those tests.</p>
 <p>Pick Accept or Next, then Original, Planted bug, or Missed by tests.</p>
@@ -1163,21 +1341,21 @@ const pageHTML = `<!doctype html>
 {{else}}
 <p>Showing the original {{.Proof.Func}}. The recorded status is model_proved on both platforms.</p>
 {{end}}
-<div class="split">
+<div class="split {{if ne .Ver "orig"}}is-changed{{end}}">
 <div>
 {{if .Proof.Missed}}<p class="note">Missed by tests: this edit was chosen to hit an input the kernel tests do not name. {{if eq .Fn "accept"}}Accept rejects the untested pair token 4, high 4.{{else}}Next returns the same epoch when the epoch is 5.{{end}} The tests check the inputs someone wrote down. The contract is checked for every modeled input.</p>
 {{else if .Proof.Mutant}}<p class="note">Planted bug: {{if eq .Fn "accept"}}the comparison became token &lt;= high, so a stale token can be accepted{{else}}the MaxUint64 guard now returns epoch + 1, so Next wraps to 0{{end}}</p>{{end}}
-<figure class="code go"><figcaption>Go · kernel.go</figcaption><pre>{{.SourceHTML}}</pre></figure>
+<figure class="code go {{if ne .Ver "orig"}}is-changed{{end}}"><figcaption><span class="lang">Go</span> · kernel.go</figcaption><pre>{{.SourceHTML}}</pre></figure>
 </div>
 <div class="card stack">
 {{if eq .Fn "accept"}}
 <p>Contract in plain English: Accept(token, high) is true if and only if token != 0 and high &lt;= token.</p>
 <p class="small">The Lean below says the same thing. <span class="mono">implementation</span> is Accept translated to Lean. <span class="mono">∀ token high : Nat</span> means for every token and high. <span class="mono">Nat</span> means a natural number. <span class="mono">Prop</span> means a statement that is true or false. <span class="mono">↔</span> means if and only if.</p>
-<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption>Lean · Accept contract</figcaption><pre>{{.B.Proofs.AcceptContract}}</pre></figure></details>
+<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption><span class="lang">Lean</span> · Accept contract</figcaption><pre>{{tint .B.Proofs.AcceptContract "lean"}}</pre></figure></details>
 {{else}}
 <p>Contract in plain English: Next(epoch) returns epoch + 1 unless epoch is already MaxUint64, in which case it stays at MaxUint64 and never wraps to 0.</p>
 <p class="small">The Lean below says the same thing. <span class="mono">implementation</span> is Next translated to Lean. <span class="mono">∀ epoch : Nat</span> means for every epoch. <span class="mono">Nat</span> means a natural number. <span class="mono">Prop</span> means a statement that is true or false.</p>
-<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption>Lean · Next contract</figcaption><pre>{{.B.Proofs.NextContract}}</pre></figure></details>
+<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption><span class="lang">Lean</span> · Next contract</figcaption><pre>{{tint .B.Proofs.NextContract "lean"}}</pre></figure></details>
 {{end}}
 <p class="small">The recorded checks ran on linux/amd64 and linux/386. The functions use uint64 and bool. Each platform was checked separately.</p>
 {{range .Proof.Checks}}
@@ -1191,7 +1369,7 @@ const pageHTML = `<!doctype html>
 <div>
 <p>go test {{if eq .Proof.GoTest.Exit 0}}<span class="status ok"><i class="ring"></i>passed</span>{{else}}<span class="status bad"><i class="ring"></i>failed</span>{{end}}
 <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre>{{.Proof.GoTest.Stdout}}</pre>
+<pre>{{tint .Proof.GoTest.Stdout "out"}}</pre>
 </div>
 <div>
 <p>vergo verify {{if .Proof.Mutant}}<span class="status warn"><i class="ring"></i>proof_error</span>{{else}}<span class="status ok"><i class="ring"></i>model_proved</span>{{end}}
@@ -1208,7 +1386,7 @@ const pageHTML = `<!doctype html>
 {{if and (eq .Fn "accept") (not .Proof.Mutant)}}
 <details><summary>See Lean proof for Accept</summary>
 <p class="small">You review the contract. Lean checks the proof. This is the recorded proof for the original Accept.</p>
-<figure class="code lean"><figcaption>Lean · original Accept proof</figcaption><pre>{{.B.Proofs.AcceptProof}}</pre></figure>
+<figure class="code lean"><figcaption><span class="lang">Lean</span> · original Accept proof</figcaption><pre>{{tint .B.Proofs.AcceptProof "lean"}}</pre></figure>
 </details>
 {{end}}
 {{if and (eq .Fn "accept") .Proof.Mutant}}
@@ -1225,21 +1403,23 @@ const pageHTML = `<!doctype html>
 <p><strong>Still trusted:</strong> Protect calls Accept before it updates the fence. When a packet arrives, Protect stores the new highest token in r.High. The proof of Accept does not cover that call, or packets that arrive late.</p>
 </div>
 <p>Both pure decisions are proved for every modeled input. That does not make the lease service safe. A proof of one function says nothing about message order, expired leases, or crashes. For that, vergo tests the real Go service against a Quint model, a short description of which events may happen in which order.</p>
+</div>
 </section>
 
 <hr class="rule">
 
-<section id="stop-4" class="stack">
-<p class="eyebrow">Stop 4 · messages</p>
-<h2>Test the order of events across nodes</h2>
+<section id="stop-4" class="stack stop stop-4">
+<div class="wrap stack">
+<div class="stop-head"><span class="stop-num" aria-hidden="true">4</span><div><p class="eyebrow">Stop 4 · messages</p>
+<h2>Test the order of events across nodes</h2></div></div>
 <p>Distributed bugs happen between functions: a packet sits in the network while a lease expires, a second client takes over, and the stale write arrives late. A Quint model is a short state machine of allowed events. vergo replays those events against the real Go code and stops at the first step where code and model disagree.</p>
 <p>Start at step 12 to see the delayed write arrive. Client A acquires token 1 and sends a write that stalls. Two clock ticks expire A's lease. Client B acquires token 2 and writes. Then A's delayed write arrives.</p>
 <div class="split">
 <div>
 <p class="small">Real Go resource handler (Protect in lease.go) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
-<figure class="code go"><figcaption>Go · lease.go</figcaption><pre>{{(index .Excerpt "protect").Text}}</pre></figure>
+<figure class="code go"><figcaption><span class="lang">Go</span> · lease.go</figcaption><pre>{{tint (index .Excerpt "protect").Text "go"}}</pre></figure>
 <p class="small">Quint model rule (fencing.qnt) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
-<figure class="code quint"><figcaption>Quint · fencing.qnt</figcaption><pre>{{(index .Excerpt "accepts").Text}}</pre></figure>
+<figure class="code quint"><figcaption><span class="lang">Quint</span> · fencing.qnt</figcaption><pre>{{tint (index .Excerpt "accepts").Text "quint"}}</pre></figure>
 <p>Keep the Quint model fixed. Swap the real Go resource between the original code and a buggy copy.</p>
 <p class="row">
 <a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" href="/?res=orig&amp;step={{.Step}}#stop-4">Original Go resource</a>
@@ -1252,7 +1432,7 @@ const pageHTML = `<!doctype html>
 {{end}}
 {{if eq .Res "bug"}}
 <p class="small">Recorded buggy copy used for the replay:</p>
-<figure class="code go"><figcaption>Go · recorded buggy Accept</figcaption><pre>func Accept(token, high uint64) bool {
+<figure class="code go"><figcaption><span class="lang">Go</span> · recorded buggy Accept</figcaption><pre>func Accept(token, high uint64) bool {
 	return true
 }</pre></figure>
 {{end}}
@@ -1318,7 +1498,7 @@ const pageHTML = `<!doctype html>
 <details {{if .ShowWAL}}open{{end}}><summary>Optional: write-ahead log header</summary>
 <p>This side example is not part of the lease. It checks a binary header encoder and decoder. <a href="/?wal=1&amp;step=12#stop-4">Show the WAL trial</a>.</p>
 {{if .ShowWAL}}
-<figure class="code go"><figcaption>Go · WAL header</figcaption><pre>{{(index .Excerpt "wal-header").Text}}</pre></figure>
+<figure class="code go"><figcaption><span class="lang">Go</span> · WAL header</figcaption><pre>{{tint (index .Excerpt "wal-header").Text "go"}}</pre></figure>
 <div class="table-scroll"><table>
 <thead><tr><th>Rule</th><th>linux/amd64</th><th>linux/386</th><th>assumptions</th></tr></thead>
 <tbody>
@@ -1345,17 +1525,19 @@ const pageHTML = `<!doctype html>
 <p><strong>Still trusted:</strong> Model tests are not proofs. They cover only events in the model and schedules that ran. Quint uses unbounded integers. Stop 3's Lean proof covered the uint64 boundary.</p>
 </div>
 <p>Every proof so far was checked by Lean, a large program you install and trust. Could the check itself be a small Go program you can read?</p>
+</div>
 </section>
 
 <hr class="rule">
 
-<section id="stop-5" class="stack">
-<p class="eyebrow">Stop 5 · checker</p>
-<h2>Recheck a proof in Go</h2>
+<section id="stop-5" class="stack stop stop-5">
+<div class="wrap stack">
+<div class="stop-head"><span class="stop-num" aria-hidden="true">5</span><div><p class="eyebrow">Stop 5 · checker</p>
+<h2>Recheck a proof in Go</h2></div></div>
 <p>Lean is a large proof assistant. After a proof is found, you only need to trust a small checker. Vergo's experimental Go checker, the native track, writes a proof as a certificate: a short list of steps. A small Go program checks those steps.</p>
 <p>The lease proofs in stop 3 were checked by Lean. This stop asks a different question: could a small Go program recheck a proof, so you do not have to trust all of Lean for that recheck? The same kind of check would later recheck the Accept and Next proofs. Today it only handles small arithmetic facts, so the demo uses one: Add64(x, y) - y == x. It does not emit certificates for Accept or Next yet. Lean remains the production check.</p>
-<pre>{{(index .Excerpt "add64").Text}}
-{{(index .Excerpt "rule-inverse64").Text}}</pre>
+<pre>{{tint (index .Excerpt "add64").Text "go"}}
+{{tint (index .Excerpt "rule-inverse64").Text "go"}}</pre>
 <p class="small"><span class="prov"><i class="mark mark-main"></i>on main</span> These two lines are the pinned example on plain integers (no slices, structs or pointers). The certificate was generated from that example.</p>
 <div class="split">
 <div>
@@ -1388,8 +1570,8 @@ const pageHTML = `<!doctype html>
 </div>
 <div class="card">
 <p class="small">A step is one checked inference. Node numbers name expressions in the recorded obligation below. The names x and y are the two inputs of the Add64 example.</p>
-{{if .Obligation}}<figure class="code json"><figcaption>Obligation · numbered expressions</figcaption><pre>{{.Obligation}}</pre></figure>{{end}}
-<ol class="cert-flow">
+{{if .Obligation}}<figure class="code json"><figcaption><span class="lang">Obligation</span> · numbered expressions</figcaption><pre>{{tint .Obligation "out"}}</pre></figure>{{end}}
+<ol class="cert-flow {{if .Checked}}cert-walk{{end}}">
 <li>Obligation: the statement to be proved.</li>
 {{if .OtherGoal}}<li>This case uses a different recorded statement from the default certificate.</li>{{end}}
 {{range .Steps}}
@@ -1425,13 +1607,15 @@ const pageHTML = `<!doctype html>
 </ul>
 </details>
 <p>The last stop says what each verdict guarantees, what you still trust, and how to run vergo on your own module.</p>
+</div>
 </section>
 
 <hr class="rule">
 
-<section id="stop-6" class="stack">
-<p class="eyebrow">Stop 6 · try it</p>
-<h2>What to run on Monday</h2>
+<section id="stop-6" class="stack stop stop-6">
+<div class="wrap stack">
+<div class="stop-head"><span class="stop-num" aria-hidden="true">6</span><div><p class="eyebrow">Stop 6 · try it</p>
+<h2>What to run on Monday</h2></div></div>
 <p>Run these from your module root.</p>
 <div class="try">
 <div class="card"><h3>1. Start with Go only</h3>
@@ -1487,6 +1671,20 @@ vergo verify</pre>
 <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/README.md">fenced example</a> ·
 <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/models/deadline">deadline model</a></p>
 <p class="mono small">Recordings and vendored checker files come from vergo commit {{.B.Commit}}.</p>
+</div>
 </section>
 </main>
+<script>
+(() => {
+  const links = new Map([...document.querySelectorAll('.stops a')]
+    .map(a => [a.getAttribute('href').slice(1), a]));
+  const io = new IntersectionObserver(es => {
+    for (const e of es) if (e.isIntersecting) {
+      links.forEach(a => a.removeAttribute('aria-current'));
+      links.get(e.target.id)?.setAttribute('aria-current', 'true');
+    }
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  document.querySelectorAll('section[id]').forEach(s => io.observe(s));
+})();
+</script>
 </body></html>`
