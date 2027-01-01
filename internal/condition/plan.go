@@ -159,10 +159,10 @@ func (g *generator) rule(r core.Rule) (Source, logic.Located, error) {
 		return s, empty, err
 	}
 	if p.Package != r.Package || p.Function != r.Name || len(p.Results) != 1 || p.Results[0] != "bool" {
-		return s, empty, fmt.Errorf("expected matching Boolean rule")
+		return s, empty, blocked("signature", "expected matching Boolean rule")
 	}
 	if !p.TotalScalarHelper() || len(core.ModelAssumptions([]*core.Program{p})) > 0 {
-		return s, empty, fmt.Errorf("expected total scalar graph without implicit assumptions")
+		return s, empty, blocked("totality", "expected total scalar graph without implicit assumptions")
 	}
 	data, err := json.Marshal(p)
 	if err != nil {

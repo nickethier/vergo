@@ -89,11 +89,11 @@ func (f *frame) inline(hyps []uint32, path string) (uint32, error) {
 	if len(p.Blocks) > 0 || sorts[p.Results[0]] == 0 || p.Erased != 0 ||
 		p.NonNilInputs || len(p.Unknown) > 0 || len(p.Variables) > 0 || p.ReturnsReceiver ||
 		len(p.NewResults) > 0 || len(p.NilResults) > 0 {
-		return 0, fmt.Errorf("%s: unsupported control flow, effects or signature", name(p))
+		return 0, blocked("shape", "%s: unsupported control flow, effects or signature", name(p))
 	}
 	for _, t := range p.Inputs {
 		if sorts[t] == 0 {
-			return 0, fmt.Errorf("%s: unsupported input %s", name(p), t)
+			return 0, blocked("input", "%s: unsupported input %s", name(p), t)
 		}
 	}
 	f.calls = make(map[int]uint32)
@@ -111,7 +111,7 @@ func (f *frame) branch(n *core.Node, hyps []uint32, path string) (uint32, error)
 	for _, e := range n.Checks {
 		at := f.p.CheckLocation(e)
 		if e.Op != "call" {
-			return 0, fmt.Errorf("%s:%d:%d: %s %s: unsupported check %s", at.File, at.Line, at.Column, name(f.p), path, e.Op)
+			return 0, blocked("check", "%s:%d:%d: %s %s: unsupported check %s", at.File, at.Line, at.Column, name(f.p), path, e.Op)
 		}
 		site := fmt.Sprintf("%s.call%d[%s:%d:%d]", path, e.Site, at.File, at.Line, at.Column)
 		id, err := f.call(e, hyps, site)
@@ -139,7 +139,7 @@ func (f *frame) branch(n *core.Node, hyps []uint32, path string) (uint32, error)
 		}
 		return f.add(logic.Node{Op: logic.Ite, Sort: sorts[f.p.Results[0]], Args: []uint32{cond, yes, no}}), nil
 	default:
-		return 0, fmt.Errorf("%s %s: unsupported exit %s", name(f.p), path, n.Kind)
+		return 0, blocked("exit", "%s %s: unsupported exit %s", name(f.p), path, n.Kind)
 	}
 }
 
@@ -185,7 +185,7 @@ func (f *frame) expr(e *core.Expr) (uint32, error) {
 	}
 	t := sorts[e.Type]
 	if t == 0 {
-		return 0, fmt.Errorf("%s: unsupported type %s", name(f.p), e.Type)
+		return 0, blocked("type", "%s: unsupported type %s", name(f.p), e.Type)
 	}
 	switch e.Op {
 	case "arg":
@@ -213,7 +213,7 @@ func (f *frame) expr(e *core.Expr) (uint32, error) {
 	}
 	op := ops[e.Op]
 	if op == 0 {
-		return 0, fmt.Errorf("%s: unsupported operation %s", name(f.p), e.Op)
+		return 0, blocked("operation", "%s: unsupported operation %s", name(f.p), e.Op)
 	}
 	args, err := f.operands(e)
 	if err != nil {
