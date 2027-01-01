@@ -200,7 +200,7 @@ func (m *Machine) Run(ctx context.Context, dir string, opts TraceOptions) (Trace
 		return out, err
 	}
 	defer os.RemoveAll(tmp)
-	lean, err := prepareLean(ctx, tmp, m.model, m.driver)
+	lean, err := prepareLean(ctx, m.plans[0].Platform, tmp, m.model, m.driver)
 	if err != nil {
 		return out, err
 	}
@@ -214,7 +214,7 @@ func (m *Machine) Run(ctx context.Context, dir string, opts TraceOptions) (Trace
 				return m.drive(opts, l, g, &out)
 			}
 			out.Oracle = &TraceOracleResult{}
-			return withHistory(ctx, *opts.Oracle, func(check historyCheck) error {
+			return withHistory(ctx, m.plans[0].Platform, *opts.Oracle, func(check historyCheck) error {
 				opts.history = check
 				return m.drive(opts, l, g, &out)
 			})

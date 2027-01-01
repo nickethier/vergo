@@ -158,14 +158,10 @@ func conformModule(root string, args []string) (any, string, error) {
 			r.Oracle = &oracleReport{Path: *oracle, ProofLink: "missing", Refinement: "unchecked", Status: "incomplete"}
 		}
 		var runErr error
-		if e := withVerificationPlatform(c.Platform, func() {
-			if *heap != "" {
-				runErr = sampleHeap(root, pc, cases, &r)
-			} else {
-				runErr = sampleTarget(root, pc, opts, &r)
-			}
-		}); e != nil {
-			runErr = e
+		if *heap != "" {
+			runErr = sampleHeap(root, pc, cases, &r)
+		} else {
+			runErr = sampleTarget(root, pc, opts, &r)
 		}
 		r.samplingProof = pc.samplingStatus(root, receipts, r.Evidence)
 		switch {
@@ -229,7 +225,7 @@ func conformModule(root string, args []string) (any, string, error) {
 
 // Fingerprint source and contract without requiring a proof to exist.
 func sampleEvidence(root string, pc plannedCheck) (conform.Evidence, error) {
-	b, err := evidence.Collect(root, pc.target.Package)
+	b, err := evidence.CollectFor(root, pc.target.Package, pc.platform())
 	if err != nil {
 		return conform.Evidence{}, err
 	}
@@ -243,6 +239,14 @@ func sampleEvidence(root string, pc plannedCheck) (conform.Evidence, error) {
 	defer dir.Close()
 	contract, err := hashRootFile(dir, pc.target.Contract)
 	return conform.Evidence{Build: b.Digest, Contract: contract}, err
+}
+
+func (pc plannedCheck) loadFunction(root string) (*core.Program, error) {
+	roots, err := core.LoadRootsFor(root, pc.target.Package, []string{pc.target.Func}, pc.platform())
+	if err != nil {
+		return nil, err
+	}
+	return roots[0], nil
 }
 
 const sampleFuel = 10000
@@ -259,7 +263,7 @@ func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r 
 	if err != nil {
 		return err
 	}
-	p, err := core.Load(root, t.Package, t.Func)
+	p, err := pc.loadFunction(root)
 	if err != nil {
 		return err
 	}

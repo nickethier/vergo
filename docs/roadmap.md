@@ -8,17 +8,17 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Logical IR and proof engines
 
-The [proposed design](design/logical-verification.md) makes a validated plan the common input to proof engines. Production Lean verification remains authoritative. The design is not the production path.
+The [proposed design](design/logical-verification.md) makes a validated plan the common input to proof engines. Production Lean verification remains authoritative. The design is not the production path. L3 [#417](https://github.com/nickethier/vergo/pull/417) and L5 [#416](https://github.com/nickethier/vergo/pull/416) share the single-obligation dispatch contract.
 
 | Stage | Deliverable | Requires |
 | --- | --- | --- |
 | [L0 #399](https://github.com/nickethier/vergo/issues/399) | Define the verification architecture and trust model | PR #398 |
 | [L1 #400](https://github.com/nickethier/vergo/issues/400) | Build a validated, canonical logical IR | L0 |
-| [L2 #401](https://github.com/nickethier/vergo/issues/401) | Generate scalar plans and caller obligations from current Go rules | L1 |
-| [L3 #402](https://github.com/nickethier/vergo/issues/402) | Audit scalar obligations with fresh and persistent Lean | L2 |
-| [L4 #403](https://github.com/nickethier/vergo/issues/403) | Check v1 native certificates with a bounded Go kernel | L1 |
-| [L5 #404](https://github.com/nickethier/vergo/issues/404) | Search for scalar certificates and witnesses in Go | L2, L4 |
-| [L6 #405](https://github.com/nickethier/vergo/issues/405) | Replay native certificates in Lean | L3, L5 |
+| [L2 #401](https://github.com/nickethier/vergo/issues/401) | [Generate scalar plans and caller obligations](design/logical-verification.md#l2-generation) from current Go rules | L1 |
+| [L3 #402](https://github.com/nickethier/vergo/issues/402) | [Audit scalar obligations with fresh and persistent Lean](design/logical-verification.md#l3-implementation-and-comparison) | L2 |
+| [L4 #403](https://github.com/nickethier/vergo/issues/403) | [Check v1 native certificates](design/logical-verification.md#native-certificates) with a bounded Go kernel | L1 |
+| [L5 #404](https://github.com/nickethier/vergo/issues/404) | [Search for scalar certificates and witnesses](../internal/native) in Go | L2, L4 |
+| [L6 #405](https://github.com/nickethier/vergo/issues/405) | [Replay exact native certificates in Lean](design/logical-verification.md#replaying-a-certificate) | L3, L5 |
 | [L7 #406](https://github.com/nickethier/vergo/issues/406) | Reuse checked obligations incrementally | L6 |
 | [L8 #407](https://github.com/nickethier/vergo/issues/407) | Extend logical coverage to loops and storage | L7 |
 
@@ -27,6 +27,10 @@ L0 through L5 have landed in part. See the design page for the current stage not
 ### Proof performance experiments
 
 The [shared corpus and measurements](../internal/proofbench/README.md) cover the production baseline, a persistent Lean process, direct expressions and a typed Go representation. CI runs the scalar corpus through one persistent worker and fresh controls. Production proofs and audits still use fresh processes.
+
+### Verification receipts
+
+[Receipt freshness](https://github.com/nickethier/vergo/issues/389) compares the current package and inputs with the recorded ones for Lean, Quint and Go conformance. Each engine still validates its own evidence. Checks run serially with a separate target environment for each platform. Experimental certificates remain outside production receipts.
 
 ### Rule assumptions
 

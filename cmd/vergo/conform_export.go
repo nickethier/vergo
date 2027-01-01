@@ -65,13 +65,7 @@ func exportModule(root string, args []string) (any, string, error) {
 	}
 
 	hash := digest(data)
-	var src []byte
-	var runErr error
-	if err := withVerificationPlatform(pc.check.Platform, func() {
-		src, runErr = renderRegression(root, pc, data, *source, hash, *out)
-	}); err != nil {
-		return nil, "", err
-	}
+	src, runErr := renderRegression(root, pc, data, *source, hash, *out)
 	if runErr != nil {
 		return nil, "", runErr
 	}
@@ -92,6 +86,7 @@ func renderRegression(root string, pc plannedCheck, data []byte, source, hash, o
 	// Resolve the real package, including import paths and subpackages.
 	cmd := exec.Command("go", "list", "-json=Name,Dir", "--", pc.target.Package)
 	cmd.Dir = root
+	cmd.Env = pc.platform().Environ()
 	info, err := cmd.Output()
 	if err != nil {
 		return nil, err

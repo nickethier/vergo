@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
 	"runtime/debug"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/evidence"
+	"github.com/nickethier/vergo/internal/gotarget"
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
@@ -99,26 +99,30 @@ func (p *plannedCheck) run(root string) {
 	}
 }
 
+// recheckInputs recollects the engine's own inputs before comparing them.
+// Eligibility and the contents of the report are checked separately.
+func (p *plannedCheck) recheckInputs(root string) bool {
+	current, pkg, _, err := p.recollect(root)
+	return p.check.matchInputs(root, current, pkg, err)
+}
+
 func (p *plannedCheck) recheck(root string) {
-	if p.target.IsPlatformSpecific() {
-		p.recheckLean(root)
-		return
-	}
 	c := &p.check
-	if c.Inputs == nil {
+	if c.Inputs == nil || !p.recheckInputs(root) {
 		return
 	}
-	after, pkg, _, err := p.collectMulti(root, c.Inputs, c.Report)
-	if err != nil {
-		c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
+	if !p.target.IsPlatformSpecific() {
+		c.Freshness = "fresh"
+		p.markEvidence()
 		return
 	}
-	if pkg != c.Package || !reflect.DeepEqual(c.Inputs, after) || c.Status == "inputs_changed" {
-		c.fail("inputs_changed", "verification inputs changed during the run", "stale")
+	if c.Status == "missing_results" {
 		return
 	}
 	c.Freshness = "fresh"
-	p.markEvidence()
+	if c.Status == "model_proved" {
+		c.Translation, c.Property = "translation_validated", "model_proved"
+	}
 }
 
 // markEvidence records the claim of a fresh, passing non-Lean check.
@@ -128,22 +132,9 @@ func (p *plannedCheck) markEvidence() {
 	}
 }
 
-// statusMulti reads freshness for a stored non-Lean receipt.
+// statusMulti validates the report of a stored non-Lean receipt.
 func (p *plannedCheck) statusMulti(root string, prior verificationCheck) {
 	c := &p.check
-	current, pkg, _, err := p.collectMulti(root, prior.Inputs, prior.Report)
-	if pkg != "" {
-		c.Package = pkg
-	}
-	if err != nil {
-		c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
-		return
-	}
-	if !reflect.DeepEqual(current, prior.Inputs) || pkg != prior.Package {
-		c.fail("stale_receipt", "recorded inputs differ from current inputs", "stale")
-		return
-	}
-	c.Freshness, c.Eligibility = "fresh", prior.Eligibility
 	if passingStatus(p.target.Engine, prior.Status) {
 		if prior.Freshness != "fresh" || prior.Eligibility != "eligible" || prior.ErrorCode != "" || prior.Error != "" || !p.validReport(root) {
 			c.fail("invalid_receipt", "receipt lacks a complete report for these inputs", "unknown")
@@ -153,7 +144,11 @@ func (p *plannedCheck) statusMulti(root string, prior verificationCheck) {
 	}
 }
 
-func (p *plannedCheck) collectMulti(root string, prior *verificationInputs, priorReport json.RawMessage) (*verificationInputs, string, string, error) {
+func (p *plannedCheck) recollect(root string) (*verificationInputs, string, string, error) {
+	if p.target.IsPlatformSpecific() {
+		return p.collect(root)
+	}
+	prior, priorReport := p.check.Inputs, p.check.Report
 	if p.target.Engine == engineQuint {
 		in, _, code, err := p.collectQuint(root)
 		if err == nil && len(p.target.BMCObservations) > 0 {
@@ -521,9 +516,9 @@ func (p *plannedCheck) collectGoInputs(root string, prior *verificationInputs, p
 	if _, err := exec.LookPath("go"); err != nil {
 		return nil, "", "tool_missing", errors.New("Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
 	}
-	build, err := evidence.CollectTest(root, t.Package, t.RaceEnabled())
+	build, err := evidence.CollectTestFor(root, t.Package, t.RaceEnabled(), p.platform())
 	if err != nil {
-		if t.RaceEnabled() && cgoDisabled(root) {
+		if t.RaceEnabled() && cgoDisabled(root, p.platform()) {
 			err = errors.New("the race detector needs a C compiler such as gcc, and cgo turned on. Install one, or add race: false to this target in vergo.yaml if the code runs no goroutines")
 		}
 		return nil, "", "build_error", err
@@ -544,7 +539,7 @@ func (p *plannedCheck) collectGoInputs(root string, prior *verificationInputs, p
 	defer moduleRoot.Close()
 	// evidence.Collect covers non-test sources. The conformance claim also
 	// depends on the tests and their data, so fingerprint those here.
-	tests, dir, err := conformanceTestFiles(root, t.Package)
+	tests, dir, err := conformanceTestFilesFor(root, t.Package, p.platform())
 	p.testDir = dir
 	if err != nil {
 		return nil, pkg, "build_error", err
@@ -586,7 +581,11 @@ func (p *plannedCheck) collectGoInputs(root string, prior *verificationInputs, p
 // conformanceTestFiles lists the package's test sources and testdata as
 // module-relative slash paths.
 func conformanceTestFiles(root, pattern string) ([]string, string, error) {
+	return conformanceTestFilesFor(root, pattern, "")
+}
+func conformanceTestFilesFor(root, pattern string, platform gotarget.Platform) ([]string, string, error) {
 	cmd := exec.Command("go", "list", "-json=Dir,TestGoFiles,XTestGoFiles,TestEmbedFiles,XTestEmbedFiles", pattern)
+	cmd.Env = platform.Environ()
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
@@ -650,8 +649,9 @@ func conformanceTestFiles(root, pattern string) ([]string, string, error) {
 }
 
 // cgoDisabled is also true if Go found no C compiler.
-func cgoDisabled(root string) bool {
+func cgoDisabled(root string, platform gotarget.Platform) bool {
 	cmd := exec.Command("go", "env", "CGO_ENABLED")
+	cmd.Env = platform.Environ()
 	cmd.Dir = root
 	out, err := cmd.Output()
 	return err == nil && strings.TrimSpace(string(out)) == "0"
@@ -683,7 +683,7 @@ func (p *plannedCheck) runConformance(root string) {
 	args = append(args, "-run", "^"+strings.Join(t.Tests, "$|^")+"$", t.Package)
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir, cmd.WaitDelay = root, 5*time.Second
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+	cmd.Env = slices.DeleteFunc(p.platform().Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, conformance.EnvTarget+"=") || strings.HasPrefix(kv, conformance.EnvArtifactDir+"=") || strings.HasPrefix(kv, "VERGO_REQUIRE_QUINT=") ||
 			strings.HasPrefix(kv, conformance.ReplayEnv+"=") || strings.HasPrefix(kv, "VERGO_MBT_RESULT=") ||
 			strings.HasPrefix(kv, "VERGO_MBT_TEST=")
@@ -1307,6 +1307,7 @@ func (p *plannedCheck) checkKernelPackage(root string, kernel manifest.Target) e
 			args = append(args, "-race")
 		}
 		cmd := exec.CommandContext(ctx, "go", append(args, pattern)...)
+		cmd.Env = p.platform().Environ()
 		cmd.Dir = root
 		b, err := cmd.Output()
 		if err != nil {

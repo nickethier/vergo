@@ -15,6 +15,7 @@ import (
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
+	"github.com/nickethier/vergo/internal/gotarget"
 	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
@@ -61,6 +62,7 @@ func main() {
 }
 
 type request struct {
+	platform                          gotarget.Platform
 	action, profile, pkg, fn, machine string
 	spec, contract, proof, input      string
 	helpers                           []string
@@ -251,13 +253,13 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 	checking := a.action == "obligations" || a.action == "check" || a.action == "witness" || a.action == "validate"
 	var manifest evidence.Manifest
 	if checking {
-		manifest, err = evidence.Collect(dir, a.pkg)
+		manifest, err = evidence.CollectFor(dir, a.pkg, a.platform)
 		if err != nil {
 			return fail(err)
 		}
 		r["build"] = manifest
 	}
-	roots, err := core.LoadRoots(dir, a.pkg, names)
+	roots, err := core.LoadRootsFor(dir, a.pkg, names, a.platform)
 	if err != nil {
 		r["status"] = "unsupported"
 		return fail(err)
@@ -391,14 +393,8 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 	} else if replay == nil {
 		// Only an authored contract can be empty by mistake. Built-in
 		// specifications and legacy JSON contracts always name the code.
-		runLean := func(ms []check.Module) (string, string, check.RuleVerdict, error) {
-			version, out, err := check.RunModules(ms)
-			return version, out, "", err
-		}
-		if a.action == "check" && strings.HasSuffix(a.contract, ".lean") && !a.coverage {
-			runLean = check.RunAndInspectRule
-		}
-		version, out, rule, err := runLean(ms)
+		inspect := a.action == "check" && strings.HasSuffix(a.contract, ".lean") && !a.coverage
+		version, out, rule, err := check.RunModulesFor(ms, a.platform, inspect)
 		if rule != "" {
 			r["rule_check"] = rule
 		}
@@ -416,7 +412,7 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 			return fail(err)
 		}
 	}
-	after, err := evidence.Collect(dir, a.pkg)
+	after, err := evidence.CollectFor(dir, a.pkg, a.platform)
 	if err != nil {
 		return fail(err)
 	}

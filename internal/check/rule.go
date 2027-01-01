@@ -4,6 +4,8 @@ import (
 	"context"
 	_ "embed"
 	"strings"
+
+	"github.com/nickethier/vergo/internal/gotarget"
 )
 
 //go:embed RuleCheck.lean
@@ -26,17 +28,27 @@ const (
 	RuleUnknown RuleVerdict = "unknown"
 )
 
+// RunModulesFor checks an authored project for a selected Go platform.
+// Inspect the rule only for contracts that support the advisory check.
+func RunModulesFor(ms []Module, platform gotarget.Platform, inspect bool) (string, string, RuleVerdict, error) {
+	source := ""
+	if inspect {
+		source = ruleCheck
+	}
+	return runModules(context.Background(), ms, source, GoRuleOptions{}, platform)
+}
+
 // RunAndInspectRule is RunModules followed, on success, by a look at the
 // module named Contract.
 func RunAndInspectRule(ms []Module) (version, output string, rule RuleVerdict, err error) {
-	return runModules(context.Background(), ms, ruleCheck, GoRuleOptions{})
+	return RunModulesFor(ms, "", true)
 }
 
 // RunAndInspectGoRule is RunAndInspectRule for a rule that is itself the
 // modeled Go function. The code it checks is then what the function calls. It
 // stops when ctx ends.
 func RunAndInspectGoRule(ctx context.Context, ms []Module, opts GoRuleOptions) (version, output string, rule RuleVerdict, err error) {
-	return runModules(ctx, ms, strings.Replace(ruleCheck, "def ruleInGo : Bool := false", "def ruleInGo : Bool := true", 1), opts)
+	return runModules(ctx, ms, strings.Replace(ruleCheck, "def ruleInGo : Bool := false", "def ruleInGo : Bool := true", 1), opts, "")
 }
 
 func ruleVerdict(out string) RuleVerdict {

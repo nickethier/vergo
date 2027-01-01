@@ -108,10 +108,9 @@ func TestShrinkTrace(t *testing.T) {
 	r.Evidence.Generator = 1
 	actions := []conform.Action{{Method: "Quota.Take", Args: []string{"3"}}, {Method: "Quota.Reset"}, {Method: "Quota.Take", Args: []string{"4"}}}
 	opts := conform.Example{Initial: []string{"50"}, Actions: actions}.TraceOptions(nil)
-	var runErr error
-	err = withVerificationPlatform(r.Platform, func() { runErr = runTraceTarget(dir, pc, opts, &r) })
-	if err != nil || runErr != nil || r.First == nil || r.First.Step != 3 {
-		t.Fatal(err, runErr, r)
+	runErr := runTraceTarget(dir, pc, opts, &r)
+	if runErr != nil || r.First == nil || r.First.Step != 3 {
+		t.Fatal(runErr, r)
 	}
 	data := reducedFile(t, r.Artifact, "-budget", "2")
 	var a conform.TraceArtifact

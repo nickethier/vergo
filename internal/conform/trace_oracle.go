@@ -75,13 +75,13 @@ def main : IO Unit := do
     stdout.flush
 `
 
-func withHistory(ctx context.Context, src string, run func(historyCheck) error) error {
+func withHistory(ctx context.Context, platform, src string, run func(historyCheck) error) error {
 	dir, err := os.MkdirTemp("", "vergo-history-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	cmd, err := prepareLean(ctx, dir, src, historyDriver)
+	cmd, err := prepareLean(ctx, platform, dir, src, historyDriver)
 	if err != nil {
 		return err
 	}

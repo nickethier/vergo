@@ -337,8 +337,12 @@ func calculate[T float32 | float64](op string, x, y T) T {
 // rounding, also when the two operations are in different functions. The
 // compiler's rules do so for amd64 from GOAMD64=v3 and never for 386. Other
 // processors are taken to do it.
-func joinsProducts() (bool, error) {
-	out, err := exec.Command("go", "env", "GOARCH", "GOAMD64").Output()
+func joinsProducts(src *sourceTable) (bool, error) {
+	cmd := exec.Command("go", "env", "GOARCH", "GOAMD64")
+	if src != nil {
+		cmd.Dir, cmd.Env = src.config.Dir, src.config.Env
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		return false, fmt.Errorf("go env: %w", err)
 	}
@@ -348,12 +352,12 @@ func joinsProducts() (bool, error) {
 
 // checkProducts rejects a program with a product and a sum where the compiler
 // could join them.
-func (p *Program) checkProducts() error {
+func (p *Program) checkProducts(src *sourceTable) error {
 	has := func(ops ...string) bool { return p.floatOp(func(e *Expr) bool { return slices.Contains(ops, e.Op) }) }
 	if !has("float-mul") || !has("float-add", "float-sub") {
 		return nil
 	}
-	if joins, err := joinsProducts(); err != nil || !joins {
+	if joins, err := joinsProducts(src); err != nil || !joins {
 		return err
 	}
 	return fmt.Errorf("floating-point product and sum, which Go may join on this processor")

@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 742 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo. The [examples](../testdata/rules/shop/examples) are small versions of code from real projects on which Vergo was tried.
 
-**Vergo settles 696 of 742 rules: 615 proved and 81 broken.** It models 42 more without finding a proof, and cannot model 4.
+**Vergo settles 697 of 742 rules: 615 proved and 82 broken.** It models 41 more without finding a proof, and cannot model 4.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -24,7 +24,7 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | comparing strings | 4 | 0 | 0 | 0 | 4 |
 | constructors | 3 | 0 | 0 | 0 | 3 |
 | contexts and callbacks | 14 | 2 | 3 | 0 | 19 |
-| dates | 5 | 0 | 1 | 0 | 6 |
+| dates | 5 | 1 | 0 | 0 | 6 |
 | dates in time zones | 5 | 1 | 0 | 0 | 6 |
 | error messages | 4 | 0 | 0 | 0 | 4 |
 | errors | 3 | 0 | 0 | 0 | 3 |
@@ -73,7 +73,7 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | unknown dependencies | 18 | 7 | 2 | 0 | 27 |
 | variadic parameters | 3 | 0 | 0 | 0 | 3 |
 | writing to a log | 2 | 1 | 0 | 0 | 3 |
-| **All** | 615 | 81 | 42 | 4 | 742 |
+| **All** | 615 | 82 | 41 | 4 | 742 |
 
 ## Every rule
 
@@ -178,7 +178,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleDayStartsWithin` | dates | proved |  |
 | `RuleDaysInMonth` | dates | proved |  |
 | `RuleInvoiceDueKeepsDate` | dates | proved |  |
-| `RuleInvoiceSameDay` | dates | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. Vergo knows nothing about how far a time zone is from UTC. If the rule depends on that, call UTC() before Year, Day, Hour and the like. |
+| `RuleInvoiceSameDay` | dates | broken | the month after 31 January has no 31st |
 | `RuleShipsLater` | dates | proved |  |
 | `RuleShipsOnOpenDay` | dates | proved |  |
 | `RuleClosedAllDay` | dates in time zones | proved |  |

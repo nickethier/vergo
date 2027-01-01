@@ -199,7 +199,16 @@ func TestVerificationMatrixAndStatus(t *testing.T) {
 			t.Fatalf("lost stale evidence for %s/%s", c.Target, c.Platform)
 		}
 	}
+	if err := os.Remove("Identity.lean"); err != nil {
+		t.Fatal(err)
+	}
+	if unavailable, err := runVerificationJSON(t, "status", "left"); err == nil || unavailable.Passed != 0 || unavailable.Checks[0].Status != "freshness_unknown" || unavailable.Checks[0].Freshness != "unknown" {
+		t.Fatalf("missing contract: %v, %+v", err, unavailable.Checks)
+	}
 	writeVerifyFixture(t, "Identity.lean", identityContract)
+	if restored, err := runVerificationJSON(t, "status", "left"); err != nil || restored.Passed != 2 {
+		t.Fatalf("restored proof inputs: %v, %d passed", err, restored.Passed)
+	}
 	writeVerifyFixture(t, "dependency/input.go", "package dependency\nconst Updated = true\n")
 	stale, err = runVerificationJSON(t, "status")
 	if err == nil || stale.Passed != 0 || stale.Checks[0].Freshness != "stale" {
