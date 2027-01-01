@@ -22,6 +22,31 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 | [L7 #406](https://github.com/nickethier/vergo/issues/406) | Reuse checked obligations incrementally | L6 |
 | [L8 #407](https://github.com/nickethier/vergo/issues/407) | Extend logical coverage to loops and storage | L7 |
 
+### Modular contracts
+
+[Implementation tracker #422](https://github.com/nickethier/vergo/issues/422) consolidates [discussion #384](https://github.com/nickethier/vergo/discussions/384). The proposed pilot checks one function’s guarantees and every reached direct call in the selected build. A caller needs no authored rule. Keep rules for independent properties and Quint models for event sequences.
+
+Start with same-package `Contract_F` declarations in test files. Support equivalent inline clauses behind a constant-false guard. Unguarded closures changed caller inlining in the [compiler experiment](https://github.com/nickethier/vergo/discussions/384#discussioncomment-20965484). Recheck the exact marker API against both functions and callers.
+
+| Stage | Deliverable | Requires |
+|---|---|---|
+| [MC0 #423](https://github.com/nickethier/vergo/issues/423) | Define the contract semantics, scope and shared fixtures | L0–L2 |
+| [MC1 #424](https://github.com/nickethier/vergo/issues/424) | Bind external Contract_ declarations to production functions | MC0 |
+| [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support guarded inline declarations and test compiler impact | MC1 |
+| [MC3 #426](https://github.com/nickethier/vergo/issues/426) | Inventory direct callers and preserve call-site coverage | MC0 |
+| [MC4 #427](https://github.com/nickethier/vergo/issues/427) | Generate scalar implementation roots and check predicate safety | MC1 |
+| [MC5 #428](https://github.com/nickethier/vergo/issues/428) | Check ordinary caller roots and replay violations | MC3, MC4 |
+| [MC6 #429](https://github.com/nickethier/vergo/issues/429) | Reuse checked postconditions across call boundaries | MC5 |
+| [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose coverage, diagnostics and the scalar pilot in CI | MC2, MC6 |
+| [MC8 #431](https://github.com/nickethier/vergo/issues/431) | Bind incremental evidence and review production readiness | MC7, L7 |
+| [MC9a #432](https://github.com/nickethier/vergo/issues/432) | Generate implicit Go safety obligations at execution sites | MC5, L8 for storage |
+| [MC9b #433](https://github.com/nickethier/vergo/issues/433) | Extend contracts to loops and mutable state using L8 | MC6, MC9a, L8 |
+| [MC10 #434](https://github.com/nickethier/vergo/issues/434) | Suggest sufficient preconditions without changing verification | MC9a |
+
+Extend L2’s path-sensitive checks from reviewed predicates in selected rules to production function roots. Preserve every site even when claims share an ID. A caller may use a checked guarantee only after proving its preconditions at that site. Require audited Lean evidence across the complete pilot plan. L6 is needed for exact native replay. Keep experimental results outside production receipts and inferred conditions out of assumptions.
+
+MC7 targets pure, acyclic scalar functions. Both forms must prove the guarded quota caller and reproduce the invalid wrapper call. Report unresolved callers separately. Review production adoption in MC8.
+
 ### Proof performance experiments
 
 Merged in [#398](https://github.com/nickethier/vergo/pull/398). The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). CI now runs the scalar corpus through one persistent worker and fresh controls. The [shared launcher](https://github.com/nickethier/vergo/issues/388) pins the toolchain and isolates imports. Production proofs and audits still use fresh processes. The production adapter remains part of [L3](https://github.com/nickethier/vergo/issues/402).
