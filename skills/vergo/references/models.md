@@ -14,7 +14,7 @@ For a protocol, a queue or a service that must survive crashes and lost messages
 
 ## Connect a model to the code
 
-1. `vergo setup -quint` installs Quint. It is a download of up to 140 MB, so ask the person first.
+1. `vergo setup -quint` installs Quint and goint, which checks every run of a model up to a bound. It is a download of up to 140 MB, so ask the person first.
 2. Give every step of the model a named action, and the invariant a `val`. Put each `nondet` inside the action that uses it, not in `step`. Do not name anything like a Quint built-in, such as `get`, `set`, `put`, `keys`, `item` or `next`.
 3. Run `vergo connect -spec FILE -invariant NAME`. It writes the Go test and adds two checks to `vergo.yaml`. It overwrites nothing.
 4. Fill in each `TODO`. Read the state back from the code. Never compute it in the test, because the test then compares the model with itself.

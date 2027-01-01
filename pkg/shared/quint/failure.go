@@ -58,6 +58,7 @@ func WriteFailure(root, prefix, suffix string, data []byte) (string, error) {
 // reported the violation. Never rerun a nondeterministic check to save it.
 type ModelFailure struct {
 	Mode       string          `json:"mode"`
+	Backend    string          `json:"backend,omitempty"` // The engine of a bounded check.
 	Seed       string          `json:"seed,omitempty"`
 	Samples    int             `json:"samples,omitempty"`
 	MaxSteps   int             `json:"max_steps"`
@@ -85,6 +86,9 @@ func (f *ModelFailure) rerun(spec, module, invariant string) string {
 	args := []string{"vergo", "model", f.Mode, "-spec", quote(spec), "-invariant", quote(invariant), "-max-steps", strconv.Itoa(f.MaxSteps)}
 	if module != "" {
 		args = append(args, "-module", quote(module))
+	}
+	if f.Backend == BackendApalache {
+		args = append(args, "-backend", f.Backend)
 	}
 	if f.Mode == "sim" {
 		args = append(args, "-samples", strconv.Itoa(f.Samples), "-seed", quote(f.Seed))
