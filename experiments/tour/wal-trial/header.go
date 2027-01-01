@@ -1,5 +1,4 @@
-// Package waltrial is a short write-ahead log header used only to decide
-// whether the tour's second example can be a proved header round trip.
+// Package waltrial encodes and decodes a fixed write-ahead log header.
 package waltrial
 
 import "encoding/binary"

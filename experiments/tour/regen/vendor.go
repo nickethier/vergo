@@ -23,6 +23,8 @@ func (g *gen) recordExcerpts() error {
 		{ID: "accept-contract", File: "examples/distributed/fenced/kernel/verify/accept/Contract.lean", Start: "import Model", End: ""},
 		{ID: "next-contract", File: "examples/distributed/fenced/kernel/verify/next/Contract.lean", Start: "import Model", End: ""},
 		{ID: "accept-proof", File: "examples/distributed/fenced/kernel/verify/accept/Proof.lean", Start: "import Contract", End: ""},
+		{ID: "add64", File: "internal/proofbench/testdata/scalar/scalar.go", Start: "func Add64", End: "func Add64(x, y uint64) uint64 { return x + y }", EndIncl: true},
+		{ID: "rule-inverse64", File: "internal/proofbench/testdata/scalar/scalar_test.go", Start: "func RuleInverse64", End: "func RuleInverse64(x, y uint64) bool { return Add64(x, y)-y == x }", EndIncl: true},
 	}
 	ex, err := excerptAll(g.root, g.commit, g.repo, specs)
 	if err != nil {
