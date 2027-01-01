@@ -17,6 +17,7 @@ type leaseSwitch struct {
 	Pause   bool
 	Acquire bool
 	Fence   bool
+	Edit    bool
 }
 
 type leaseStep struct {
@@ -26,6 +27,8 @@ type leaseStep struct {
 	TokenB  uint64
 	Holder  string
 	Write   string
+	Line    string
+	Stale   bool
 	High    uint64
 	Writes  uint64
 	Rejects uint64
@@ -36,6 +39,8 @@ type leaseRun struct {
 	Pause    bool
 	Acquire  bool
 	Fence    bool
+	Edit     bool
+	Explain  string
 	Steps    []leaseStep
 	Value    string
 	Verdict  string
@@ -58,6 +63,9 @@ func yesNo(v string, fallback bool) bool {
 }
 
 func runLease(sw leaseSwitch) (leaseRun, error) {
+	if sw.Edit {
+		return runLeaseEdit(sw)
+	}
 	start := time.Now()
 	n := newSimnet()
 	defer n.close()
@@ -93,14 +101,14 @@ func runLease(sw leaseSwitch) (leaseRun, error) {
 	run(clientA.Listen)
 	run(clientB.Listen)
 
-	out := leaseRun{Pause: sw.Pause, Acquire: sw.Acquire, Fence: sw.Fence}
-	note := func(who, write string) {
+	out := leaseRun{Pause: sw.Pause, Acquire: sw.Acquire, Fence: sw.Fence, Edit: sw.Edit}
+	note := func(who, write, line string, stale bool) {
 		r := resources.Read()
 		lease := leases.Read()
 		out.Steps = append(out.Steps, leaseStep{
 			Clock: clock.Load(), Who: who, Holder: lease.Owner,
 			TokenA: leaseToken(lease, "A"), TokenB: leaseToken(lease, "B"),
-			Write: write, High: r.High, Writes: r.Writes, Rejects: r.Rejected,
+			Write: write, Line: line, Stale: stale, High: r.High, Writes: r.Writes, Rejects: r.Rejected,
 			Value: value.Load().(string),
 		})
 	}
@@ -110,7 +118,7 @@ func runLease(sw leaseSwitch) (leaseRun, error) {
 		wg.Wait()
 		return out, err
 	}
-	note("A", "A acquired token 1")
+	note("A", "A acquired token 1", fmt.Sprintf("Clock %d: A acquires token 1.", clock.Load()), false)
 
 	n.hold("A")
 	if err := writeWhenGranted(clientA); err != nil {
@@ -118,11 +126,11 @@ func runLease(sw leaseSwitch) (leaseRun, error) {
 		wg.Wait()
 		return out, err
 	}
-	note("A", "A sent a write. The tour harness held the packet.")
+	note("A", "A sent a write", fmt.Sprintf("Clock %d: A writes with token 1. The harness holds the packet.", clock.Load()), false)
 
 	if sw.Pause {
 		clock.Store(2)
-		note("clock", "A paused until the lease expired")
+		note("clock", "A paused", fmt.Sprintf("Clock %d: A pauses. The lease expires.", clock.Load()), false)
 	} else {
 		n.release("A")
 		if err := waitWrites(resources, 1); err != nil {
@@ -133,20 +141,20 @@ func runLease(sw leaseSwitch) (leaseRun, error) {
 		if resources.Read().Writes == 1 {
 			value.Store("from A")
 		}
-		note("storage", "A's write arrived while the lease was still held")
+		note("storage", "A write arrived", fmt.Sprintf("Clock %d: A writes with token 1. Accepted. Storage holds from A.", clock.Load()), false)
 	}
 
 	if sw.Acquire {
 		if !sw.Pause {
 			clock.Store(2)
-			note("clock", "the lease expired before B asked")
+			note("clock", "lease expired", fmt.Sprintf("Clock %d: the lease expires before B asks.", clock.Load()), false)
 		}
 		if err := acquire(clientB, leases, "B"); err != nil {
 			n.close()
 			wg.Wait()
 			return out, err
 		}
-		note("B", "B acquired token 2")
+		note("B", "B acquired token 2", fmt.Sprintf("Clock %d: B acquires token 2.", clock.Load()), false)
 		if err := writeWhenGranted(clientB); err != nil {
 			n.close()
 			wg.Wait()
@@ -161,7 +169,7 @@ func runLease(sw leaseSwitch) (leaseRun, error) {
 			return out, err
 		}
 		value.Store("from B")
-		note("storage", "B's write arrived")
+		note("storage", "B write arrived", fmt.Sprintf("Clock %d: B writes with token 2. Accepted. Storage holds from B.", clock.Load()), false)
 	}
 
 	if sw.Pause {
@@ -175,9 +183,9 @@ func runLease(sw leaseSwitch) (leaseRun, error) {
 		after := resources.Read()
 		if after.Writes > before.Writes {
 			value.Store("from A")
-			note("storage", "A's delayed write was accepted")
+			note("storage", "delayed write accepted", fmt.Sprintf("Clock %d: A's delayed write with token 1. Accepted. Storage holds from A.", clock.Load()), true)
 		} else {
-			note("storage", "A's delayed write was rejected")
+			note("storage", "delayed write rejected", fmt.Sprintf("Clock %d: A's delayed write with token 1. Rejected. Storage still holds %s.", clock.Load(), value.Load().(string)), true)
 		}
 	}
 
@@ -195,8 +203,29 @@ func runLease(sw leaseSwitch) (leaseRun, error) {
 	} else {
 		out.Verdict = "corrupted"
 	}
+	out.Explain = leaseExplain(sw, out)
 	out.Millis = time.Since(start).Milliseconds()
 	return out, nil
+}
+
+func leaseExplain(sw leaseSwitch, out leaseRun) string {
+	var s string
+	switch {
+	case sw.Pause && sw.Acquire && sw.Fence:
+		s = "A paused, B wrote with token 2, and fencing rejected A's older token 1. Storage still holds from B."
+	case sw.Pause && sw.Acquire && !sw.Fence:
+		s = "A paused and B wrote, but fencing was off, so the harness accepted A's late token 1 and storage now holds from A."
+	case sw.Pause && !sw.Acquire:
+		s = "A paused and B never wrote. A's late write was the only value, so fencing had no newer token to protect."
+	case !sw.Pause && sw.Acquire:
+		s = "A wrote before the lease expired. B later wrote with token 2. A's write was not stale, so fencing did not change the result."
+	default:
+		s = "Only A wrote, and the lease was still held. Fencing had no stale write to reject."
+	}
+	if sw.Edit {
+		s += " The Accept edit from stop 3 only rejects token 4 when the high token is 4. This schedule never issues token 4, so the outcome matches the original Accept."
+	}
+	return s
 }
 
 func leaseToken(l fenced.Lease, who string) uint64 {
