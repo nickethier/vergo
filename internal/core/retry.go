@@ -111,8 +111,13 @@ func plainCall(c *ssa.Call) bool {
 
 func (l *lowering) unresolvedArgument(c *ssa.Call) *instructionError {
 	e := l.fail(c, "unresolved argument")
-	if len(c.Call.Args) > 0 {
-		switch c.Call.Args[0].(type) {
+	args := c.Call.Args
+	// A static method takes its receiver before the explicit arguments.
+	if f := c.Call.StaticCallee(); f != nil && f.Signature.Recv() != nil && len(args) != 0 {
+		args = args[1:]
+	}
+	if len(args) != 0 {
+		switch args[0].(type) {
 		case *ssa.Alloc, *ssa.FieldAddr, *ssa.IndexAddr:
 			return e.because(errBorrow)
 		}
