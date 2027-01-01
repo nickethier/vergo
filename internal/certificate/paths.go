@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/nickethier/vergo/internal/bitproof"
 	"github.com/nickethier/vergo/internal/branch"
 	"github.com/nickethier/vergo/internal/logic"
 	"github.com/nickethier/vergo/internal/proofpath"
@@ -16,6 +17,8 @@ func checkAdditional(ctx context.Context, o *logic.Obligation, wire []byte, v ui
 	switch v {
 	case proofpath.Branch:
 		verifier = branch.Calculus{}
+	case proofpath.Bits:
+		verifier = bitproof.Calculus{}
 	default:
 		return Result{}, ErrInvalid
 	}

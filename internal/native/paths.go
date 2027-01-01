@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/nickethier/vergo/internal/bitproof"
 	"github.com/nickethier/vergo/internal/branch"
 	"github.com/nickethier/vergo/internal/engine"
 	"github.com/nickethier/vergo/internal/proofpath"
@@ -16,7 +17,11 @@ func additional(ctx context.Context, r engine.Request, previous engine.Attempt) 
 		solver  proofpath.Calculus
 	}{
 		{proofpath.Branch, branch.Calculus{}},
+		{proofpath.Bits, bitproof.Calculus{}},
 	} {
+		if path.version == proofpath.Bits && r.Policy == engine.RequireReplay {
+			continue
+		}
 		res, err := path.solver.Search(ctx, r.Goal)
 		if errors.Is(err, proofpath.ErrUnsupported) {
 			continue
