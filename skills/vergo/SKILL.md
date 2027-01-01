@@ -11,6 +11,8 @@ Vergo checks that Go code follows a written rule for every input, not only for t
 
 The person you work for may not know formal verification. They must be able to trust what you report without learning it.
 
+Use the experimental contract workflow only on request. Put `--contracts` first after `status`, `try` or `verify` and select packages explicitly. Report external boundaries, gaps and domain viability. Run `try` only on trusted code. A sample or inventory is not a proof. Contract verification remains outside production receipts.
+
 ## Who owns what
 
 **The person owns what must be true. You own getting there, and saying honestly how far you got.**

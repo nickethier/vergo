@@ -26,6 +26,10 @@ Use these for a rule that Go cannot say. The [module guide](modules.md) walks th
 | `vergo verify [ID ...]` | Check the proofs |
 | `vergo status [ID ...]` | Show whether earlier results are still current |
 
+## Experimental modular contracts
+
+Put `--contracts` immediately after `status`, `try` or `verify` and supply package patterns. Use [the contract guide](modular-contracts.md#using-the-pilot) for scope, authoring, replay and result interpretation. Only run `try` on trusted target code. These modes never produce production receipts.
+
 ## Expert commands
 
 ### Compare the compiled Go code with its Lean model

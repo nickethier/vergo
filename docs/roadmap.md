@@ -39,7 +39,7 @@ In test files, `ContractF` defaults to the package function `F`. A leading `c.Fo
 | [MC4 #427](https://github.com/nickethier/vergo/issues/427) | [Generate scalar implementation roots](modular-contracts.md#implementation-checks) and check predicate safety | MC1 |
 | [MC5 #428](https://github.com/nickethier/vergo/issues/428) | [Check ordinary caller roots and replay violations](modular-contracts.md#caller-checks-and-replay) | MC3, MC4 |
 | [MC6 #429](https://github.com/nickethier/vergo/issues/429) | [Reuse checked postconditions](modular-contracts.md#checked-summaries) across call boundaries | MC5 |
-| [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose coverage, diagnostics and the scalar pilot in CI | MC2, MC6 |
+| [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose [coverage and diagnostics](modular-contracts.md#using-the-pilot) and check the scalar pilot in CI | MC2, MC6 |
 | [MC8 #431](https://github.com/nickethier/vergo/issues/431) | Bind incremental evidence and review production readiness | MC7, L7 |
 | [MC9a #432](https://github.com/nickethier/vergo/issues/432) | Generate implicit Go safety obligations at execution sites | MC5, L8 for storage |
 | [MC9b #433](https://github.com/nickethier/vergo/issues/433) | Extend contracts to loops and mutable state using L8 | MC6, MC9a, L8 |

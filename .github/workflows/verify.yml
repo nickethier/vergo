@@ -292,6 +292,10 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
+      - name: Check experimental modular contracts in Lean
+        if: matrix.go == '1.27.5'
+        run: VERGO_L3=1 go test -count=1 ./internal/modaudit
+
       - name: Run self-verification and distributed conformance
         run: |
           set -eu

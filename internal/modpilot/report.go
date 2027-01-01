@@ -1,0 +1,45 @@
+// Package modpilot is the opt-in contract experiment. It never writes
+// production receipts and never runs user code except in explicit try mode.
+package modpilot
+
+import (
+	"github.com/nickethier/vergo/internal/condition"
+	mc "github.com/nickethier/vergo/internal/modcontract"
+)
+
+type Request struct {
+	Action    string
+	Dir       string
+	Scope     mc.Selection
+	Summaries bool
+}
+
+type Result struct {
+	State  string
+	Detail string
+}
+
+type Report struct {
+	SummaryCalls, SummaryClaims         int
+	Scope                               mc.Selection
+	Mode                                string
+	State                               string
+	Discovery, Implementations, Callers Result
+	Declarations                        []Declaration
+	Domains                             []condition.DomainReport
+	Inventory                           mc.Inventory
+	Obligations                         []mc.Root
+	Violations                          []mc.Replay
+}
+
+type Declaration struct {
+	Target            mc.Target
+	Location          string
+	Requires, Ensures []string
+}
+
+// Success means only that the requested operation succeeded. Status and
+// sampled executions cannot establish universal properties.
+func (r Report) Success() bool {
+	return r.State == "inventoried" || r.State == "sampled" || r.State == "verified"
+}

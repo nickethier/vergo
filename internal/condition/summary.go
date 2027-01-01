@@ -112,6 +112,13 @@ func Summaries(ctx context.Context, dir string, sel mc.Selection) (*SummaryPlan,
 		}
 		f.calls = map[int]uint32{}
 		plan.Sources = append(plan.Sources, s)
+		if d, ok := reg[t]; ok {
+			domain := domainReport(d)
+			if domain.Status == mc.Witnessed && len(s.Assumptions) == 0 {
+				domain.Witness = make([]uint64, len(p.Inputs))
+			}
+			plan.Domains = append(plan.Domains, domain)
+		}
 		b := summaryFrame{frame: f, plan: plan, sites: direct[t], owner: t}
 		if err := b.walk(p.Entry, f.spec.Assumptions, "entry"); err != nil {
 			return fmt.Errorf("%s: %w", s.Program, err)

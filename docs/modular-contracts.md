@@ -173,3 +173,26 @@ The scalar pilot admits acyclic, single-result, total programs with no implicit 
 [AuditSummaries](../internal/modaudit/summary.go) independently regenerates the plan, checks local implementation and site obligations, and requires an audited [Lean specialization](../internal/leanengine/bridge.go) for each imported guarantee. The bridge is conditional on the implementation theorem and site proofs. It checks the substitution into an arbitrary function's result, without expanding its body at the call. The Go planner is trusted for the correspondence of these local checks with the selected program, including exhaustive branch decomposition. Checking a single implication, a native certificate or a dependency ID cannot authorize composition. This experiment requires soundness review before promotion.
 
 The quota control needs the first guarantee to check the second addition. A [three-level fixture](../internal/condition/testdata/summary/chain.go) keeps the leaf's subtraction out of both clients. Tests corrupt branch paths, target identity, clause bindings and dependencies.
+
+## Using the pilot
+
+Use a Rule for a standalone property such as an encode/decode round trip. Choose a Contract when a reviewed precondition must be established by each selected caller and the implementation must establish the guarantee. Choose a Quint Model for a sequence of events, such as a retry after a network partition.
+
+Run these commands from the Vergo checkout with Go and Lean installed.
+
+```sh
+go build -o /tmp/vergo ./cmd/vergo
+q=./internal/modcontract/testdata
+/tmp/vergo status --contracts "$q/quota"
+/tmp/vergo verify --contracts "$q/quota"
+/tmp/vergo verify --contracts --summaries "$q/quota"
+/tmp/vergo try --contracts --json "$q/quota" "$q/client" "$q/mutants"
+```
+
+The last command deliberately exits unsuccessfully. It should report four confirmed violations. In Available, guard the call with used <= limit or declare the same requirement and check all of Available's callers. Review each restriction. Adding assumptions just to silence a failure can exclude valid clients.
+
+- Put `--contracts` first and select packages explicitly. Include packages containing transitive contracted calls. Narrowing the package list changes the claim. Exported APIs may have callers outside the selection.
+- Use `--tags a,b`, `--platform linux/amd64` and `--tests` to select a build. Test declarations are always loaded. Test callers can be inventoried but unsupported extractions block verification. Native replay requires a matching host. Hold source and toolchains stable for the entire run.
+- Status regenerates the inventory. Try probes direct caller implications and executes trusted Go only to confirm failing candidates. A miss means sampled. A failed replay means unproved. Neither command certifies an implementation.
+- Verify checks implementations and reached requirements using Lean. Summaries opt into the separate composition audit. Invalid declarations, blocked translation, incomplete inventory, unproved claims, violations and empty or unknown domains cannot yield a successful verification. The JSON result separates discovery, implementation and caller status.
+- This scalar experiment does not write production receipts. Omit the flag to return to ordinary Rule and Model workflows.
