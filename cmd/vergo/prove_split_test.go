@@ -160,8 +160,9 @@ func TestSplitRules(t *testing.T) {
 func TestSplitAssumption(t *testing.T) {
 	split := core.RenderValue{GoType: "string", Max: "9223372036854775807"}
 	list := core.RenderValue{GoType: "[]string", Max: "9223372036854775807", Element: &split}
-	shortenStrings(&list)
-	if split.Max != longestString || list.Max != "9223372036854775807" {
+	want := ruleRestrictions{strings: true}
+	var emitted ruleRestrictions
+	if want.bound(*list.Element, &emitted) != longestString || want.bound(list, &emitted) != list.Max || emitted != want {
 		t.Errorf("%+v %+v", list, split)
 	}
 	genSplit := &core.Program{Bits: 64, Package: "strings", Function: "genSplit"}

@@ -26,6 +26,10 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 
 Merged in [#398](https://github.com/nickethier/vergo/pull/398). The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). CI now runs the scalar corpus through one persistent worker and fresh controls. The [shared launcher](https://github.com/nickethier/vergo/issues/388) pins the toolchain and isolates imports. Production proofs and audits still use fresh processes. The production adapter remains part of [L3](https://github.com/nickethier/vergo/issues/402).
 
+### Rule assumptions
+
+[Rule contracts](https://github.com/nickethier/vergo/issues/387) record which input length bounds and time ordering premises each proof attempt uses. Only the successful attempt supplies the assumptions and time warning in a report.
+
 ### Reliability and consolidation
 
 The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. When a [Protobuf rule](https://github.com/nickethier/vergo/issues/369) compares a known type with a type read from a message, Vergo reports the unsupported operation and continues checking the other rules. The [compiler cleanup](https://github.com/nickethier/vergo/issues/386) uses wrapped Go errors to select retries for maps, pointers, slices, interfaces, outside calls and large models. The compiler follows the cause through nested calls and speculative copies. Changing the diagnostic or the source filename leaves that choice unchanged.

@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -66,50 +65,59 @@ func withLists(model, proof string, library libraries) (string, libraries) {
 const timeOrderAssumption = "For all input times a, b and c, if a is not after b and b is not after c, then a is not after c."
 const timeOrderWarning = "This proof assumes that the input times have one order (time_order). Go uses monotonic readings when both times have them and wall time otherwise. Mixing times with and without monotonic readings can break this order even when the clock never moves backwards."
 
-// inputTimes writes the list of all times in an input in Lean, or "" if there
-// are none. It leaves out those in maps.
-func inputTimes(name string, v core.RenderValue, depth int) string {
+// timeInputs tracks whether a premise about triples can matter without
+// inspecting the spelling of the Lean list. Maps do not contribute times.
+type timeInputs struct {
+	list       string
+	singletons int
+	variable   bool
+}
+
+func (t timeInputs) canOrder() bool { return t.variable || t.singletons >= 3 }
+
+func inputTimes(name string, v core.RenderValue, depth int) timeInputs {
 	switch {
 	case v.Valid == "Vergo.Time.Valid":
-		return "[" + name + "]"
+		return timeInputs{list: "[" + name + "]", singletons: 1}
 	case v.Element != nil && strings.HasPrefix(v.LeanType, "List "):
 		if v.Element.Valid == "Vergo.Time.Valid" {
-			return name
+			return timeInputs{list: name, variable: true}
 		}
 		x := fmt.Sprintf("vergo_t%d", depth)
-		if inner := inputTimes(x, *v.Element, depth+1); inner != "" {
-			return fmt.Sprintf("(%s.flatMap fun %s => %s)", name, x, inner)
+		if inner := inputTimes(x, *v.Element, depth+1); inner.list != "" {
+			return timeInputs{list: fmt.Sprintf("(%s.flatMap fun %s => %s)", name, x, inner.list), variable: true}
 		}
 	case !v.Linked:
 		return joinTimes(v.Fields, name+".", depth)
 	}
-	return ""
+	return timeInputs{}
 }
 
-func joinTimes(binders []core.RenderBinder, prefix string, depth int) string {
+func joinTimes(binders []core.RenderBinder, prefix string, depth int) timeInputs {
 	var all []string
+	var out timeInputs
 	for _, b := range binders {
-		if times := inputTimes(prefix+b.Name, b.Value, depth); times != "" {
-			all = append(all, times)
+		if b.Padding {
+			continue
+		}
+		if t := inputTimes(prefix+b.Name, b.Value, depth); t.list != "" {
+			all = append(all, t.list)
+			out.singletons += t.singletons
+			out.variable = out.variable || t.variable
 		}
 	}
-	return strings.Join(all, " ++ ")
+	out.list = strings.Join(all, " ++ ")
+	return out
 }
 
-// comparesTimes reports whether an order of the input times could help to prove
-// a rule. Two times always have one.
 func comparesTimes(model string, root core.RenderInterface) bool {
-	parts := strings.Split(joinTimes(root.Binders, "", 0), " ++ ")
-	isList := func(s string) bool { return s != "" && s[0] != '[' }
-	return comparesLists(model) && strings.Contains(model, "Vergo.Time.compare ") && (len(parts) > 2 || slices.ContainsFunc(parts, isList))
+	return root.Adapter == "fuel-step" && comparesLists(model) && strings.Contains(model, "Vergo.Time.compare ") && joinTimes(root.Binders, "", 0).canOrder()
 }
 
-// orderTimes adds timeOrderAssumption about a rule's input to its contract.
-func orderTimes(contract string, root core.RenderInterface) string {
-	return strings.Replace(contract, "\n  ∃ fuel, ", strings.ReplaceAll(`
-  (∀ vergo_a ∈ TIMES, ∀ vergo_b ∈ TIMES, ∀ vergo_c ∈ TIMES, Vergo.Time.compare vergo_a vergo_b ≤ 0 →
-    Vergo.Time.compare vergo_b vergo_c ≤ 0 → Vergo.Time.compare vergo_a vergo_c ≤ 0) →
-  ∃ fuel, `, "TIMES", "("+joinTimes(root.Binders, "", 0)+")"), 1)
+// timePremise ranges only over the input times, never values read from the clock.
+func timePremise(times string) string {
+	return fmt.Sprintf(`∀ vergo_a ∈ (%[1]s), ∀ vergo_b ∈ (%[1]s), ∀ vergo_c ∈ (%[1]s), Vergo.Time.compare vergo_a vergo_b ≤ 0 →
+    Vergo.Time.compare vergo_b vergo_c ≤ 0 → Vergo.Time.compare vergo_a vergo_c ≤ 0`, times)
 }
 
 // withoutTimes leaves out what each model with times has. It calculates a lot, but
@@ -122,5 +130,3 @@ func withoutTimes(model string) string {
 	}
 	return before + "\n" + after
 }
-
-func assumesTimeOrder(contract string) bool { return strings.Contains(contract, "vergo_a ∈ ") }
