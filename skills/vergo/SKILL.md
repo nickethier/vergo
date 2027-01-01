@@ -5,6 +5,8 @@ description: Check Go code against written rules for every possible input, and G
 
 # Work with Vergo
 
+The experimental `contract` package supplies specification markers. A `ContractF` declaration in a test file can target `F` or select another function with a leading `c.For(target)`. The marker calls perform no runtime checks. Do not count discovery as a proof or as coverage by a Rule.
+
 Vergo checks that Go code follows a written rule for every input, not only for the inputs a test tries. A rule is a Go function named `RuleXxx` in a `_test.go` file that returns `true` when the code is right.
 
 The person you work for may not know formal verification. They must be able to trust what you report without learning it.
