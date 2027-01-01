@@ -2138,198 +2138,30 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 }
 
 func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
-	// Keep checks in SSA order even when an arithmetic result is discarded.
-	recordArithmetic := func(inst ssa.Instruction, e *Expr) {
-		kind := operationCheck(e)
-		if e.Type == "int" || kind == checkShift {
-			l.renderSite(e, inst.Pos())
-		}
-		if kind != noCheck {
-			if l.beforeCheck != nil {
-				l.beforeCheck[e] = l.projectRoots(env)
-			}
-			l.p.locations.checks[e] = l.site(inst)
-			checks = append(checks, e)
-		}
-	}
+	s := blockState{l: l, block: b, env: env, checks: checks, stores: stores}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
-		if err := l.checkNilUse(env, inst); err != nil {
-			return nil, err
-		}
-		if l.initializers[inst] {
-			if err := l.storeSame(env, inst, &stores); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if l.unknown != nil {
-			if n, handled, err := l.unknownCall(b, j, env, &checks, stores); n != nil || err != nil {
-				return n, err
-			} else if handled {
-				continue
-			}
-		}
-		if v, ok := inst.(ssa.Value); ok && l.ignored[v] {
-			continue
-		}
-		if v, ok := inst.(*ssa.Store); ok && l.ignored[v.Addr] {
-			continue // Only an ignored function reads this variable.
-		}
-		if l.heldMaps {
-			if n, handled, err := l.heldMapStep(b, j, env, checks, &stores); n != nil || err != nil {
-				return n, err
-			} else if handled {
-				continue
-			}
-		}
-		if l.nils != nil {
-			if n, handled, err := l.nilStep(b, j, env, checks, stores); n != nil || err != nil {
-				return n, err
-			} else if handled {
-				continue
-			}
-		}
-		if n, handled, err := l.errorStep(b, j, env, &checks, stores); n != nil || err != nil {
+		if n, handled, err := s.prepare(j); n != nil || err != nil {
 			return n, err
 		} else if handled {
 			continue
 		}
-		if skip, err := l.errorPart(env, inst); err != nil {
-			return nil, err
-		} else if skip {
-			continue
-		}
-		if l.pointers {
-			if n, handled, err := l.pointerStep(b, j, env, checks, stores); n != nil || err != nil {
-				return n, err
-			} else if handled {
-				continue
-			}
-		}
-		if skip, err := l.errorfPart(env, inst); err != nil {
-			return nil, err
-		} else if skip {
-			continue
-		}
-		if done, err := l.formattedText(env, inst); err != nil {
-			return nil, err
-		} else if done {
-			continue
-		}
-		if l.computedStep(inst) {
-			continue
-		}
-		if more, handled, err := l.byteArrayStep(env, inst); err != nil {
-			return nil, err
-		} else if checks = append(checks, more...); handled {
-			continue
-		}
-		// This comes before buildSlice, which would take the make on its own.
-		if check, handled := l.copiesString(env, inst); handled {
-			if check != nil {
-				l.p.locations.checks[check] = l.site(inst)
-				checks = append(checks, check)
-			}
-			continue
-		}
-		if e, handled, err := l.buildSlice(env, inst); err != nil {
-			return nil, err
-		} else if handled {
-			if e != nil {
-				env[inst.(ssa.Value)] = e
-				if requiresCheck(e) {
-					l.p.locations.checks[e] = l.site(inst)
-					checks = append(checks, e)
-				}
-			}
-			continue
-		}
-		if l.store != nil {
-			n, handled, err := l.memoryAccess(env, inst, &stores)
-			if n != nil || err != nil {
-				if n != nil {
-					n.Checks, n.ReceiverStores = checks, stores
-				}
-				return n, err
-			}
-			if handled {
-				continue
-			}
-		}
-		if v, ok := inst.(ssa.Value); ok {
-			if e := l.folded(v); e != nil {
-				env[v] = e
-				continue
-			}
-		}
-		if c, ok := inst.(*ssa.Call); ok {
-			if e := l.digestCall(env, c); e != nil {
-				env[c] = e
-				continue
-			}
-			e := l.searchCall(env, c)
-			if e == nil {
-				e = l.zoneCall(env, c)
-			}
-			if e != nil {
-				env[c] = e
-				continue
-			}
-			if e := l.numberOfBool(env, c); e != nil {
-				env[c] = e
-				continue
-			}
-		}
-		if handled, err := l.listMap(env, inst); err != nil {
-			return nil, err
+		if n, handled, err := s.slices(inst); n != nil || err != nil {
+			return n, err
 		} else if handled {
 			continue
 		}
-		if writesMap(inst) != "" {
-			return l.localMap(b, j, env, checks, stores)
-		}
-		if handled, check, err := l.variableRead(env, inst); err != nil {
-			return nil, err
-		} else if handled {
-			if check != nil {
-				l.p.locations.checks[check] = l.site(inst)
-				checks = append(checks, check)
-			}
-			continue
-		}
-		if handled, err := l.captureStorage(env, inst); err != nil {
-			return nil, err
+		if n, handled, err := s.storage(j); n != nil || err != nil {
+			return n, err
 		} else if handled {
 			continue
-		}
-		if handled, err := l.scalarStorage(env, inst); err != nil {
-			return nil, err
-		} else if handled {
-			continue
-		}
-		if access, handled, err := l.indexedAccess(env, inst, &stores); err != nil {
-			return nil, err
-		} else if handled {
-			for _, check := range access {
-				l.p.locations.checks[check] = l.site(inst)
-				checks = append(checks, check)
-			}
-			continue
-		}
-		if l.variants != nil {
-			if n, handled, err := l.variantStep(b, j, env, checks, stores); n != nil || err != nil {
-				return n, err
-			} else if handled {
-				continue
-			}
 		}
 		switch v := inst.(type) {
 		case *ssa.MakeMap, *ssa.Lookup, *ssa.MapUpdate:
 			if look, ok := inst.(*ssa.Lookup); ok && l.mapInput(env, look) {
 				continue
 			}
-			return l.localMap(b, j, env, checks, stores)
+			return l.localMap(b, j, env, s.checks, s.stores)
 		case *ssa.Range:
 			if l.typ(v.X.Type()) == "string" {
 				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
@@ -2406,7 +2238,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if id := l.structs[v]; id != 0 {
 				env[v].Type = l.p.callee(tuple.ID).Results[v.Index]
-				stores = append(stores, ReceiverStore{Local: id, Value: env[v]})
+				s.stores = append(s.stores, ReceiverStore{Local: id, Value: env[v]})
 			}
 			continue
 		case *ssa.Store:
@@ -2415,7 +2247,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			} else if handled {
 				continue
 			}
-			if err := l.recordStore(env, v, &stores); err != nil {
+			if err := l.recordStore(env, v, &s.stores); err != nil {
 				return nil, err
 			}
 			continue
@@ -2425,7 +2257,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if l.localRecord(env, inst) {
 				if id := l.structs[inst.(ssa.Value)]; id != 0 {
-					stores = append(stores, ReceiverStore{Local: id, Value: env[inst.(ssa.Value)]})
+					s.stores = append(s.stores, ReceiverStore{Local: id, Value: env[inst.(ssa.Value)]})
 				}
 				continue
 			}
@@ -2478,7 +2310,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				e.Op = "concat"
 			}
 			env[v] = e
-			recordArithmetic(v, e)
+			s.recordArithmetic(v, e)
 			continue
 		case *ssa.UnOp:
 			if v.Op == token.MUL {
@@ -2497,7 +2329,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if e := unary(v, l.operands(env)); e != nil {
 				env[v] = e
 				if operationCheck(e) != noCheck {
-					recordArithmetic(v, e)
+					s.recordArithmetic(v, e)
 				}
 				continue
 			}
@@ -2536,8 +2368,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			e := &Expr{Op: "substring", Type: base.Type, Args: []*Expr{base, lo, hi}}
 			env[v] = e
-			l.p.locations.checks[e] = l.site(v)
-			checks = append(checks, e)
+			s.addCheck(v, e)
 			continue
 		case *ssa.Index:
 			if e := l.constantByteIndex(env, v); e != nil {
@@ -2546,8 +2377,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if e := indexedRead(l.value(env, v.X), intIndex(l.value(env, v.Index), l.p.Bits)); e != nil {
 				env[v] = e
-				l.p.locations.checks[e] = l.site(v)
-				checks = append(checks, e)
+				s.addCheck(v, e)
 				continue
 			}
 		case *ssa.Convert:
@@ -2570,8 +2400,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if truncates(x.Type, t, l.p.Bits) {
 				e := &Expr{Op: "truncate", Type: t, Args: []*Expr{x}}
 				env[v] = e
-				l.p.locations.checks[e] = l.site(v)
-				checks = append(checks, e)
+				s.addCheck(v, e)
 				continue
 			}
 			if x.Type == t && float(t) {
@@ -2596,10 +2425,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 			if x, ok := v.Call.Value.(*ssa.Extract); ok && l.factoryCode[x] != nil {
-				return l.applyFactoryClosure(env, v, l.factoryCode[x], checks, stores, j)
+				return l.applyFactoryClosure(env, v, l.factoryCode[x], s.checks, s.stores, j)
 			}
 			if l.tailRoot != nil && v.Call.StaticCallee() != nil {
-				return l.tailNext(v, env, checks)
+				return l.tailNext(v, env, s.checks)
 			}
 			// Error construction has no residual call, so a loop body may build
 			// one on an exit path without a scalar helper.
@@ -2608,14 +2437,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if l.p.pointerCalls() {
 				if f := pointerMethod(v, l.f.Params[0].Type()); f != nil {
-					e, err := l.pointerCall(env, v, f, &stores)
+					e, err := l.pointerCall(env, v, f, &s.stores)
 					if err != nil {
 						return nil, err
 					}
 					if env[v] == nil {
 						env[v] = e
 					}
-					checks = append(checks, e)
+					s.checks = append(s.checks, e)
 					continue
 				}
 			}
@@ -2624,9 +2453,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				if err != nil {
 					return nil, err
 				}
-				checks = append(checks, e)
+				s.checks = append(s.checks, e)
 				if fault {
-					n := &Node{Kind: "propagate", Checks: checks, Values: l.projectRoots(env)}
+					n := &Node{Kind: "propagate", Checks: s.checks, Values: l.projectRoots(env)}
 					l.p.locations.exits[n] = l.site(v)
 					return n, nil
 				}
@@ -2640,17 +2469,17 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return nil, l.fail(v, "dynamic call in a writing method")
 			}
 			if builtin, ok := v.Call.Value.(*ssa.Builtin); ok && (builtin.Name() == "delete" || builtin.Name() == "clear") {
-				return l.localMap(b, j, env, checks, stores)
+				return l.localMap(b, j, env, s.checks, s.stores)
 			}
 			if v.Call.IsInvoke() {
 				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.hasMemory() {
-					n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
+					n := &Node{Kind: "panic", Checks: s.checks, ReceiverStores: s.stores}
 					l.p.locations.exits[n] = l.site(v)
 					return n, nil
 				}
 			}
 			if l.closedInterfaceCall(env, v) {
-				return l.interfaceCall(env, v, b, j, checks)
+				return l.interfaceCall(env, v, b, j, s.checks)
 			}
 			delete(env, v) // A loop can keep the result of the call in an earlier pass.
 			e, err := l.call(env, v)
@@ -2661,24 +2490,23 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = e
 			}
 			if id := l.structs[v]; id != 0 {
-				stores = append(stores, ReceiverStore{Local: id, Value: env[v]})
+				s.stores = append(s.stores, ReceiverStore{Local: id, Value: env[v]})
 			}
 			if local := l.callsStruct(v); local != nil {
-				stores = append(stores, ReceiverStore{Local: l.structs[local], Value: env[local], Call: true})
+				s.stores = append(s.stores, ReceiverStore{Local: l.structs[local], Value: env[local], Call: true})
 			} else if e.Op == "call" && l.p.callee(e.ID).WritableReceiver {
-				stores = append(stores, ReceiverStore{Value: env[l.f.Params[0]], Call: true})
+				s.stores = append(s.stores, ReceiverStore{Value: env[l.f.Params[0]], Call: true})
 			}
 			// Unary min/max return their evaluated argument. It may be a
 			// prior call, whose check and source location are already recorded.
 			if _, builtin := v.Call.Value.(*ssa.Builtin); e.Op == "call" && !builtin {
 				l.renderSite(e, v.Pos())
-				l.p.locations.checks[e] = l.site(v)
-				checks = append(checks, e)
+				s.addCheck(v, e)
 			}
 			continue
 		case *ssa.Panic:
 			// The model records only that Go panics, not the value.
-			n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
+			n := &Node{Kind: "panic", Checks: s.checks, ReceiverStores: s.stores}
 			l.p.locations.exits[n] = l.site(v)
 			return n, nil
 		case *ssa.ChangeInterface:
@@ -2708,7 +2536,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		case *ssa.If:
 			if l.ignored[v.Cond] {
 				at, _ := emptyBranch(v, l.ignored)
-				return l.walkSegment(b, at, env, checks, stores)
+				return l.walkSegment(b, at, env, s.checks, s.stores)
 			}
 			cond := l.value(env, v.Cond)
 			if cond == nil {
@@ -2720,7 +2548,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				if cond.Value == "false" {
 					i = 1
 				}
-				return l.walkSegment(b, b.Succs[i], env, checks, stores)
+				return l.walkSegment(b, b.Succs[i], env, s.checks, s.stores)
 			}
 			if yes, ok := l.taken(cond); ok {
 				l.decided = true
@@ -2728,7 +2556,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				if !yes {
 					i = 1
 				}
-				return l.walkSegment(b, b.Succs[i], env, checks, stores)
+				return l.walkSegment(b, b.Succs[i], env, s.checks, s.stores)
 			}
 			if there, ok := l.presence(env, v.Cond); ok {
 				l.decided = true
@@ -2736,9 +2564,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				if !there {
 					i = 1
 				}
-				return l.walkSegment(b, b.Succs[i], env, checks, stores)
+				return l.walkSegment(b, b.Succs[i], env, s.checks, s.stores)
 			}
-			return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+			return walkBranch(&Node{Checks: s.checks, ReceiverStores: s.stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 				facts := l.facts
 				defer func() { l.facts = facts }()
 				l.facts = learn(facts, cond, edge == 0)
@@ -2754,19 +2582,19 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return l.walk(b, b.Succs[edge], path, nil)
 			})
 		case *ssa.Jump:
-			return l.walkSegment(b, b.Succs[0], env, checks, stores)
+			return l.walkSegment(b, b.Succs[0], env, s.checks, s.stores)
 		case *ssa.Return:
 			if l.resume != nil {
-				if len(v.Results) != 1 || len(stores) != 0 {
+				if len(v.Results) != 1 || len(s.stores) != 0 {
 					return nil, l.fail(v, "expected a single frame result")
 				}
 				result := l.frameOperand(env, v.Results[0])
 				if result == nil {
 					return nil, l.fail(v, "unresolved frame result")
 				}
-				return l.resume(env, frameResult{value: result, checks: checks}, l.frameDepth)
+				return l.resume(env, frameResult{value: result, checks: s.checks}, l.frameDepth)
 			}
-			n := &Node{Kind: "return", Checks: checks, ReceiverStores: stores}
+			n := &Node{Kind: "return", Checks: s.checks, ReceiverStores: s.stores}
 			l.p.locations.exits[n] = l.site(v)
 			if err := l.checkNilReturn(env, v); err != nil {
 				return nil, err
