@@ -56,6 +56,7 @@ type validation struct {
 	records   map[string]Record
 	remaining int
 	stack     []*Program
+	ownership map[*Program]*sliceSummary
 }
 
 func (v *validation) charge(n, depth int) error {
@@ -554,7 +555,7 @@ func (v *validation) program(p *Program) error {
 	if err := b.validateWorld(); err != nil {
 		return err
 	}
-	if err := p.checkOwnedSlices(); err != nil {
+	if err := v.checkOwnedSlices(p); err != nil {
 		return err
 	}
 	unknown := p.calculatesFloats() || p.floatOp(func(e *Expr) bool { return floatOrders(e.Op) })

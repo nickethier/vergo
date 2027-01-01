@@ -1,0 +1,84 @@
+name: Vergo Hunt
+
+# Look for wrong models, with which Vergo could prove a false rule. Each run tries
+# new functions, because the seed comes from the id of the run. The report names
+# the seed that repeats a finding. Vergo Nightly calls this workflow, and a release
+# needs a passing nightly run on its commit.
+on:
+  schedule:
+    - cron: "30 1,11,15,19,23 * * *"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hunt:
+    name: hunt for wrong models (go 1.27.5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: hunt-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Confirm local Go 1.27.5
+        run: sh .github/workflows/confirm-go.sh "1.27.5"
+
+      - name: Cache elan and Lean toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and Lean toolchain
+        run: sh .github/workflows/install-lean.sh
+
+      - name: Enable linux/386 execution
+        run: sh .github/workflows/enable-386.sh
+
+      - name: Build the hunt
+        id: build
+        run: go build -o "$RUNNER_TEMP/hunt" ./internal/hunt
+
+      - name: Compare the functions of earlier hunts
+        run: |
+          failed=0
+          for dir in internal/hunt/testdata/*/; do
+            "$RUNNER_TEMP/hunt" -dir "$dir" > hunt.txt && continue
+            failed=1
+            echo "::error::The hunt failed in $dir"
+            grep -A3 ^WRONG hunt.txt || tail -20 hunt.txt
+          done
+          exit "$failed"
+
+      - name: Compare new functions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          SEED: ${{ github.run_id }}000
+        run: |
+          status=0
+          "$RUNNER_TEMP/hunt" -seed "$SEED" -time 30m -out "$RUNNER_TEMP/found" || status=$?
+          cat "$RUNNER_TEMP"/found/*.md >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+
+      - name: Save what the hunt found
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: wrong-models
+          path: ${{ runner.temp }}/found
+          if-no-files-found: ignore

@@ -423,8 +423,8 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 			return nil, trusts, asks
 		}
 		held := s.types[errorRecord]
-		chains := slices.DeleteFunc(slices.Clone(held), func(t types.Type) bool { return !wraps(t) })
-		leaves := slices.DeleteFunc(slices.Clone(held), wraps)
+		chains := slices.DeleteFunc(slices.Clone(held), func(t types.Type) bool { return !g.wraps(t) })
+		leaves := slices.DeleteFunc(slices.Clone(held), g.wraps)
 		s.types[errorRecord], s.errors.leaves = slices.Concat(leaves, chains), len(leaves)
 	}
 	return s, trusts, asks
