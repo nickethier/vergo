@@ -4,8 +4,21 @@ MC0 ([#423](https://github.com/nickethier/vergo/issues/423)) defines the
 [frontend records](../internal/modcontract/model.go), target resolution and
 [quota fixtures](../internal/modcontract/fixtures_test.go) for
 [discussion #384](https://github.com/nickethier/vergo/discussions/384).
-The examples below specify the proposed MC1 API. There is no public marker
-package, contract discovery or change to production verification in MC0.
+MC1 adds the [marker package](../pkg/contract/contract.go) and experimental
+[external discovery](../internal/modcontract/external.go). There is no change
+to production verification. The markers do no runtime checking. Import
+`github.com/nickethier/vergo/pkg/contract` in a test file only for this form.
+It belongs to the small `pkg` module, so a project that writes contracts does
+not require the vergo command.
+
+Use Load to resolve the selected caller packages and load their module
+dependencies with tests. External with LowerPredicate checks clauses on
+bool, uint8 and uint64 values. The expression subset includes comparisons,
+addition, subtraction, logical operators and direct parameter references.
+Both operands must be pure and total. Unsupported target types can resolve
+by identity yet fail predicate lowering. Build constraints select which
+declarations exist. Loading fails for broken selected builds, including
+a visible declaration whose target is excluded.
 
 ## Which function owns a contract?
 
@@ -51,7 +64,28 @@ importing quota. The suffix is a description when a target is supplied.
    A resolved name alone supplies no evidence about an external dependency.
    Keep unavailable bodies and unsupported signatures visible as gaps.
 
-MC2 binds inline clauses to their enclosing function. Use a constant-false
+## Inline declarations
+
+MC2 binds [inline clauses](../internal/modcontract/inline.go) to their enclosing function.
+For example, a production function may have this form.
+
+```go
+func Remaining(limit, used uint64) (result uint64) {
+    if contract.Spec {
+        var c contract.C
+        c.Requires(used <= limit)
+        c.Ensures(result == limit-used)
+    }
+    return limit - used
+}
+```
+
+Use one form per target. The block must come first and all results must
+be named. The [compiler experiment](../internal/modcontract/testdata/compiler/README.md)
+found unchanged ordinary code generation and changed coverage instrumentation
+for the measured functions and callers on Go 1.26.12 and 1.27.5.
+
+Use a constant-false
 guard and a zero-sized context. Reject c.For there. Reuse MC1 validation
 before SSA construction. Reject mutation, go, defer, branches, aliases of
 markers, context escape and unsupported calls. Preserve source positions.

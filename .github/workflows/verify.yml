@@ -1,24 +1,27 @@
 name: Vergo CI
 
+# It does not run on pull requests. The agent that merges one runs the tests that
+# fit the change and records them (docs/testing-and-ci.md). Start this workflow by
+# hand to run everything on a branch.
 on:
-  pull_request:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a pull request replaces its older run. On main one run goes at a
-# time, and a merge that waits replaces an older one that is still waiting. The
-# newest commit contains the replaced one, so its run checks both. A run that is
-# started again by hand waits for nothing and is never replaced, because a
-# release tag needs a passing run for its exact commit.
+# A new run on a branch replaces its older run. On main one run goes at a time,
+# and a merge that waits replaces an older one that is still waiting. The newest
+# commit contains the replaced one, so its run checks both. A run that is started
+# again by hand waits for nothing and is never replaced, because a release tag
+# needs a passing run for its exact commit.
 concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.event_name == 'push'
     && github.run_attempt > 1 && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   fast:
@@ -139,10 +142,10 @@ jobs:
           export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$VERGO_JAVA_HOME/bin:$PATH"
           quint --version
+          goint --version
           java -version
-          export VERGO_TLC_CLI="$RUNNER_TEMP/vergo"
-          go build -o "$VERGO_TLC_CLI" ./cmd/vergo
-          # The first check downloads Apalache, so it must run alone.
+          # Some tests compare goint with Apalache, which needs Java. The first
+          # check downloads Apalache, so it must run alone.
           (
             cd "$RUNNER_TEMP"
             echo "module warm { var x: int action init = x' = 0 action step = x' = x }" > warm.qnt
@@ -178,7 +181,8 @@ jobs:
           grep -q '^--- PASS: TestBoundedWitnessReceipt ' "$log"
           grep -q '^--- PASS: TestBMCObservation ' "$log"
           grep -q '^--- PASS: TestValidateWitnessITF ' "$log"
-          grep -q '^--- SKIP: TestVerifyBoundedObservations ' "$log"
+          grep -q '^    --- SKIP: TestVerifyBoundedObservations/goint ' "$log"
+          grep -q '^    --- SKIP: TestVerifyBoundedObservations/apalache ' "$log"
           grep -q '^--- PASS: TestRecoveryWitness ' "$log"
           grep -q '^--- PASS: TestRecoveryWitnessDiff ' "$log"
           grep -q '^--- SKIP: TestRecoveryBMC ' "$log"
@@ -297,7 +301,6 @@ jobs:
           set -eu
           sh .github/workflows/install-quint.sh
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
-          export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
           export VERGO_REQUIRE_QUINT=1
           go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
           "$RUNNER_TEMP/vergo" verify
@@ -315,7 +318,7 @@ jobs:
   # Go's own library (stdlib.yml). When changing the number of shards, change every "i/n".
   #
   # Lean does not repeat checks whose inputs are the same as in the last run on
-  # main or in an earlier run of the pull request (see internal/leancache). The
+  # main or in an earlier run of the branch (see internal/leancache). The
   # nightly run starts without earlier results and checks everything again. A
   # release needs a nightly run that passes on its commit.
   core:
@@ -368,19 +371,19 @@ jobs:
       # A run on main replaces the results. As earlier results, the ones that it
       # reuses are handed over again, and those that no test needs are dropped.
       - name: Treat them as earlier results on main
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           mkdir -p "$HOME/lean-results/main"
           mv "$HOME/lean-results/main" "$HOME/lean-results/earlier"
 
-      - name: Restore the Lean results of this pull request
-        if: github.event_name == 'pull_request'
+      - name: Restore the Lean results of this branch
+        if: github.ref != 'refs/heads/main'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/lean-results/earlier
-          key: lean-results-pr-${{ github.event.number }}-newest
-          restore-keys: lean-results-pr-${{ github.event.number }}-
+          key: lean-results-branch-${{ github.ref_name }}-newest
+          restore-keys: lean-results-branch-${{ github.ref_name }}-
 
       - name: Run this shard of the Lean and conformance tests
         id: tests
@@ -414,8 +417,8 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-  # GitHub lets every pull request read what a run on main saves here, but keeps
-  # what a pull request saves to that pull request.
+  # GitHub lets every branch read what a run on main saves here, but keeps what a
+  # run on a branch saves to that branch.
   lean-results:
     name: keep the Lean results for the next run
     needs: core
@@ -423,7 +426,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      SAVE_TO: ${{ github.event_name == 'pull_request' && 'earlier' || 'main' }}
+      SAVE_TO: ${{ github.ref != 'refs/heads/main' && 'earlier' || 'main' }}
     steps:
       - name: Collect the results of the shards
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -436,7 +439,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/lean-results/${{ env.SAVE_TO }}
-          key: lean-results-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: lean-results-${{ github.ref != 'refs/heads/main' && format('branch-{0}', github.ref_name) || 'main' }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Fail if the shards together skipped or repeated a test.
   core-complete:

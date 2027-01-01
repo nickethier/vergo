@@ -176,9 +176,17 @@ Search takes the first exact matching hypothesis. Otherwise an equality starts t
 
 If reduction fails, probe four model assignments in order. Use all zeros, all ones, then alternate maximum values and ones with each parity first. A witness must satisfy every premise and falsify the conclusion. Otherwise an unmatched equality returns unknown and other unsupported conclusions return unsupported. Neither result implies a counterexample. A [test overlay](../../internal/native/native_test.go) replays the overflow witness (255, 1) directly against the original unconditional Go rule. General witness replay still belongs to the source adapter.
 
+### N2 equational reasoning
+
+The [extended search](../../internal/native/extension.go) first tries the original derivation. It then builds a bounded equality graph over existing nodes. Edges include the original reductions, addition or subtraction identities, equality premises and single operations on literals whose results already occur as constants. A backwards search joins the operands through symmetry and transitivity. Matching parent operations with a single differing child can lift the child's equality through nested expressions. The search does not synthesize new expressions or saturate all congruences. Graph traversal has a budget of eight times the certificate step limit.
+
+The producer and cache use `vergo.certificate/v2`. The [wire extension](#native-extension-contracts) preserves v1 for original steps. The native kernel and Lean decoder check the version, operands, scope and final fact independently. Lean reconstructs each equality using the zero lemmas, definitional reduction on closed literals, an explicit equality premise or congruence. Literal folding is restricted to original v1 operations and sorts.
+
+The N0 shop and scalar counts stay unchanged on N2 alone. Run the [additional controls](../../internal/proofbench/inventory/testdata/identity/control_test.go) with `go run -buildvcs=false ./internal/proofbench/inventory ./internal/proofbench/inventory/testdata/identity`. Three previously unknown byte equalities now check, including the nested subtraction. Reversing subtraction still yields a model witness. The [shared extension cases](../../internal/certificate/testcases/extension.go) include malformed controls for both decoders.
+
 ### Coverage and cost
 
-The [six scalar rules](../../internal/proofbench/testdata/scalar/scalar_test.go) come from a regenerated L2 plan. The extra control AddZero asks whether x + 0 equals x. This identity needs a rule outside the current calculus. Three scalar rules yielded checked candidates. The comparison and guarded branch have no matching inference rule.
+The [six scalar rules](../../internal/proofbench/testdata/scalar/scalar_test.go) come from a regenerated L2 plan. The extra control AddZero asks whether x + 0 equals x. The original L5 calculus lacked this identity. N2 checks it. Three scalar rules yielded checked candidates. The comparison and guarded branch have no matching inference rule.
 
 | Goal | Attempt | Search (ns) | Check (ns) | Wall (ns) | Certificate bytes |
 |---|---|---:|---:|---:|---:|

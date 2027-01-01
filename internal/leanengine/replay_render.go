@@ -67,6 +67,29 @@ func renderReplay(ctx context.Context, o *logic.Obligation, steps []replayStep) 
 		case certfmt.Cancel:
 			y := s.Nodes[step.A].Args[1]
 			fmt.Fprintf(&out, "BitVec.add_sub_cancel %s %s", parts[step.Right], parts[y])
+		case certfmt.Identity:
+			n := s.Nodes[step.A]
+			lemma := "BitVec.add_zero"
+			if n.Op == logic.Sub {
+				lemma = "BitVec.sub_zero"
+			} else if n.Args[0] != step.Right {
+				lemma = "BitVec.zero_add"
+			}
+			fmt.Fprintf(&out, "%s %s", lemma, right)
+		case certfmt.Fold:
+			out.WriteString("Eq.refl _")
+		case certfmt.HypEq:
+			fmt.Fprintf(&out, "eq_of_beq h%d", step.A)
+		case certfmt.Congr:
+			x, y := s.Nodes[step.A], s.Nodes[step.B]
+			var args [3]string
+			for k, j := range x.Args {
+				args[k] = parts[j]
+				if j != y.Args[k] {
+					args[k] = "z"
+				}
+			}
+			fmt.Fprintf(&out, "congrArg (fun z => %s) p%d", applyOp(s, x, args[:len(x.Args)]), i-1)
 		case certfmt.EqTrue:
 			fmt.Fprintf(&out, "beq_of_eq p%d", step.B)
 		default:

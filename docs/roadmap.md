@@ -32,7 +32,7 @@ Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-i
 | --- | --- | --- |
 | [N0 #443](https://github.com/nickethier/vergo/issues/443) | Inventory native lowering, proof coverage and cost | L8 |
 | [N1 #444](https://github.com/nickethier/vergo/issues/444) | Expand integer and Boolean logical IR | N0 |
-| [N2 #445](https://github.com/nickethier/vergo/issues/445) | Add checked equational reasoning to native proofs | N0 |
+| [N2 #445](https://github.com/nickethier/vergo/issues/445) | [Add checked equational reasoning to native proofs](design/logical-verification.md#n2-equational-reasoning) | N0 |
 | [N3 #446](https://github.com/nickethier/vergo/issues/446) | Prove branches, guards and arithmetic bounds | N1, N2 |
 | [N4 #447](https://github.com/nickethier/vergo/issues/447) | Decide finite scalar goals with checked bit-vector proofs | N2 |
 | [N5 #448](https://github.com/nickethier/vergo/issues/448) | Lower structured values and storage with explicit frames | N1 |
@@ -49,8 +49,8 @@ In test files, `ContractF` defaults to the package function `F`. A leading `c.Fo
 | Stage | Deliverable | Requires |
 |---|---|---|
 | [MC0 #423](https://github.com/nickethier/vergo/issues/423) | [Contract semantics, scope and shared fixtures](modular-contracts.md) | L0–L2 |
-| [MC1 #424](https://github.com/nickethier/vergo/issues/424) | Bind external Contract declarations to production functions | MC0 |
-| [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support guarded inline declarations and test compiler impact | MC1 |
+| [MC1 #424](https://github.com/nickethier/vergo/issues/424) | [Bind external declarations](modular-contracts.md#which-function-owns-a-contract) to production functions | MC0 |
+| [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support [guarded inline declarations](modular-contracts.md#inline-declarations) and measure compiler impact | MC1 |
 | [MC3 #426](https://github.com/nickethier/vergo/issues/426) | Inventory direct callers and preserve call-site coverage | MC0 |
 | [MC4 #427](https://github.com/nickethier/vergo/issues/427) | Generate scalar implementation roots and check predicate safety | MC1 |
 | [MC5 #428](https://github.com/nickethier/vergo/issues/428) | Check ordinary caller roots and replay violations | MC3, MC4 |

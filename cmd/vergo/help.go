@@ -55,7 +55,7 @@ Work on a Quint model and the test that connects it
   vergo hunt -target ID [-time 10m]            search longer for bugs that verify misses
   vergo shrink -target ID FILE                 find fewer steps that fail the same way
   vergo regress add|list|check -target ID      keep reviewed traces as regression tests
-  vergo temporal -spec FILE -property NAME     look into temporal properties with TLC
+  vergo temporal -spec FILE -property NAME     look into temporal properties
 
 Work on one function without vergo.yaml
   vergo extract                                write the intermediate form as JSON

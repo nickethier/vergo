@@ -28,7 +28,7 @@ func replayRequest(id string, goal *logic.Obligation) engine.Request {
 // the digest on mutated bytes to exercise the derivation checks too.
 func TestReplayBinding(t *testing.T) {
 	var a Adapter
-	for _, tc := range testcases.Cases() {
+	for _, tc := range replayCases() {
 		req := replayRequest(tc.Name, tc.Goal)
 		digest := sha256.Sum256(tc.Wire)
 		_, err := certificate.Check(t.Context(), tc.Goal, tc.Wire)
@@ -79,7 +79,7 @@ func TestLeanReplay(t *testing.T) {
 			}
 			defer a.Close()
 			t.Logf("setup %v", time.Since(start))
-			corpus := testcases.Cases()
+			corpus := replayCases()
 			for trial := range trials {
 				for i, tc := range corpus {
 					if !tc.Valid {
@@ -113,6 +113,7 @@ func TestLeanReplay(t *testing.T) {
 				}
 			}
 			if mode == Persistent {
+				checkGeneratedExtensions(t, a)
 				checkGenerated(t, a)
 			}
 		})
@@ -187,7 +188,7 @@ func checkGenerated(t *testing.T, a *Adapter) {
 }
 
 func BenchmarkReplayPreparation(b *testing.B) {
-	for _, tc := range testcases.Cases() {
+	for _, tc := range replayCases() {
 		if !tc.Valid {
 			continue
 		}
@@ -211,5 +212,64 @@ func BenchmarkReplayPreparation(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Feed actual producer bytes through both decoders and Lean, including the
+// remaining arithmetic identities and all literal-folding operators.
+func checkGeneratedExtensions(t *testing.T, a *Adapter) {
+	t.Helper()
+	run := func(name string, o *logic.Obligation) {
+		t.Helper()
+		r := replayRequest(name, o)
+		candidate, err := engine.Execute(t.Context(), r, engine.Native, native.Runner{})
+		if err != nil || candidate.Status != engine.Candidate {
+			t.Fatalf("%s: %+v %v", name, candidate, err)
+		}
+		wire := candidate.Artifact.Bytes
+		digest := sha256.Sum256(wire)
+		got, err := a.Replay(t.Context(), r, wire, digest)
+		if err != nil || got.Native.ArtifactDigest != digest || got.Lean.Stats.Audit == "" {
+			t.Fatalf("%s: %+v %v", name, got, err)
+		}
+	}
+	for i, tc := range testcases.ExtendedCases() {
+		if tc.Valid {
+			run(fmt.Sprintf("extension-%d", i), tc.Goal)
+		}
+	}
+
+	word := func(x uint64) logic.Node { return logic.Node{Op: logic.Const, Sort: logic.BV64, Value: x} }
+	boolean := func(x uint64) logic.Node { return logic.Node{Op: logic.Const, Sort: logic.Bool, Value: x} }
+	x := logic.Node{Op: logic.Arg, Sort: logic.BV64}
+	for _, tc := range []struct {
+		name   string
+		op     logic.Op
+		args   []logic.Node
+		result logic.Node
+	}{
+		{"zero-add", logic.Add, []logic.Node{word(0), x}, x},
+		{"sub-zero", logic.Sub, []logic.Node{x, word(0)}, x},
+		{"wrapped-sub", logic.Sub, []logic.Node{word(0), word(1)}, word(^uint64(0))},
+		{"lt", logic.Lt, []logic.Node{word(0), word(0)}, boolean(0)},
+		{"le", logic.Le, []logic.Node{word(0), word(0)}, boolean(1)},
+		{"eq", logic.Eq, []logic.Node{word(2), word(3)}, boolean(0)},
+		{"not", logic.Not, []logic.Node{boolean(0)}, boolean(1)},
+		{"ite", logic.Ite, []logic.Node{boolean(0), word(2), word(3)}, word(3)},
+	} {
+		op := logic.Node{Op: tc.op, Sort: tc.result.Sort}
+		for i := range tc.args {
+			op.Args = append(op.Args, uint32(i))
+		}
+		k := uint32(len(tc.args))
+		s := logic.Spec{Width: 64, Nodes: append(tc.args, op, tc.result, logic.Node{Op: logic.Eq, Sort: logic.Bool, Args: []uint32{k, k + 1}}), Conclusion: k + 2}
+		if tc.result.Op == logic.Arg {
+			s.Inputs = []logic.Sort{logic.BV64}
+		}
+		o, err := logic.New(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(tc.name, o)
 	}
 }
