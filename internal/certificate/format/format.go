@@ -1,5 +1,5 @@
 // Package format defines the internal v1 native proof vocabulary shared
-// by checker and producer. See docs/native-certificates.md for the grammar.
+// by checker and producer. See docs/design/logical-verification.md for the grammar.
 package format
 
 const (

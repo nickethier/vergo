@@ -151,7 +151,7 @@ This also works for services that talk over a network. Vergo has a [simulated ne
 - [Payments over HTTP](examples/distributed/payment) and [a gRPC service](examples/distributed/grpc), with connections that break.
 - [A durable outbox](examples/distributed/outbox) and [a lease with an expired writer](examples/distributed/fenced), with crashes and slow clocks.
 
-[Test distributed services](docs/distributed.md) has the rest.
+[Test distributed services](docs/quint-messages.md) has the rest.
 
 ## Rule or model?
 
@@ -203,7 +203,7 @@ Commit your rules, and `vergo.yaml`, contracts, proofs and helpers if you have t
 
 ## What a pass means
 
-**A proof** covers every input, for Vergo's model of your code. Vergo translates the Go function and the code it calls into a program that Lean can run, and Lean checks the proof about that program. You still rely on Vergo's translation, and on the assumptions that the report lists. Concurrency, databases and the compiled binary are outside it. [What Lean checks](docs/consolidation.md#what-lean-checks) has the details.
+**A proof** covers every input, for Vergo's model of your code. Vergo translates the Go function and the code it calls into a program that Lean can run, and Lean checks the proof about that program. You still rely on Vergo's translation, and on the assumptions that the report lists. Concurrency, databases and the compiled binary are outside it. [What Lean checks](docs/architecture.md#what-lean-checks) has the details.
 
 **A model test** runs your real code, goroutines included, but only for the runs that were tried. It is not a proof. It says nothing about events that the model leaves out, and `vergo verify` names the actions that no run reached.
 
@@ -215,10 +215,10 @@ Some properties do not fit in a Go rule, such as one about every sequence of cal
 
 ## Documentation
 
-- **Rules:** [Go rules](docs/rules.md) · [Go language coverage](docs/language-coverage.md) · [Standard library coverage](docs/stdlib-coverage.md)
-- **Models:** [Quint testing](docs/quint-testing.md) · [Code that sends messages](docs/quint-messages.md) · [Distributed services](docs/distributed.md) · [Reference](docs/quint-reference.md)
+- **Rules:** [Go rules](docs/rules.md) · [Go language coverage](docs/language-coverage.md) · [Standard library coverage](stdlib/README.md)
+- **Models:** [Quint testing](docs/quint-testing.md) · [Code that sends messages](docs/quint-messages.md) · [Distributed services](docs/quint-messages.md) · [Reference](docs/quint-reference.md)
 - **Contracts in Lean:** [Module guide](docs/modules.md) · [Examples](docs/examples.md) · [Compare Go with its Lean model](docs/native-conformance.md)
 - **Examples:** [Runnable examples](examples/README.md)
-- **Project:** [Commands](docs/commands.md) · [Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Releases](https://github.com/nickethier/vergo/releases) · [Research findings](research/findings.md)
+- **Project:** [Commands](docs/commands.md) · [Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Releases](https://github.com/nickethier/vergo/releases) · [Research findings](docs/history/research/findings.md)
 
 Vergo is open source under the [MIT license](LICENSE). The Scholar pays homage to the Go gopher designed by Renée French.

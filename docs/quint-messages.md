@@ -5,7 +5,7 @@ Ordinary tests rarely try that. With a Quint model you can let Vergo choose when
 each message arrives, and run your real code through many such orders.
 
 This guide builds the [counter example](../examples/distributed/counter/). It
-expects that you have [installed Quint](quint-testing.md#start-in-a-fresh-module)
+expects that you have [installed Quint](quint-testing.md#start-with-the-deadline-example)
 and know what a model is.
 
 You need two parts that belong together:
@@ -202,3 +202,19 @@ different there.
   message. The [raft example](../examples/distributed/raft/) does this.
 - **Logs from a running system.** [`pkg/trace`](../pkg/trace/) checks events that
   you recorded, without choosing their order.
+
+## Distributed services
+
+Start with this guide. It connects a client and a server through a network that loses and repeats messages. The [payment example](../examples/distributed/payment/) does the same for Go's HTTP client and server, with connections that break, and the [gRPC example](../examples/distributed/grpc/) for gRPC.
+
+The [durable outbox](../examples/distributed/outbox/) runs a coordinator and a ledger worker in one Go test. The [Quint parts](../specs/) model unreliable delivery, recovery and fencing, and `vergo model add` copies them into your module. Use [simnet](../pkg/simnet/) to schedule the same faults in Go. For collected logs, [trace.MonitorFile](../pkg/trace/monitor.go) orders events by local sequence and message dependencies and checks a deterministic Quint monitor at every prefix. [Exhaustive mode](../pkg/trace/README.md) checks all causal orders of a declared log within an explicit budget.
+
+The [heartbeat example](../examples/distributed/probe/) runs a binary protocol over `net.PacketConn`. Its [node clocks](../pkg/simclock/) let Quint choose which happens first when a reply arrives at the exact read deadline.
+
+The [raft example](../examples/distributed/raft/) tests code that Vergo's authors did not write. It runs three servers of the hashicorp/raft library and decides when each message arrives, is lost or comes late.
+
+The [fenced lease](../examples/distributed/fenced/) shows when an expired writer can still act. Follow the lease through issuer recovery, reorder datagrams and check every causal order of a delayed write. The issuer also requires [bounded reachability witnesses](quint-reference.md#require-bounded-reachability) for both grants and stale rejection at its nine-step safety bound.
+
+The [external DNS pilot](../research/dns33d/) uses an unchanged Go DNS server and an independent wire codec. The [TURN pilot](../research/turn34c/) races replies against client deadlines and checks that retries reuse existing allocations. Each pilot has its own Go module and verification manifest.
+
+The repository's root manifest includes the five distributed examples in its own module. Full self-verification requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint` installs Lean, Quint and Quint's evaluator. Java is for the bounded checks and temporal checks, and you install it yourself. Quint downloads Apalache at the first bounded check.

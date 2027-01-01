@@ -379,7 +379,7 @@ func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutco
 	b.WriteString("- 🟡 partial: some probes or suites accept the feature and some reject it.\n")
 	b.WriteString("- ❌ rejected: nothing accepts it.\n\n")
 	b.WriteString("Feature IDs are defined in [internal/core/features.go](../internal/core/features.go). ")
-	b.WriteString("For blockers by feature in real code, see [Standard library coverage](stdlib-coverage.md#blockers-by-go-feature).\n\n")
+	b.WriteString("For blockers by feature in real code, see [Standard library coverage](history/reports/stdlib-coverage.md#blockers-by-go-feature).\n\n")
 	b.WriteString("## Keeping this page current\n\n")
 	b.WriteString("CI fails when a probe's outcome changes or when a new conformance suite declares no features. ")
 	b.WriteString("A milestone that lifts a restriction therefore moves the affected probe from `rejected` to `accepted` in features.yaml, ")

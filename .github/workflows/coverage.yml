@@ -11,7 +11,7 @@ on:
       - internal/**
       - pkg/**
       - testdata/**
-      - docs/milestones/**
+      - docs/history/milestones/**
       - go.mod
       - lean-toolchain
       - scripts/refresh-coverage.sh
@@ -115,7 +115,6 @@ jobs:
             docs/language-coverage.md
             docs/module-coverage.md
             docs/rule-coverage.md
-            docs/milestones/README.md
           retention-days: 7
           if-no-files-found: error
 

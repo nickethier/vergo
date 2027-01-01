@@ -70,7 +70,7 @@ jobs:
           commits=$commit
           while git diff --quiet "$commit^" "$commit" -- . \
             ':!docs/language-coverage.md' ':!docs/module-coverage.md' \
-            ':!docs/rule-coverage.md' ':!docs/milestones/README.md'; do
+            ':!docs/rule-coverage.md'; do
             commit=$(git rev-parse "$commit^")
             commits="$commits $commit"
           done

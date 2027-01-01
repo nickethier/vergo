@@ -62,7 +62,7 @@ cases without installing Quint, use
   independent observations gate 100 samples of up to 64 steps with seed 42.
 - **Issuer and resource.** The separate [issuer model](abstract/) combines
   issuance and receipt into one action. Its nine-step bound reaches two
-  grants and a stale rejection. [Compare the schedules and costs](../../../docs/deeper-schedules.md)
+  grants and a stale rejection. [Compare the schedules and costs](../../../docs/history/reports/deeper-schedules.md)
   before interpreting either depth. The issuer abstraction has no Go link.
 - **Resource restart.** The [recovery model](verify/recovery.qnt) uses
   a single eight-step schedule. A passing `fenced-recovery` receipt requires
