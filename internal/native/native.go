@@ -11,11 +11,12 @@ import (
 	"github.com/nickethier/vergo/internal/certificate/format"
 	"github.com/nickethier/vergo/internal/engine"
 	"github.com/nickethier/vergo/internal/logic"
+	"github.com/nickethier/vergo/internal/proofpath"
 )
 
 // Format is the producer/cache namespace. The wire uses v1 for proofs
-// containing only the original rules and v2 when extensions are necessary.
-const Format = "vergo.certificate/v2"
+// containing only original rules, v2 for extended equalities and v3 for branches.
+const Format = "vergo.certificate/v3"
 
 // Runner is stateless. Use engine.Execute to enforce the request deadline.
 type Runner struct{}
@@ -44,7 +45,7 @@ func failure(r engine.Request, err error) engine.Attempt {
 		status = engine.Unknown
 	}
 	a := r.Reply(engine.Native, status, err.Error())
-	a.InvalidEvidence = errors.Is(err, certificate.ErrInvalid)
+	a.InvalidEvidence = errors.Is(err, certificate.ErrInvalid) || errors.Is(err, proofpath.ErrInvalid)
 	return a
 }
 
@@ -105,9 +106,9 @@ func search(ctx context.Context, r engine.Request) engine.Attempt {
 		}
 	}
 	if s.Nodes[s.Conclusion].Op != logic.Eq {
-		return r.Reply(engine.Native, engine.Unsupported, "expected an equality or an exact assumption")
+		return additional(ctx, r, r.Reply(engine.Native, engine.Unsupported, "no applicable proof path"))
 	}
-	return r.Reply(engine.Native, engine.Unknown, "no common reduction and no boundary witness")
+	return additional(ctx, r, r.Reply(engine.Native, engine.Unknown, "no common reduction and no boundary witness"))
 }
 
 type proof struct {
