@@ -83,4 +83,14 @@ A proof covers the rule, not the whole program. Do not say that code is "verifie
 
 If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo scan`, `rules` and `try` and tests against Quint models still work. Only proofs need it, and `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`.
 
+## Copy a working example
+
+The Vergo repository keeps runnable examples in [`examples/`](https://github.com/nickethier/vergo/blob/main/examples/README.md). Copy the shape that matches the job.
+
+- A Go rule: [`examples/rules/refund`](https://github.com/nickethier/vergo/blob/main/examples/rules/refund/README.md). From that folder, `vergo verify ./...` proves the fixed refund check. The README shows the wrapping version and the input that breaks it.
+- A Quint model: [`examples/models/deadline`](https://github.com/nickethier/vergo/blob/main/examples/models/deadline/README.md). From that folder, `vergo verify` finds a missed poll. Copy the model, the test and `vergo.yaml`, then change them to the person's code.
+- A service that talks over a network: the folders under [`examples/distributed`](https://github.com/nickethier/vergo/blob/main/examples/README.md#distributed-services).
+
+Do not invent a new layout when one of these already runs.
+
 `vergo setup` writes this skill. To get it for a newer Vergo, delete this folder and run `vergo setup -lean=false` again. That command also adds a short section to the end of `AGENTS.md` or `CLAUDE.md` if neither links to this skill, and creates an `AGENTS.md` if there is none. Tell the person if it changed one.

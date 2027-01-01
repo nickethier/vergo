@@ -2,7 +2,7 @@ version: 1
 targets:
   - name: deadline-model
     engine: quint
-    spec: quintstarter/deadline.qnt
+    spec: deadline/deadline.qnt
     module: deadline
     invariant: timely
     observations: [triggered, deferred, completedAtLimit]
@@ -12,7 +12,7 @@ targets:
     seed: "42"
   - name: deadline-go
     engine: go-conformance
-    package: ./quintstarter
+    package: ./deadline
     tests: [TestDeadlineMBT]
     race: false # The race detector needs a C compiler on Linux.
     implements: [deadline-model]

@@ -1,12 +1,11 @@
 # Vergo commands
 
-Start with `scan`, which suggests a rule, and `try`, which looks for an input that breaks it. Neither needs more than Go. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one.
+Start with `scan`, which suggests a rule, and `try`, which looks for an input that breaks it. Neither needs more than Go. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one. To watch a check on a small program first, run the [refund example](../examples/rules/refund) or the [deadline example](../examples/models/deadline).
 
 ## Everyday commands
 
 | Command | What it does | Read more |
 | --- | --- | --- |
-| `vergo demo` | Watch Vergo find a bug in a small example | [README](../README.md) |
 | `vergo scan ./...` | Suggest functions and Go rules to start with. `--all` lists every function | [Find a place to start](rules.md#find-a-place-to-start) |
 | `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
 | `vergo try` | Look for inputs that break them, without Lean. Also for code that Vergo cannot model | [Rules in Go](rules.md) |
@@ -45,7 +44,6 @@ Start with the [distributed systems overview](distributed.md). The [Quint testin
 
 | Command | What it does |
 | --- | --- |
-| `vergo init-quint` | Create a small example and show how to run it |
 | `vergo connect` | Write the Go test that [connects your own model](quint-testing.md#connect-your-own-model) to your code |
 | `vergo model` | [Try or check a model](quint-testing.md#work-on-the-model-alone) on its own |
 | `vergo model add` | List and copy [ready-made parts for a model](quint-messages.md#the-model), such as a network that loses messages |

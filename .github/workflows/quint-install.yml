@@ -13,8 +13,7 @@ on:
       - internal/install/**
       - internal/quint/release/**
       - pkg/shared/quint/quint.go
-      - cmd/vergo/init_quint.go
-      - cmd/vergo/init_quint/**
+      - examples/models/deadline/**
       - cmd/vergo/setup*.go
 
 permissions:

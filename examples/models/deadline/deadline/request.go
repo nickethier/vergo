@@ -1,4 +1,4 @@
-package quintstarter
+package deadline
 
 type Request struct {
 	Pending bool
