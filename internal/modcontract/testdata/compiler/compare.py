@@ -49,7 +49,7 @@ func TestAllocations(t *testing.T) {
 def source(goroot, guarded):
     code = "package probe\n"
     if guarded:
-        code += 'import "github.com/nickethier/vergo/contract"\n'
+        code += 'import "github.com/nickethier/vergo/pkg/contract"\n'
     code += "type littleEndian struct{}\nconst MaxVarintLen64 = 10\n"
     funcs = []
     for path, name, requires, ensures in CONTROL:
@@ -86,7 +86,7 @@ def disassembly():
     # Preserve instruction bytes AND relocation kinds, offsets and targets.
     code = {}
     dump = go("tool", "objdump", "probe.a")
-    if "github.com/nickethier/vergo/contract." in dump:
+    if "github.com/nickethier/vergo/pkg/contract." in dump:
         raise RuntimeError("marker reference in object text")
     for block in dump.split("TEXT probe.")[1:]:
         header, *lines = block.strip().splitlines()
@@ -132,8 +132,8 @@ def run():
     Path("go.mod").write_text(f"""module probe
 
 go 1.26.0
-require github.com/nickethier/vergo v0.0.0
-replace github.com/nickethier/vergo => "{ROOT}"
+require github.com/nickethier/vergo/pkg v0.0.0
+replace github.com/nickethier/vergo/pkg => "{ROOT}/pkg"
 """)
     Path("probe_test.go").write_text(TEST)
     changed_behavior = False

@@ -1,4 +1,4 @@
-// Package release installs the Quint CLI and its evaluator for Vergo.
+// Package release installs the Quint CLI, its evaluator and goint for Vergo.
 package release
 
 import (
@@ -85,6 +85,59 @@ var releases = map[string]Release{
 		},
 		Unpacked: 101_185_298,
 	},
+}
+
+// Goint has goint for one platform.
+type Goint struct {
+	install.File // A tar.gz archive.
+	// Unpacked is the approximate size of the installed files.
+	Unpacked int64
+}
+
+func gointFile(platform string, size int64, sum string, unpacked int64) Goint {
+	return Goint{install.File{
+		URL:  "https://github.com/ymmt2005/goint/releases/download/v" + quint.GointVersion + "/goint_" + platform + ".tar.gz",
+		Size: size, SHA256: sum,
+	}, unpacked}
+}
+
+// The digests are those of checksums.txt in the release.
+var goints = map[string]Goint{
+	"linux/amd64":  gointFile("linux_amd64", 2833984, "dd724a1495f3f7a7126bba3f5e687bf610ba43af3aeb5eb3972696180421996c", 6_741_088),
+	"linux/arm64":  gointFile("linux_arm64", 2544616, "49bc19b3763b4740500dd77d2482b6443d8af5c83b1e01921d903c6d86225497", 6_253_664),
+	"darwin/amd64": gointFile("darwin_amd64", 2856755, "e49b1a8e1581ab99d264bcfc46f6efeca0a37b46f2c05a5d15681532b223cf5c", 6_832_368),
+	"darwin/arm64": gointFile("darwin_arm64", 2621618, "c3ea958987e54acc57ef0f083b743d0f2a43aadc8a96f061d520df61fe028a7b", 6_303_570),
+}
+
+// GointFor returns goint for a Go platform such as linux/amd64.
+func GointFor(platform string) (Goint, bool) {
+	g, ok := goints[platform]
+	return g, ok
+}
+
+// Install puts goint and its licenses in dir, as Release.Install does.
+func (g Goint) Install(ctx context.Context, dir string, progress func(int64)) error {
+	const archive = "goint.tar.gz"
+	return install.Into(dir, install.Steps{
+		Fetch: func(work string) error {
+			return g.Download(ctx, filepath.Join(work, archive), 0600, progress)
+		},
+		Build: func(work, dir string) error {
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				return err
+			}
+			if err := unpack(ctx, filepath.Join(work, archive), dir); err != nil {
+				return fmt.Errorf("unpack goint: %w", err)
+			}
+			return nil
+		},
+		Check: func(dir string) error {
+			if _, err := quint.BundledGointRunner(dir).Version(ctx); err != nil {
+				return fmt.Errorf("the downloaded goint does not work: %w", err)
+			}
+			return nil
+		},
+	})
 }
 
 // For returns the release for a Go platform such as linux/amd64.

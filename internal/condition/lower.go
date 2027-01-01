@@ -9,8 +9,27 @@ import (
 	"github.com/nickethier/vergo/internal/logic"
 )
 
-var sorts = map[string]logic.Sort{"bool": logic.Bool, "uint8": logic.BV8, "uint64": logic.BV64}
-var ops = map[string]logic.Op{"+": logic.Add, "-": logic.Sub, "<": logic.Lt, "<=": logic.Le, ">": logic.Lt, ">=": logic.Le, "==": logic.Eq, "!": logic.Not}
+// Match core's resolved target layout, including int, uint and uintptr.
+func scalarSort(t string, bits int) logic.Sort {
+	if t == "bool" {
+		return logic.Bool
+	}
+	width, signed := core.IntegerLayout(t, bits)
+	if width == 0 {
+		return 0
+	}
+	if signed {
+		return map[int]logic.Sort{8: logic.I8, 16: logic.I16, 32: logic.I32, 64: logic.I64}[width]
+	}
+	return map[int]logic.Sort{8: logic.BV8, 16: logic.BV16, 32: logic.BV32, 64: logic.BV64}[width]
+}
+
+var ops = map[string]logic.Op{
+	"+": logic.Add, "-": logic.Sub, "*": logic.Mul, "convert": logic.Convert,
+	"<": logic.Lt, "<=": logic.Le, ">": logic.Lt, ">=": logic.Le, "==": logic.Eq, "!=": logic.Eq, "!": logic.Not,
+	"&": logic.BitAnd, "|": logic.BitOr, "^": logic.BitXor, "&^": logic.BitClear, "complement": logic.BitNot,
+	"<<": logic.Shl, ">>": logic.Shr,
+}
 
 func name(p *core.Program) string { return p.Package + "." + p.Function }
 
@@ -54,7 +73,7 @@ func (b *builder) instantiate(p *core.Program, args []uint32, c Requires) (uint3
 		return 0, fmt.Errorf("invalid precondition %s for %s", c.Label, c.Program)
 	}
 	for i, t := range s.Inputs {
-		if t != sorts[p.Inputs[i]] {
+		if t != scalarSort(p.Inputs[i], p.Bits) {
 			return 0, fmt.Errorf("precondition %s input %d has wrong sort", c.Label, i)
 		}
 	}
@@ -79,21 +98,22 @@ func (b *builder) instantiate(p *core.Program, args []uint32, c Requires) (uint3
 
 type frame struct {
 	*builder
-	p     *core.Program
-	args  []uint32
-	calls map[int]uint32
+	p      *core.Program
+	args   []uint32
+	calls  map[int]uint32
+	params []uint32
 }
 
 func (f *frame) inline(hyps []uint32, path string) (uint32, error) {
 	p := f.p
-	if len(p.Blocks) > 0 || sorts[p.Results[0]] == 0 || p.Erased != 0 ||
+	if scalarSort(p.Results[0], p.Bits) == 0 || p.Erased != 0 ||
 		p.NonNilInputs || len(p.Unknown) > 0 || len(p.Variables) > 0 || p.ReturnsReceiver ||
 		len(p.NewResults) > 0 || len(p.NilResults) > 0 {
-		return 0, fmt.Errorf("%s: unsupported control flow, effects or signature", name(p))
+		return 0, blocked("shape", "%s: unsupported control flow, effects or signature", name(p))
 	}
 	for _, t := range p.Inputs {
-		if sorts[t] == 0 {
-			return 0, fmt.Errorf("%s: unsupported input %s", name(p), t)
+		if scalarSort(t, p.Bits) == 0 {
+			return 0, blocked("input", "%s: unsupported input %s", name(p), t)
 		}
 	}
 	f.calls = make(map[int]uint32)
@@ -109,9 +129,18 @@ func (f *frame) branch(n *core.Node, hyps []uint32, path string) (uint32, error)
 		return 0, logic.ErrLimit
 	}
 	for _, e := range n.Checks {
+		// Core records representability checks for int arithmetic. With
+		// target-width words these operations are total, including overflow.
+		// Still lower discarded expressions to catch unsupported operands.
+		if e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
+			if _, err := f.expr(e); err != nil {
+				return 0, err
+			}
+			continue
+		}
 		at := f.p.CheckLocation(e)
 		if e.Op != "call" {
-			return 0, fmt.Errorf("%s:%d:%d: %s %s: unsupported check %s", at.File, at.Line, at.Column, name(f.p), path, e.Op)
+			return 0, blocked("check", "%s:%d:%d: %s %s: unsupported check %s", at.File, at.Line, at.Column, name(f.p), path, e.Op)
 		}
 		site := fmt.Sprintf("%s.call%d[%s:%d:%d]", path, e.Site, at.File, at.Line, at.Column)
 		id, err := f.call(e, hyps, site)
@@ -123,6 +152,19 @@ func (f *frame) branch(n *core.Node, hyps []uint32, path string) (uint32, error)
 	switch n.Kind {
 	case "return":
 		return f.expr(n.Values[0])
+	case "jump":
+		// Validated shared continuations are acyclic and call-free.
+		// Evaluate each incoming phi argument in the old frame, then bind
+		// the entire parameter list at once. Each path consumes work budget.
+		next := frame{builder: f.builder, p: f.p, args: f.args, params: make([]uint32, len(n.Values))}
+		for i, v := range n.Values {
+			id, err := f.expr(v)
+			if err != nil {
+				return 0, err
+			}
+			next.params[i] = id
+		}
+		return next.branch(f.p.Blocks[n.Target-1].Body, hyps, path+".jump")
 	case "branch":
 		cond, err := f.expr(n.Cond)
 		if err != nil {
@@ -137,9 +179,9 @@ func (f *frame) branch(n *core.Node, hyps []uint32, path string) (uint32, error)
 		if err != nil {
 			return 0, err
 		}
-		return f.add(logic.Node{Op: logic.Ite, Sort: sorts[f.p.Results[0]], Args: []uint32{cond, yes, no}}), nil
+		return f.add(logic.Node{Op: logic.Ite, Sort: scalarSort(f.p.Results[0], f.p.Bits), Args: []uint32{cond, yes, no}}), nil
 	default:
-		return 0, fmt.Errorf("%s %s: unsupported exit %s", name(f.p), path, n.Kind)
+		return 0, blocked("exit", "%s %s: unsupported exit %s", name(f.p), path, n.Kind)
 	}
 }
 
@@ -183,11 +225,13 @@ func (f *frame) expr(e *core.Expr) (uint32, error) {
 	if f.work < 0 || len(f.spec.Nodes) >= logic.MaxItems {
 		return 0, logic.ErrLimit
 	}
-	t := sorts[e.Type]
+	t := scalarSort(e.Type, f.p.Bits)
 	if t == 0 {
-		return 0, fmt.Errorf("%s: unsupported type %s", name(f.p), e.Type)
+		return 0, blocked("type", "%s: unsupported type %s", name(f.p), e.Type)
 	}
 	switch e.Op {
+	case "param":
+		return f.params[e.ID], nil
 	case "arg":
 		return f.args[e.ID], nil
 	case "call":
@@ -202,9 +246,15 @@ func (f *frame) expr(e *core.Expr) (uint32, error) {
 			if e.Value == "true" {
 				v = 1
 			}
+		} else if t.Signed() {
+			x, err := strconv.ParseInt(e.Value, 10, t.Bits())
+			if err != nil {
+				return 0, err
+			}
+			v = uint64(x) & ((uint64(1) << t.Bits()) - 1)
 		} else {
 			var err error
-			v, err = strconv.ParseUint(e.Value, 10, 64)
+			v, err = strconv.ParseUint(e.Value, 10, t.Bits())
 			if err != nil {
 				return 0, err
 			}
@@ -213,11 +263,18 @@ func (f *frame) expr(e *core.Expr) (uint32, error) {
 	}
 	op := ops[e.Op]
 	if op == 0 {
-		return 0, fmt.Errorf("%s: unsupported operation %s", name(f.p), e.Op)
+		return 0, blocked("operation", "%s: unsupported operation %s", name(f.p), e.Op)
+	}
+	if (op == logic.Shl || op == logic.Shr) && scalarSort(e.Args[1].Type, f.p.Bits).Signed() {
+		return 0, blocked("operation", "%s: unsupported signed shift count", name(f.p))
 	}
 	args, err := f.operands(e)
 	if err != nil {
 		return 0, err
+	}
+	if e.Op == "!=" {
+		eq := f.add(logic.Node{Op: logic.Eq, Sort: logic.Bool, Args: args})
+		return f.add(logic.Node{Op: logic.Not, Sort: logic.Bool, Args: []uint32{eq}}), nil
 	}
 	if e.Op == ">" || e.Op == ">=" {
 		slices.Reverse(args)

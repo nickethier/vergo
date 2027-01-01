@@ -31,24 +31,23 @@ finite prefix alone cannot establish starvation.
 Both scheduler variants assume weak fairness of the whole scheduler on
 the same state variables. Continuously enabled work must make progress.
 Assuming fairness of a particular grant could hide the defect. The
-[experimental TLC diagnostic](../../../../docs/quint-reference.md)
+[experimental temporal diagnostic](../../../../docs/quint-reference.md)
 checks whether B eventually receives a grant. It issues no receipt.
 
-With Java 21 available, run this separately from other Apalache jobs
-using the same server port.
+It needs goint 0.4.0 as well.
+
+```sh
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v -run TestLeaseProgress ./examples/distributed/fenced/progress
+```
+
+Both searches visit five states. There is no violation for rotation.
+For the biased scheduler, state 1 grants A, state 2 expires A's lease
+and the next grant returns to state 1. The loop keeps taking scheduler
+steps without serving B. The test checks the formula, verdict,
+action sequence and loop target. To inspect the raw counterexample run
+the following commands and expect exit code 1.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
-VERGO_TLC_CLI="$PWD/vergo" go test -race -count=1 -v -run TestLeaseProgressTLC ./examples/distributed/fenced/progress
-```
-
-Both searches visit five states. TLC finds no violation for rotation.
-For the biased scheduler, state 2 grants A, state 3 expires A's lease
-and the next grant returns to state 2. The loop keeps taking scheduler
-steps without serving B. The opt-in test checks the formula, verdict,
-action sequence and loop target. To inspect the raw counterexample run
-the following command and expect exit code 1.
-
-```sh
 ./vergo temporal -spec examples/distributed/fenced/progress/handoff.qnt -step biased -property starved --json
 ```

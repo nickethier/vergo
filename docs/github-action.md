@@ -76,7 +76,7 @@ The action installs Quint and runs each `quint` and `go-conformance` target in `
 - Model actions that no run reached are listed as never tested. This does not fail the check.
 - If a pull request changes a model, `vergo.yaml` or a test that drives your code, the summary names the file. A weaker model is easier to pass.
 
-The runs are the same each time if the seed is fixed, as it is in what `vergo connect` writes. The race detector needs a C compiler and a bounded check needs Java 21. GitHub's Linux runners have both.
+The runs are the same each time if the seed is fixed, as it is in what `vergo connect` writes. The race detector needs a C compiler, and a bounded check with `bmc_backend: apalache` needs Java 21. GitHub's Linux runners have both.
 
 ## Pull requests from forks
 
