@@ -194,7 +194,7 @@ func (l *lowering) bindElements(env bindings, live []*ssa.IndexAddr) (checks []*
 	for _, a := range live {
 		read := indexedRead(l.localLoad(env, heldBy(a.X)), intIndex(l.value(env, a.Index), l.p.Bits))
 		if read == nil {
-			return nil, l.fail(a, "unsupported live value at loop header")
+			return nil, l.fail(a, "unsupported live value at loop header").because(errLoopValue)
 		}
 		env[a] = read
 		checks = append(checks, read)

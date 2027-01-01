@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"go/constant"
 	"go/types"
@@ -42,14 +43,14 @@ type textPart struct {
 
 // textParts returns the parts of the text that a call of fmt.Sprintf makes, or
 // explains why it has no model.
-func (l *lowering) textParts(c *ssa.Call) (parts []textPart, problem string) {
+func (l *lowering) textParts(c *ssa.Call) (parts []textPart, problem error) {
 	format, ok := c.Call.Args[0].(*ssa.Const)
 	if !ok || format.Value == nil || format.Value.Kind() != constant.String {
-		return nil, "fmt.Sprintf with a format that is not a constant"
+		return nil, errors.New("fmt.Sprintf with a format that is not a constant")
 	}
 	args, ok := textArguments(c)
 	if !ok {
-		return nil, "fmt.Sprintf with a slice of arguments"
+		return nil, errors.New("fmt.Sprintf with a slice of arguments")
 	}
 	rest := constant.StringVal(format.Value)
 	for {
@@ -72,15 +73,15 @@ func (l *lowering) textParts(c *ssa.Call) (parts []textPart, problem string) {
 			}
 			next.width, _ = strconv.Atoi(found)
 			if !strings.HasPrefix(after, "d") || next.width < 1 || next.width > maxPadding {
-				return nil, "fmt.Sprintf with a width for a verb other than %d, or above 100"
+				return nil, errors.New("fmt.Sprintf with a width for a verb other than %d, or above 100")
 			}
 		}
 		wraps := errorConstructor(c.Call.StaticCallee()) && strings.HasPrefix(after, "w") && len(args) != 0 && args[0] != nil && isError(args[0].Type())
 		if after == "" || !strings.ContainsRune("sdv", rune(after[0])) && !wraps {
-			return nil, "fmt.Sprintf with a verb other than %s, %d and %v"
+			return nil, errors.New("fmt.Sprintf with a verb other than %s, %d and %v")
 		}
 		if len(args) == 0 {
-			return nil, "fmt.Sprintf whose verbs do not match its arguments"
+			return nil, errors.New("fmt.Sprintf whose verbs do not match its arguments")
 		}
 		if args[0] != nil && isError(args[0].Type()) && l.errorTexts() && after[0] != 'd' && next.width == 0 {
 			next.arg, next.verb = args[0], after[0]
@@ -88,21 +89,21 @@ func (l *lowering) textParts(c *ssa.Call) (parts []textPart, problem string) {
 			continue
 		}
 		if args[0] != nil && isError(args[0].Type()) {
-			return nil, "fmt.Sprintf that writes the " + noMessage
+			return nil, refusal{errors.New("fmt.Sprintf that writes the " + noMessage), errMessage}
 		}
 		if args[0] == nil {
-			return nil, "fmt.Sprintf that writes an interface, such as an error"
+			return nil, errors.New("fmt.Sprintf that writes an interface, such as an error")
 		}
 		if problem := l.verbProblem(after[0], l.resolve(args[0].Type())); problem != "" {
-			return nil, problem
+			return nil, errors.New(problem)
 		}
 		next.arg = args[0]
 		parts, args, rest = append(parts, next), args[1:], after[1:]
 	}
 	if len(args) != 0 {
-		return nil, "fmt.Sprintf whose verbs do not match its arguments"
+		return nil, errors.New("fmt.Sprintf whose verbs do not match its arguments")
 	}
-	return parts, ""
+	return parts, nil
 }
 
 // verbProblem explains why verb writes a value of type t in another way than
@@ -178,9 +179,9 @@ func (l *lowering) formattedText(env bindings, inst ssa.Instruction) (bool, erro
 		return false, nil
 	}
 	parts, problem := l.textParts(c)
-	if problem != "" {
-		err := l.fail(inst, problem)
-		err.message, err.feature = problem, FeatureCall
+	if problem != nil {
+		err := l.fail(inst, problem.Error()).because(problem)
+		err.message, err.feature = problem.Error(), FeatureCall
 		return false, err
 	}
 	if inst != ssa.Instruction(c) {
@@ -202,11 +203,11 @@ func (l *lowering) joinedParts(env bindings, c *ssa.Call, parts []textPart) (*Ex
 		e := &Expr{Op: "const", Type: "string", Value: hex.EncodeToString([]byte(p.literal))}
 		if p.arg != nil {
 			if e = l.value(env, p.arg); e == nil {
-				return nil, l.fail(c, "unresolved argument")
+				return nil, l.unresolvedArgument(c)
 			}
 			if p.verb != 0 {
 				if e = l.errorText(e, p.verb); e == nil {
-					return nil, l.errorFail(c, formatter(c)+" that writes an error whose message is not modeled")
+					return nil, l.errorFail(c, formatter(c)+" that writes an error whose message is not modeled").because(errUnmodeled)
 				}
 				l.p.Erased |= erasedErrorText
 			} else if e.Type != "string" {
@@ -314,5 +315,5 @@ func (l *lowering) hasText(inst ssa.Instruction) bool {
 		return false
 	}
 	_, problem := l.textParts(c)
-	return problem == ""
+	return problem == nil
 }

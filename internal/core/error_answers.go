@@ -775,7 +775,7 @@ func (l *lowering) boxedError(env bindings, inst *ssa.MakeInterface, held types.
 	var e *Expr
 	if l.variants.index(inst.Type(), held) == 0 {
 		if e = l.newError(nil); e == nil {
-			return nil, l.errorFail(inst, noMessage)
+			return nil, l.errorFail(inst, noMessage).because(errMessage)
 		}
 	} else if e = l.variant(inst.Type(), held, x); e == nil {
 		return nil, l.fail(inst, "error made from a value that has no model")
@@ -1157,7 +1157,7 @@ func (l *lowering) errorInstruction(env bindings, inst ssa.Instruction, checks *
 		if a, ok := v.Addr.(*ssa.Alloc); ok && targetOnly(a) {
 			x := l.value(env, v.Val)
 			if x == nil || env[a] == nil || x.Type != env[a].Type {
-				return true, l.fail(v, "unsupported store to the target of errors.As")
+				return true, l.fail(v, "unsupported store to the target of errors.As").because(errStore)
 			}
 			env[a] = x
 			return true, nil
@@ -1197,7 +1197,7 @@ func (l *lowering) errorInstruction(env bindings, inst ssa.Instruction, checks *
 				equal = l.equalErrors(x, y)
 			}
 			if equal == nil {
-				return true, l.fail(v, unknownErrors)
+				return true, l.fail(v, unknownErrors).because(errIdentity)
 			}
 			if env[v] = equal; v.Op == token.NEQ {
 				env[v] = negate(equal)
@@ -1235,7 +1235,7 @@ func (l *lowering) errorQuestion(env bindings, c *ssa.Call) (bool, error) {
 	}
 	e := l.value(env, c.Call.Args[0])
 	if e == nil {
-		return true, l.fail(c, "unresolved argument")
+		return true, l.unresolvedArgument(c)
 	}
 	r := l.p.Records[errorRecord]
 	index := func(of string) int {
@@ -1390,7 +1390,7 @@ func (l *lowering) messageStep(b *ssa.BasicBlock, j int, c *ssa.Call, x *Expr, k
 // holds.
 func (l *lowering) split(cond *Expr, b *ssa.BasicBlock, j int, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
 	if !l.work.charge(1+len(b.Instrs)-j, maxIRSize) {
-		return nil, l.fail(b.Instrs[j], "excessive path expansion")
+		return nil, l.fail(b.Instrs[j], "excessive path expansion").because(errLimit)
 	}
 	return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 		facts := l.facts

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"go/types"
 	"slices"
 	"strings"
@@ -28,7 +29,8 @@ import (
 // the interface that holds them. It returns nil if there are none, or if err, the
 // reason why s was not enough, is not about a field with such an interface.
 func (s *variantSet) apartFromHolders(err error) *variantSet {
-	if s.apart != nil || !strings.Contains(err.Error(), " is not modeled") {
+	var field omittedField
+	if s.apart != nil || !errors.As(err, &field) {
 		return nil
 	}
 	stopped := false
@@ -38,7 +40,7 @@ func (s *variantSet) apartFromHolders(err error) *variantSet {
 			continue
 		}
 		name, _, _ := strings.Cut(strings.TrimPrefix(key, "record:"), "#")
-		stops := strings.Contains(err.Error(), " of type "+name+" is not modeled")
+		stops := field.typ.String() == name
 		for _, t := range held {
 			if s.leadsTo(t, key, map[types.Type]bool{}) {
 				if out.apart == nil {

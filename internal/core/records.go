@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"go/token"
 	"go/types"
 	"slices"
@@ -397,22 +398,22 @@ func (l *lowering) storeField(env bindings, v ssa.Instruction, addr ssa.Value, v
 	if l.p.WritableReceiver {
 		var ok bool
 		if path, ok = l.modelPath(l.p.Inputs[0], receiverPath(addr, l.f.Params[0])); !ok {
-			return l.fail(v, "store to a field that is not modeled")
+			return l.fail(v, "store to a field that is not modeled").because(errors.Join(errStore, errUnmodeled))
 		}
 		t := l.p.Inputs[0]
 		for _, i := range path {
 			fields := l.p.Records[t].Fields
 			if !l.work.charge(len(fields), maxIRSize) {
-				return l.fail(v, "excessive receiver snapshot expansion")
+				return l.fail(v, "excessive receiver snapshot expansion").because(errLimit)
 			}
 			t = fields[i].Type
 		}
 	}
 	if val != nil && len(path) > 0 && l.p.sharedArray(val.Type) {
-		return l.fail(v, "store to an array that a slice in the receiver may share")
+		return l.fail(v, "store to an array that a slice in the receiver may share").because(errStore)
 	}
 	if val == nil || !l.localStore(env, addr, val) {
-		return l.fail(v, "unsupported local storage or address use")
+		return l.localStorage(v)
 	}
 	if len(path) > 0 {
 		store := ReceiverStore{Field: path[0], Value: val}

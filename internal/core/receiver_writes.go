@@ -107,7 +107,7 @@ func (l *lowering) checkReceiverWrites() error {
 		switch v := ref.(type) {
 		case *ssa.FieldAddr:
 			if !localAccesses(v, true) {
-				return l.fail(v, "unsupported receiver field address use")
+				return l.fail(v, "unsupported receiver field address use").because(errBorrow)
 			}
 		case *ssa.UnOp:
 			if v.Op != token.MUL {
@@ -138,7 +138,7 @@ func (l *lowering) checkReceiverWrites() error {
 		}
 		return nil
 	}); c != nil {
-		return l.fail(c, unorderedRead)
+		return l.fail(c, unorderedRead).because(errHandover)
 	}
 	return nil
 }
@@ -301,7 +301,7 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 		}
 		fallthrough
 	default:
-		return fmt.Errorf("unsupported receiver terminator %q", n.Kind)
+		return refusal{fmt.Errorf("unsupported receiver terminator %q", n.Kind), errBorrow}
 	}
 }
 

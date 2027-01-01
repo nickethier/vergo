@@ -75,9 +75,9 @@ func (l *lowering) checkElementOrder() error {
 			}
 			if w.changes(c, r.slice) {
 				if c.Call.IsInvoke() && isError(c.Call.Value.Type()) && !l.errorTexts() && !l.messageOnly(c) {
-					return l.fail(c, noMessage) // A model with messages knows more, see messageMethods.
+					return l.fail(c, noMessage).because(errMessage) // A model with messages knows more, see messageMethods.
 				}
-				return l.fail(c, unorderedElement)
+				return l.fail(c, unorderedElement).because(errHandover)
 			}
 		}
 	}
@@ -130,7 +130,7 @@ func (l *lowering) checkByteArrayOrder() error {
 				at := syntaxAt(l.f.Syntax(), c.Pos())
 				for _, read := range reads[part.X] {
 					if !elementSequenced(read, at, c.Pos(), called) {
-						return l.fail(c, unorderedElement)
+						return l.fail(c, unorderedElement).because(errHandover)
 					}
 				}
 			}

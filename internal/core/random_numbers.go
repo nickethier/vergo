@@ -78,7 +78,7 @@ func (l *lowering) randomNumber(b *ssa.BasicBlock, j int, env bindings, c *ssa.C
 	// without one panics.
 	branch := func(cond, yes, no *Expr, more ...*Expr) (*Node, error) {
 		if !l.work.charge(1+len(b.Instrs)-j, maxIRSize) {
-			return nil, l.fail(c, "excessive path expansion")
+			return nil, l.fail(c, "excessive path expansion").because(errLimit)
 		}
 		return walkBranch(&Node{Checks: *checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 			path[c] = yes
@@ -95,7 +95,7 @@ func (l *lowering) randomNumber(b *ssa.BasicBlock, j int, env bindings, c *ssa.C
 	var limit *Expr
 	if len(c.Call.Args) == 1 {
 		if limit = l.value(env, c.Call.Args[0]); limit == nil || limit.Type != t {
-			return nil, l.fail(c, "unresolved argument")
+			return nil, l.unresolvedArgument(c)
 		}
 	}
 	x, err := l.unknownAnswer(c, name, c.Type())

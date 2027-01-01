@@ -25,7 +25,7 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 		return named, nil
 	}
 	if a.active[f] || len(a.active) >= 32 {
-		return nil, fmt.Errorf("%s: recursive or excessively deep read-only receiver call", f)
+		return nil, refusal{fmt.Errorf("%s: recursive or excessively deep read-only receiver call", f), errLimit}
 	}
 	if f.Pkg == nil || f.Parent() != nil || f.Synthetic != "" {
 		return nil, fmt.Errorf("%s: expected a declared read-only pointer method", f)
@@ -66,7 +66,7 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 			}
 		case *ssa.UnOp:
 			if v.Op != token.MUL {
-				return nil, l.fail(v, "unsupported receiver use")
+				return nil, l.fail(v, "unsupported receiver use").because(errBorrow)
 			}
 		case *ssa.Call:
 			callee, ok := receiverCall(v, recv)
@@ -86,7 +86,7 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 			if nilTest(ref, recv) {
 				continue // Lowering decides whether the receiver can be nil here.
 			}
-			return nil, l.fail(ref, "unsupported receiver use")
+			return nil, l.fail(ref, "unsupported receiver use").because(errBorrow)
 		}
 	}
 	a.completed[f] = named
@@ -220,9 +220,9 @@ func (l *lowering) readOnlyCallError(c *ssa.Call, callee *ssa.Function, err erro
 		detail = l.fail(c, err.Error())
 	}
 	return &instructionError{
-		position: detail.position,
-		code:     "unsupported_callee",
-		message:  fmt.Sprintf("read-only receiver call from %s to %s: %s", l.f, callee, detail.message),
-		feature:  detail.feature,
+		cause: err, position: detail.position,
+		code:    "unsupported_callee",
+		message: fmt.Sprintf("read-only receiver call from %s to %s: %s", l.f, callee, detail.message),
+		feature: detail.feature,
 	}
 }

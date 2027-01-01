@@ -796,7 +796,7 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 			return nil, ok, nil
 		}
 		if len(*v.Referrers()) != 0 {
-			return nil, true, l.fail(a, "value of a type that has no model inside an interface")
+			return nil, true, l.fail(a, "value of a type that has no model inside an interface").because(errInterfaceType)
 		}
 		return nil, true, nil
 	case *ssa.Call:
@@ -819,7 +819,7 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 			if kind, _ := l.heldType(l.resolve(v.Call.Value.Type()), x); kind == 0 {
 				env[v] = l.errorText(x, 'v')
 				if env[v] == nil {
-					return nil, true, l.errorFail(v, noMessage)
+					return nil, true, l.errorFail(v, noMessage).because(errMessage)
 				}
 				return nil, true, nil
 			}
@@ -834,12 +834,12 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		}
 		if kind, _ := l.heldType(l.resolve(v.Call.Value.Type()), x); kind == 0 {
 			if x.Type == errorRecord {
-				return nil, true, l.fail(v, noMessage)
+				return nil, true, l.fail(v, noMessage).because(errMessage)
 			}
 			if other := l.variants.foreign[variantKey(l.resolve(v.Call.Value.Type()))]; other != "" {
 				return nil, true, l.fail(v, "method call on an interface that another package adds a type to, "+other)
 			}
-			return nil, true, l.fail(v, unknownTypes)
+			return nil, true, l.fail(v, unknownTypes).because(errOpenInterface)
 		}
 	}
 	return nil, false, nil
@@ -897,7 +897,7 @@ func (l *lowering) variantAssert(b *ssa.BasicBlock, j int, v *ssa.TypeAssert, en
 		}
 		if !v.CommaOk {
 			if value == nil && len(*v.Referrers()) != 0 {
-				return l.fail(v, "value of a type that has no model inside an interface")
+				return l.fail(v, "value of a type that has no model inside an interface").because(errInterfaceType)
 			}
 			env[v] = value
 			return nil
@@ -928,7 +928,7 @@ func (l *lowering) variantAssert(b *ssa.BasicBlock, j int, v *ssa.TypeAssert, en
 		return nil, bind(env, is)
 	}
 	if !l.work.charge(1+len(b.Instrs)-j, maxIRSize) {
-		return nil, l.fail(v, "excessive path expansion")
+		return nil, l.fail(v, "excessive path expansion").because(errLimit)
 	}
 	cond := kindTest(test, kind)
 	return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
@@ -959,7 +959,7 @@ func (l *lowering) variantDispatch(env bindings, c *ssa.Call) (*ssa.Function, *E
 	}
 	receiver := l.held(x, kind)
 	if receiver == nil {
-		return nil, nil, l.fail(c, "method of a type that has no model inside an interface")
+		return nil, nil, l.fail(c, "method of a type that has no model inside an interface").because(errInterfaceType)
 	}
 	if follow {
 		if !nonNil(l.facts, l.field(receiver, pointerFlag)) {
@@ -970,7 +970,7 @@ func (l *lowering) variantDispatch(env bindings, c *ssa.Call) (*ssa.Function, *E
 	path := types.NewMethodSet(held).Lookup(c.Call.Method.Pkg(), c.Call.Method.Name()).Index()
 	path, ok := l.modelPath(receiver.Type, path[:len(path)-1])
 	if !ok {
-		return nil, nil, l.fail(c, "interface method that a type gets from a field that is not modeled")
+		return nil, nil, l.fail(c, "interface method that a type gets from a field that is not modeled").because(errUnmodeled)
 	}
 	for _, i := range path {
 		receiver = l.field(receiver, i)

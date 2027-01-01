@@ -90,5 +90,5 @@ func returnsReceiverType(sig *types.Signature) bool {
 
 // resultError rejects a pointer result of l.f.
 func (l *lowering) resultError(v *types.Var, reason string) error {
-	return &instructionError{position: l.f.Prog.Fset.PositionFor(v.Pos(), false), code: "unsupported_result", message: fmt.Sprintf("unsupported result %s, %s", v.Type(), reason), feature: FeaturePointer}
+	return &instructionError{position: l.f.Prog.Fset.PositionFor(v.Pos(), false), cause: errResult, code: "unsupported_result", message: fmt.Sprintf("unsupported result %s, %s", v.Type(), reason), feature: FeaturePointer}
 }

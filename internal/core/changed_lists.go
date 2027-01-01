@@ -6,7 +6,6 @@ import (
 	"go/types"
 	"maps"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -368,15 +367,13 @@ func (g *graph) listRoot(f *ssa.Function, args []types.Type, err error) *Program
 	}
 	r := g.errors.sources.reason(obj)
 	owned := g.rule && len(g.errors.sources.ownChanges(obj)) != 0
-	about := func(p string) bool { return strings.Contains(err.Error(), p) }
-	if !r.changed && !(owned && slices.ContainsFunc([]string{"something else may reach", "may have overwritten", "store to "}, about)) {
+	if !r.changed && !(owned && (sharedSlice(err) || hasReason(err, errStale, errStore))) {
 		return nil
 	}
 	// A copy can inline a helper that changes a slice. Skip that work in
 	// scans when the failure concerns an unknown method, a nil comparison,
 	// an unsupported field or a store to one. A rule can supply more context.
-	if !g.rule && (about(unknownTypes) || about(nilSlice) || about("is not modeled") ||
-		about("unsupported local storage or address use") && about(" = ")) {
+	if !g.rule && hasReason(err, errOpenInterface, errNilSlice, errUnmodeled, errStoreAddress) {
 		return nil
 	}
 	if args == nil {

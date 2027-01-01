@@ -157,7 +157,7 @@ func (l *lowering) checkReturned(ret *ssa.Return, v ssa.Value) error {
 		}
 	}
 	if n > 1 {
-		return l.fail(ret, "address of a local struct returned twice")
+		return l.fail(ret, "address of a local struct returned twice").because(errBorrow)
 	}
 	return nil
 }

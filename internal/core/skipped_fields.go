@@ -689,7 +689,7 @@ func (s *skipSet) check(l *lowering) error {
 				if primitive(types.Unalias(f.Type())) != "" {
 					feature = FeatureStruct // The type has a model outside a struct.
 				}
-				err := fail(inst, feature, "field %s of type %s is not modeled", f.Name(), f.Type())
+				err := fail(inst, feature, "field %s of type %s is not modeled", f.Name(), f.Type()).because(omittedField{f.Type()})
 				// Only a literal map type selected this retry. Named types
 				// and aliases keep their original failure.
 				if _, ok := f.Type().(*types.Map); ok {

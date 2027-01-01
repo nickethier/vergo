@@ -306,7 +306,7 @@ func handedPart(t types.Type, outer []types.Type) string {
 		}
 		return "" // See handsOver.
 	case *types.Signature:
-		return "a function"
+		return functionPart
 	}
 	return "a value of type " + t.String()
 }
@@ -393,7 +393,7 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 		return n, true, nil
 	case !nonNil(l.facts, flag):
 		if !l.work.charge(1, maxIRSize) {
-			return nil, true, l.fail(c, "excessive path expansion")
+			return nil, true, l.fail(c, "excessive path expansion").because(errLimit)
 		}
 		n, err = walkBranch(&Node{Checks: *checks, ReceiverStores: stores}, known, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 			if edge == 1 {
@@ -420,8 +420,8 @@ func (l *lowering) exchange(env bindings, c *ssa.Call) error {
 	if !l.unknownHere() {
 		return l.fail(c, "call to code from outside in a function of the standard library")
 	}
-	if why := refusedExchange(c, l.resolve); why != "" {
-		return l.fail(c, why)
+	if why := refusedExchange(c, l.resolve); why != nil {
+		return l.fail(c, why.Error()).because(*why)
 	}
 	if err := l.handsOver(c); err != nil {
 		return err
@@ -444,10 +444,10 @@ func (l *lowering) exchange(env bindings, c *ssa.Call) error {
 			return l.fail(c, "call that hands a function to code from outside, which Vergo does not follow")
 		}
 		if t == "" {
-			return l.fail(c, "unresolved argument")
+			return l.unresolvedArgument(c)
 		}
 		if l.p.hidesMemory(t) {
-			return l.fail(c, handsMemory)
+			return l.fail(c, handsMemory).because(errHandsMemory)
 		}
 	}
 	return nil
@@ -531,7 +531,7 @@ func (l *lowering) timeAnswer(env bindings, c *ssa.Call, checks *[]*Expr) error 
 	t := l.value(env, arg)
 	sub := l.f.Prog.LookupMethod(arg.Type(), c.Call.StaticCallee().Pkg.Pkg, "Sub")
 	if t == nil || sub == nil {
-		return l.fail(c, "unresolved argument")
+		return l.unresolvedArgument(c)
 	}
 	e := &Expr{Type: l.typ(c.Type()), Args: []*Expr{now, t}}
 	if name == "Until" {
@@ -605,7 +605,7 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 	make := func(t types.Type) (*Expr, error) {
 		e := part(l.argument(t))
 		if e == nil || next > maxIRDepth {
-			return nil, l.fail(c, fmt.Sprintf("result of type %s"+outsideResult, t))
+			return nil, l.fail(c, fmt.Sprintf("result of type %s"+outsideResult, t)).because(errOutsideResult)
 		}
 		return e, nil
 	}
@@ -998,19 +998,19 @@ func moreTelling(f *ssa.Function, err, other error) error {
 		if ranges(c) {
 			continue // The code around it says why the iterator has no model.
 		}
-		if why := refusedExchange(c, types.Unalias); why != "" {
-			if strings.Contains(other.Error(), why) {
+		if why := refusedExchange(c, types.Unalias); why != nil {
+			if errors.Is(other, *why) {
 				return other // It also names the calls that lead there.
 			}
-			if strings.Contains(why, "a function") || strings.Contains(why, "a channel") {
+			if why.copied {
 				copied = true // The copy that other is about has something else there.
 				continue
 			}
-			return (&lowering{f: c.Parent()}).fail(c, why)
+			return (&lowering{f: c.Parent()}).fail(c, why.Error()).because(*why)
 		}
 	}
 	var a, b *instructionError
-	if copied || strings.Contains(err.Error(), unknownTypes) || strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
+	if copied || errors.Is(err, errOpenInterface) || errors.Is(other, errHandsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
 		return other
 	}
 	return err
@@ -1027,11 +1027,26 @@ func ranges(c *ssa.Call) bool {
 	})
 }
 
+const functionPart = "a function"
+
+type exchangeFailure struct {
+	result bool
+	what   string
+	copied bool
+}
+
+func (e exchangeFailure) Error() string {
+	if e.result {
+		return "call that gets " + e.what + " from code from outside"
+	}
+	return "call that hands " + e.what + " to code from outside, which could change what it leads to"
+}
+
 // refusedExchange says what a call to unknown code hands over, or gets, that has
 // no model. A type parameter for which resolve has no type can be anything.
-func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
+func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) *exchangeFailure {
 	if logMethod(c.Call.StaticCallee()) {
-		return "" // See logProblem.
+		return nil // See logProblem.
 	}
 	for _, a := range c.Call.Args {
 		t := resolve(a.Type())
@@ -1039,7 +1054,7 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 			continue
 		}
 		if why := handedOver(t); why != "" {
-			return "call that hands " + why + " to code from outside, which could change what it leads to"
+			return &exchangeFailure{what: why, copied: why == functionPart}
 		}
 	}
 	for v := range c.Call.Signature().Results().Variables() {
@@ -1063,10 +1078,11 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 			}
 		}
 		if what != "" {
-			return "call that gets " + what + " from code from outside"
+			_, channel := actual.Underlying().(*types.Chan)
+			return &exchangeFailure{result: true, what: what, copied: channel}
 		}
 	}
-	return ""
+	return nil
 }
 
 // madeFunction reports whether the checked code itself has the code of v, or v

@@ -270,7 +270,7 @@ func (l *lowering) interfaceCall(env bindings, c *ssa.Call, b *ssa.BasicBlock, j
 	// invocation must not hide an escaping store or another helper edge.
 	for _, block := range f.Blocks {
 		if !l.work.charge(len(block.Instrs), maxIRSize) {
-			return nil, l.fail(c, "excessive interface helper work")
+			return nil, l.fail(c, "excessive interface helper work").because(errLimit)
 		}
 		for _, inst := range block.Instrs {
 			switch v := inst.(type) {
