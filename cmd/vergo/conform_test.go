@@ -97,12 +97,9 @@ func TestConformIncomplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	var r sampleReport
-	var sampleErr error
-	err = withVerificationPlatform(checks[0].check.Platform, func() {
-		sampleErr = sampleTarget(root, checks[0], conform.GenerateOptions{Seed: 73, Samples: 2, MaxAttempts: 3, Admit: func(conform.Case) (string, error) { return "outside", nil }}, &r)
-	})
-	if err != nil || !errors.Is(sampleErr, conform.ErrAttempts) || r.Attempts != 3 || r.Discarded["outside"] != 3 || r.Compared != 0 {
-		t.Fatal(err, sampleErr, r)
+	sampleErr := sampleTarget(root, checks[0], conform.GenerateOptions{Seed: 73, Samples: 2, MaxAttempts: 3, Admit: func(conform.Case) (string, error) { return "outside", nil }}, &r)
+	if !errors.Is(sampleErr, conform.ErrAttempts) || r.Attempts != 3 || r.Discarded["outside"] != 3 || r.Compared != 0 {
+		t.Fatal(sampleErr, r)
 	}
 	e := r.Evidence
 	if e.Seed != 73 || e.Generator != conform.GeneratorVersion || e.Build == "" || e.Contract == "" || e.Model != "" {

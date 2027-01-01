@@ -440,6 +440,9 @@ targets:
 }
 
 func TestConformanceTestOnlyDependencyStalesReceipt(t *testing.T) {
+	// Conformance runs on the host even when the caller normally cross-compiles.
+	t.Setenv("GOOS", "js")
+	t.Setenv("GOARCH", "wasm")
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "helper/helper.go", "package helper\nfunc Delta() int { return 1 }\n")
 	writeModuleFile(t, root, "conf/counter.go", counterGo)

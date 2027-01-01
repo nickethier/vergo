@@ -155,7 +155,7 @@ func (r *replayReport) runMachine(root string, pc plannedCheck, data []byte, all
 	if d.Decode(new(any)) != io.EOF || a.Evidence.Generator < 1 {
 		return errors.New("invalid machine artifact")
 	}
-	roots, err := core.LoadRoots(root, pc.target.Package, pc.target.Machine)
+	roots, err := core.LoadRootsFor(root, pc.target.Package, pc.target.Machine, pc.platform())
 	if err != nil {
 		return err
 	}

@@ -8,11 +8,11 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/nickethier/vergo/internal/gotarget"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 )
@@ -56,11 +56,21 @@ func LoadEach(dir, pkg string, names []string) (roots []*Program, errs []error, 
 	return roots, errs, err
 }
 
+// LoadRootsFor uses the same explicit platform as the build evidence.
+func LoadRootsFor(dir, pkg string, names []string, platform gotarget.Platform) ([]*Program, error) {
+	roots, _, err := inspectRootsFor(dir, pkg, names, lowerNext, platform)
+	return roots, err
+}
+
 func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Program, string, error) {
+	return inspectRootsFor(dir, pkg, names, lower, "")
+}
+
+func inspectRootsFor(dir, pkg string, names []string, lower rootLowering, platform gotarget.Platform) ([]*Program, string, error) {
 	if len(names) == 0 {
 		return nil, "load", fmt.Errorf("missing entry point")
 	}
-	cfg := packageConfig(dir)
+	cfg := packageConfigFor(dir, platform)
 	cfg.Mode = packages.LoadAllSyntax
 	ps, err := loadPackages(&cfg, pkg)
 	if err != nil {
@@ -104,7 +114,11 @@ func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Progr
 }
 
 func packageConfig(dir string) packages.Config {
-	return packages.Config{Dir: dir, Env: append(os.Environ(), "GOPACKAGESDRIVER=off")}
+	return packageConfigFor(dir, "")
+}
+
+func packageConfigFor(dir string, platform gotarget.Platform) packages.Config {
+	return packages.Config{Dir: dir, Env: append(platform.Environ(), "GOPACKAGESDRIVER=off")}
 }
 
 func entryFunction(p *ssa.Package, selector string) *ssa.Function {
@@ -629,7 +643,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 		}
 	}
 	p.Variadic = f.Signature.Variadic()
-	if err := p.checkProducts(); err != nil {
+	if err := p.checkProducts(g.errors.sources); err != nil {
 		return nil, fmt.Errorf("%s: %w", f, err)
 	}
 	return p, nil

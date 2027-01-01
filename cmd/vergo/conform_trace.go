@@ -40,9 +40,7 @@ func conformTraces(root string, checks []plannedCheck, receipts *os.Root, oracle
 			r.OracleSHA = o.SHA256
 		}
 		if runErr == nil {
-			if e := withVerificationPlatform(r.Platform, func() { runErr = runTraceTarget(root, pc, opts, &r) }); e != nil {
-				runErr = e
-			}
+			runErr = runTraceTarget(root, pc, opts, &r)
 		}
 		r.samplingProof = pc.samplingStatus(root, receipts, r.Evidence)
 		switch {
@@ -99,7 +97,7 @@ func runTraceTarget(root string, pc plannedCheck, opts conform.TraceOptions, r *
 	if err != nil {
 		return err
 	}
-	roots, err := core.LoadRoots(root, t.Package, t.Machine)
+	roots, err := core.LoadRootsFor(root, t.Package, t.Machine, pc.platform())
 	if err != nil {
 		return err
 	}

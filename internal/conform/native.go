@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/gotarget"
 )
 
 // RunNative builds and executes trusted Go code, including package initializers.
@@ -94,7 +95,7 @@ func prepareNative(ctx context.Context, dir, tmp string, plan Plan, importPath s
 	if err != nil {
 		return nil, err
 	}
-	env := append(os.Environ(), "GOOS="+goos, "GOARCH="+arch)
+	env := gotarget.Platform(plan.Platform).Environ()
 	run := func(wd string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Dir = wd
