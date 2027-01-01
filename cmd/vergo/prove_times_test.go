@@ -116,7 +116,7 @@ func TestInputTimes(t *testing.T) {
 	}
 	root.Adapter = "fuel-step"
 	root.Binders = append(root.Binders, core.RenderBinder{Name: "fuel", Padding: true})
-	contract, err := ruleContract(root, ruleRestrictions{times: true})
+	contract, err := ruleContract(root, ruleRestrictions{times: true}, clockReadings{})
 	if err != nil || !contract.emitted.times || strings.Count(contract.source, "∈ ("+want+")") != 3 || !strings.Contains(contract.source, " →\n  ∃ fuel, ") {
 		t.Fatalf("%v: %s", err, contract.source)
 	}

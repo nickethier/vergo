@@ -205,7 +205,7 @@ func BenchmarkProofSource(b *testing.B) {
 			root := ifaces.Functions[0]
 			b.Run("templates", func(b *testing.B) {
 				for b.Loop() {
-					contract, err := ruleContract(root, ruleRestrictions{}, p.JoinedTexts()...)
+					contract, err := ruleContract(root, ruleRestrictions{}, clockReadings{}, p.JoinedTexts()...)
 					if err != nil {
 						b.Fatal(err)
 					}

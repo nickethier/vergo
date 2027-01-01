@@ -288,6 +288,7 @@ vergo TestChangingObjectRules 36
 vergo TestChecksumRules 200
 vergo TestChoosePivotCLI 25
 vergo TestChoosePivotSourceMutation 28
+vergo TestClockRules 240
 vergo TestCollectedListRules 615
 vergo TestCollectedRules 140
 vergo TestComposedCLI 8

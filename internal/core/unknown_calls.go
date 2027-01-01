@@ -573,6 +573,9 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 	// Until threadWorld, the number only keeps what a path knows about one call
 	// apart from what it knows about the others.
 	key := &Expr{Op: worldOp, Type: "string", ID: l.nextCall()}
+	if timeCall(c.Call.StaticCallee()) != "" {
+		l.stamp(key, c)
+	}
 	if holed {
 		key.Args = []*Expr{{Op: "const", Type: "string"}} // threadWorld does not run.
 	}
@@ -695,6 +698,7 @@ func (p *Program) threadWorld(root bool, done map[*Program]bool) error {
 		base = &Expr{Op: "arg", Type: "string", ID: len(p.Inputs)}
 		p.Inputs = append(p.Inputs, "string")
 	}
+	defer p.sortClock()
 	w := worldThread{p: p, owner: map[*Expr]*Expr{}, number: 1}
 	if p.Step != nil {
 		w.slot = len(p.Slots)
@@ -783,6 +787,7 @@ func (w *worldThread) expr(e, base *Expr) error {
 		e.Args = append(slices.Clone(e.Args), key)
 	}
 	key.ID, key.Args = w.number, []*Expr{base}
+	w.keyed(e, base, w.number)
 	w.number++
 	return nil
 }
@@ -945,11 +950,7 @@ func (p *Program) UnknownCalls() []string {
 // answerTerm renders a key or an answer. w is the term of its argument.
 func (v *view) answerTerm(e *Expr, w string) string {
 	if e.Op == worldOp {
-		var b strings.Builder
-		for _, x := range worldPrefix(e.ID) {
-			fmt.Fprintf(&b, "%d#8 :: ", x)
-		}
-		return par(b.String() + w)
+		return worldTerm(e.ID, w)
 	}
 	if e.Op == timePartOp && v.p.timeAnswers {
 		first, field := e.ID, v.records[timeRecord].projections[0]

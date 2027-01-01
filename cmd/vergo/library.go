@@ -151,7 +151,7 @@ func moduleLibraries() libraries {
 			continue
 		}
 		root := interfaces.Functions[0]
-		contract, err := ruleContract(root, ruleRestrictions{}, p.JoinedTexts()...)
+		contract, err := ruleContract(root, ruleRestrictions{}, clockReadings{}, p.JoinedTexts()...)
 		if err != nil {
 			continue
 		}

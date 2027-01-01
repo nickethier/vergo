@@ -609,7 +609,7 @@ Vergo cannot know what `Get` does, so the model lets it return any `int` with an
 - It changes nothing that the checked code uses.
 - An interface or function in the input of a rule is not nil. If your code leaves one out, as in `Service{}`, a call still counts as a panic.
 
-`time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract. `os.Getenv` and `os.LookupEnv` return any text, and any Boolean with it. Two reads of one variable can differ, because other code can change it in between. The model does not know that `os.LookupEnv` returns an empty text for a missing variable.
+`time.Now()` works the same way: each call returns any time, also an earlier one than the last call. Only if Vergo finds no proof that way, it tries again and [assumes a steady clock](rules.md#a-steady-clock). `time.Since(t)` and `time.Until(t)` ask for the time and subtract. `os.Getenv` and `os.LookupEnv` return any text, and any Boolean with it. Two reads of one variable can differ, because other code can change it in between. The model does not know that `os.LookupEnv` returns an empty text for a missing variable.
 
 In a rule, the functions of `math/rand` and `math/rand/v2` that return a number, such as `rand.IntN(n)`, `rand.N(d)` and `rand.Float64()`, return any number in the range that Go documents, a new one for each call. They panic if `n` is not positive. The report names this assumption. The methods of a `*rand.Rand`, `rand.Perm` and `rand.Shuffle` are rejected.
 
