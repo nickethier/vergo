@@ -1,6 +1,50 @@
 # Testing and CI Strategy
 
-Vergo's test suite is organized into four tiers so day-to-day milestone work does not depend on expanding external repositories like `bbolt` and PR feedback stays fast across supported Go releases.
+Vergo's test suite is organized into four tiers so day-to-day milestone work does not depend on expanding external repositories like `bbolt`.
+
+CI does not run on pull requests. It runs on main after each merge, every night and before a release. Whoever merges a pull request runs the tests that fit the change first.
+
+## Before you merge
+
+1. Merge the current `main` into your branch locally. Then build, vet and test that result, because two changes that pass alone can break each other:
+
+   ```sh
+   go build ./... ./pkg/... && go vet ./... ./pkg/... && python3 scripts/check-docs.py
+   ```
+
+2. Run what the change needs. If it fits several rows, do all of them.
+
+   | Change | Run |
+   |---|---|
+   | Documentation, website | Nothing more. For the website, also `go test ./cmd/vergo -run Site` |
+   | Commands, reports | All tests of the packages you touched, and the tests in `cmd/vergo` that cover the command |
+   | Quint side | The tests of the packages you touched, with Quint and `VERGO_REQUIRE_QUINT=1` |
+   | Prover, proof libraries | The rule tests of that feature, with Lean, and `go run ./internal/rulebench -native -run REGEXP` for the benchmark rules it should affect |
+   | Compiler, models, contracts | The conformance suite and rule tests of the feature, with Lean, and the tests of `internal/core`. Compare the [frozen models](#tier-4--live-stdlib-proofs--real-world-corpus). [Hunt](#hunt-for-wrong-models) in the folders of `internal/hunt/testdata` near the feature, and in about 20 functions of your own that combine it with copies of structs, closures and helpers |
+   | `stdlib/` | `go build -o /tmp/vergo ./cmd/vergo && sh scripts/verify-stdlib.sh /tmp/vergo` |
+   | Workflows, release scripts | The changed workflow, started on your branch |
+
+   For the compiler, the prover and contracts, also have a second agent try to make Vergo prove a false rule.
+
+3. Fill in the Verification section of the pull request: the commit you tested, each command with its result, and what you did not run. Never write down a command that you did not run. After a later push, test again and update it.
+
+To run everything on a branch, start **Vergo CI** there with `gh workflow run verify.yml --ref BRANCH`. That is for large changes. Runners are scarce, and nobody has to wait for it.
+
+## Failures on main
+
+`.github/workflows/main-failures.yml` opens an issue with the label [`main-failure`](https://github.com/nickethier/vergo/issues?q=is%3Aissue+is%3Aopen+label%3Amain-failure) when a workflow fails on main, including the nightly run and the hunt. There is one issue for each failed job and step. If it is open already, the new run becomes a comment. It lists the merges since the last run that passed.
+
+To handle one:
+
+1. Assign the issue to yourself, or comment that you are on it, so that nobody does it twice.
+2. Repeat the failure on the newest main, with only the failed test. If it passes there, run it several times to see if it is unstable.
+3. Find the cause: run that test on each listed merge.
+4. Fix it, or revert the merge if the fix takes more than about two hours. Revert first if main does not build or if Vergo may prove a false rule.
+5. Close the issue from the pull request with the fix. Say in it what caused the failure.
+
+- **A later run that passes is no reason to close an issue.** The hunt tries other functions each time, and the coverage run compares only with the page before it. Add a function that the hunt found to `internal/hunt/testdata/found`.
+- **Never skip or weaken a test to get a green run.** An unstable test keeps its issue until it is stable.
+- **An open issue blocks a release.** The [release workflow](releasing.md) checks for them.
 
 ## Supported Go Releases
 
@@ -15,7 +59,7 @@ Vergo supports the **two latest major Go releases** (`N-1` and `N`), currently *
 
 ### Tier 1 — Fast Compiler & Semantics (No Lean)
 
-Runs on **both** `1.26.12` and `1.27.5` on every PR (`fast` job in `.github/workflows/verify.yml`):
+Runs on **both** `1.26.12` and `1.27.5` on main (`fast` job in `.github/workflows/verify.yml`):
 
 ```sh
 go mod verify
@@ -29,7 +73,7 @@ Covers SSA lowering, validation, effect classification, render-plan derivation, 
 
 ### Tier 2 — Core Lean Verification & Capability Conformance
 
-The self-verification runs on **both** `1.26.12` and `1.27.5` on every PR (`self-verify` job in `.github/workflows/verify.yml`). The tests run on **`1.27.5`** on every PR (`core` job) and on **`1.26.12`** every night (`core` job in `.github/workflows/nightly.yml`):
+The self-verification runs on **both** `1.26.12` and `1.27.5` on main (`self-verify` job in `.github/workflows/verify.yml`). The tests run on **`1.27.5`** on main (`core` job) and on **`1.26.12`** every night (`core` job in `.github/workflows/nightly.yml`):
 
 ```sh
 go run ./cmd/vergo verify
@@ -64,9 +108,9 @@ Before the first such run on a machine, run `quint verify` once by itself. It do
 
 A new test joins a shard automatically. The `core-complete` job then fails unless every test ran exactly once across the shards. `internal/citest/seconds.txt` holds rough durations that keep the shards even. Update it from the times in the CI log when one shard runs much longer than the others, and give a new test of a minute or more its own line. A test requires the lines to be sorted by name.
 
-Most of the time goes to Lean, and most changes leave most Lean files as they were. So every test still runs, but Lean does not check the same input twice: `internal/leancache` returns the result of the last run on `main`, or of an earlier run of the same PR. An input is the Lean version, the arguments, the source and every compiled module next to it, so a change that alters any of these runs Lean. The nightly run starts without earlier results and checks everything. It catches what a remembered result can hide, such as a proof that only just fits the time limit. [Releasing](releasing.md) needs a nightly run that passes on the same commit. The coverage workflow reuses its own results in the same way. The end of each shard's log says how many results it reused.
+Most of the time goes to Lean, and most changes leave most Lean files as they were. So every test still runs, but Lean does not check the same input twice: `internal/leancache` returns the result of the last run on `main`, or of an earlier run on the same branch. An input is the Lean version, the arguments, the source and every compiled module next to it, so a change that alters any of these runs Lean. The nightly run starts without earlier results and checks everything. It catches what a remembered result can hide, such as a proof that only just fits the time limit. [Releasing](releasing.md) needs a nightly run that passes on the same commit. The coverage workflow reuses its own results in the same way. The end of each shard's log says how many results it reused.
 
-A proof that fails only on the older release shows up in the nightly run, not on the PR. To check a PR that touches release-specific code, start **Vergo Nightly** on its branch from the Actions tab.
+A proof that fails only on the older release shows up in the nightly run, not in Vergo CI. To check a change to release-specific code, start **Vergo Nightly** on its branch from the Actions tab.
 
 Includes Vergo self-verification, core Lean agreement tests, and the **Capability Conformance Suite** (`TestConformance` in `cmd/vergo/conformance_test.go`).
 
@@ -74,7 +118,7 @@ Includes Vergo self-verification, core Lean agreement tests, and the **Capabilit
 
 - Seed corpora for `FuzzIntegerEvalDifferential` and `FuzzLoadValidateRender` (`internal/core/fuzz_test.go`) run on every `go test`.
 - Continuous fuzzing (`-fuzztime=30s` per target) runs in `.github/workflows/nightly.yml`.
-- `internal/hunt` looks for wrong models: accepted functions whose model returns something else than compiled Go, so that Vergo could prove a false rule. The `hunt` job runs it for half an hour every night on new random functions. See [Hunt for wrong models](#hunt-for-wrong-models).
+- `internal/hunt` looks for wrong models: accepted functions whose model returns something else than compiled Go, so that Vergo could prove a false rule. **Vergo Hunt** (`.github/workflows/hunt.yml`) runs it for half an hour on new random functions, five times a day and in the nightly run. See [Hunt for wrong models](#hunt-for-wrong-models).
 
 ```sh
 go test ./internal/core -run=^$ -fuzz=^FuzzIntegerEvalDifferential$ -fuzztime=30s
@@ -102,15 +146,15 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
 
 - **Proofs about Go's own library** are in [`stdlib/`](../stdlib/README.md). `scripts/verify-stdlib.sh` checks all of them for one Go release. Tests that change the source or a proof and require Lean to notice have the build tag `stdlib` in `cmd/vergo/`.
   - Both run every night on **both** Go releases (`.github/workflows/stdlib.yml`, which `nightly.yml` calls). [Releasing](releasing.md) needs a nightly run that passes on the same commit, so these proofs gate every release.
-  - A PR runs them on **latest Go (`1.27.5`)** only if it changes `stdlib/` or `internal/contracts/`. A change to the prover or the translation can therefore break one and still merge. The nightly run then fails. To check such a PR first, start **Go library proofs** on its branch from the Actions tab.
-  - Every PR checks that `stdlib/vergo.yaml` lists every proof (`TestStdlibManifest`).
+  - A change to the prover or the translation can break one and still merge. The nightly run then fails. To check a change first, start **Go library proofs** on its branch from the Actions tab.
+  - Vergo CI checks that `stdlib/vergo.yaml` lists every proof (`TestStdlibManifest`).
   - Local full replay: `sh scripts/verify.sh`. Only the tagged tests: `go run ./internal/citest -tags stdlib -only-tagged`.
 - **Frozen `bbolt` benchmark** (57 targets / 114 checks) and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
-- **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](history/research/m3/README.md).
+- **Frozen M3 and M6 models** run on main (`frozen-models` job) and nightly. Locally: `export GOTOOLCHAIN=go1.26.12; go build -o /tmp/vergo ./cmd/vergo && python3 -B research/m6/compare.py /tmp/vergo`. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](history/research/m3/README.md).
 
 ## The GitHub Action
 
-`.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the modules in `testdata/action`: one whose rules hold, one with a broken rule and one whose code differs from its Quint model. It runs when the action or something it depends on changes. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
+`.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the modules in `testdata/action`: one whose rules hold, one with a broken rule and one whose code differs from its Quint model. It runs on main after each merge. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
 
 ## macOS
 
@@ -134,7 +178,7 @@ Four pages are generated. The **Vergo Coverage** workflow (`.github/workflows/co
 | [Rule coverage](rule-coverage.md) | `go run ./internal/rulebench` | Lean |
 | [History index](history/README.md) | not generated | |
 
-The two benchmarks print their page, so you can measure a local change without editing it. On a pull request, CI checks the outcomes of the language probes and that every benchmark rule is listed, but proves none of the benchmark rules. A rule that Vergo no longer settles therefore shows up after the merge: the refresh still commits the new page, then fails and names the rule. It also fails if Vergo proves a rule that is false.
+The two benchmarks print their page, so you can measure a local change without editing it. Vergo CI checks the outcomes of the language probes and that every benchmark rule is listed, but proves none of the benchmark rules. A rule that Vergo no longer settles therefore shows up after the merge: the refresh still commits the new page, then fails and names the rule. It also fails if Vergo proves a rule that is false.
 
 Both benchmarks build Vergo with the `go.work` in the checkout being measured. For a revision without that file they set `GOWORK=off`. A workspace set by the caller or found in a parent directory cannot substitute a different library.
 
