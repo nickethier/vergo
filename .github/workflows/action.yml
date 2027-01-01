@@ -2,37 +2,16 @@ name: Vergo Action
 
 # Run the action from this checkout, the way another repository would.
 on:
-  pull_request:
-    paths:
-      - action.yml
-      - comment/**
-      - internal/action/**
-      - internal/rulename/**
-      - internal/core/**
-      - internal/install/**
-      - internal/lean/**
-      - internal/manifest/**
-      - internal/quint/release/**
-      - internal/try/**
-      - cmd/vergo/prove*.go
-      - cmd/vergo/*.lean
-      - cmd/vergo/setup.go
-      - cmd/vergo/verify*.go
-      - pkg/**
-      - testdata/action/**
-      - lean-toolchain
-      - go.mod
-      - go.work
-      - .github/workflows/action.yml
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref != 'refs/heads/main' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:

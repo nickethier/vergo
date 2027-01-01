@@ -11,7 +11,7 @@ Start with `scan`, which suggests a rule, and `try`, which looks for an input th
 | `vergo try` | Look for inputs that break them, without Lean. Also for code that Vergo cannot model | [Rules in Go](rules.md) |
 | `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
 | `vergo setup` | Install Lean, build the proof library and write a skill for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
-| `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there. Exits 1 without Lean only with `-require-lean` | |
+| `vergo doctor` | Check your Go, Lean and module setup, and whether Quint, goint and Java are there. Exits 1 without Lean only with `-require-lean` | |
 | `vergo version` | Show the installed version | |
 
 ## Scalar proofs
@@ -70,7 +70,7 @@ Start with the [distributed systems overview](quint-messages.md). The [Quint tes
 | `vergo hunt -target ID` | [Search longer](quint-testing.md#search-for-longer) for bugs that `verify` misses |
 | `vergo shrink` | Find fewer steps that fail in the same way |
 | `vergo regress` | Keep reviewed traces as regression tests, and update them after a change of the model |
-| `vergo temporal` | Look into temporal properties with TLC |
+| `vergo temporal` | Look into temporal properties |
 
 ### Work on one function without vergo.yaml
 

@@ -91,3 +91,47 @@ func TestSealedInterfaceBoundary(t *testing.T) {
 		}
 	}
 }
+
+// Even a package with no probes can add an implementation. A full scan must
+// keep that package and a partial scan must still look outside its roots.
+func TestScanEmbeddedInterfaceInSibling(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"go.mod": "module example.com/store\n\ngo 1.26\n",
+		"store.go": `package store
+type Fee interface { Amount() int64; isFee() }
+type fee struct{}
+func (fee) Amount() int64 { return 1 }
+func (fee) isFee() {}
+func Price(f Fee) int64 { return f.Amount() }
+`,
+		"local/local.go": `//go:build extra
+
+package local
+import "example.com/store"
+type Other struct { store.Fee }
+`,
+	})
+	check := func(pattern string, trusted bool) {
+		t.Helper()
+		r, err := core.Discover(dir, pattern)
+		if err != nil || r.Stats.LoadErrors != 0 {
+			t.Fatalf("%s: %+v, %v", pattern, r, err)
+		}
+		for _, p := range r.Packages {
+			for _, s := range p.Symbols {
+				if s.Selector == "Price" {
+					if s.TrustedInterfaces != trusted {
+						t.Errorf("%s: expected trusted interfaces %t, got %+v", pattern, trusted, s)
+					}
+					return
+				}
+			}
+		}
+		t.Fatal("missing Price")
+	}
+	t.Setenv("GOFLAGS", "")
+	check("./...", true)
+	t.Setenv("GOFLAGS", "-tags=extra")
+	check("./...", false)
+	check(".", false)
+}

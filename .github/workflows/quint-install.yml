@@ -13,6 +13,7 @@ on:
       - internal/install/**
       - internal/quint/release/**
       - pkg/shared/quint/quint.go
+      - pkg/shared/quint/goint.go
       - examples/models/deadline/**
       - cmd/vergo/setup*.go
 
@@ -55,5 +56,5 @@ jobs:
       - name: Check the platform
         run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
 
-      - name: Install Quint and run the starter
+      - name: Install Quint and goint and run the starter
         run: sh .github/workflows/try-quint-starter.sh

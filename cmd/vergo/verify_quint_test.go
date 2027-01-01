@@ -23,6 +23,24 @@ func requireQuint(t *testing.T) {
 	}
 }
 
+// requireBackend skips the test without the engine for bounded checks.
+func requireBackend(t *testing.T, backend string) {
+	t.Helper()
+	requireQuint(t)
+	if backend == quint.BackendApalache {
+		if _, err := exec.LookPath("java"); err != nil {
+			t.Skip("Apalache needs Java")
+		}
+		return
+	}
+	if _, err := quint.ResolveGoint(); err != nil {
+		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
+			t.Fatalf("goint required: %v", err)
+		}
+		t.Skipf("goint unavailable: %v", err)
+	}
+}
+
 func writeModuleFile(t *testing.T, root, name, data string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(name))
@@ -175,14 +193,7 @@ targets:
 }
 
 func TestVerifyQuintBMCModes(t *testing.T) {
-	requireQuint(t)
-	if _, err := exec.LookPath("java"); err != nil {
-		t.Skip("Apalache needs Java")
-	}
-	root := newMultiEngineModule(t)
-	writeModuleFile(t, root, "spec/base.qnt", baseQnt)
-	writeModuleFile(t, root, "spec/main.qnt", mainQnt)
-	writeModuleFile(t, root, "vergo.yaml", `version: 1
+	const config = `version: 1
 targets:
   - name: both-good
     engine: quint
@@ -194,10 +205,46 @@ targets:
     samples: 20
     max_steps: 6
     bmc_max_steps: 3
-`)
-	r := checkReport(t, moduleJSON(t, "", "verify"))
-	if c := r.Checks[0]; c.Status != "checked_bounded" || c.ClaimTier != "checked_bounded" || !strings.Contains(string(c.Report), `"bmc"`) {
-		t.Fatalf("both = %+v %s", c, c.Report)
+    bmc_backend: `
+	for _, backend := range []string{quint.BackendGoint, quint.BackendApalache} {
+		t.Run(backend, func(t *testing.T) {
+			requireBackend(t, backend)
+			root := newMultiEngineModule(t)
+			writeModuleFile(t, root, "spec/base.qnt", baseQnt)
+			writeModuleFile(t, root, "spec/main.qnt", mainQnt)
+			writeModuleFile(t, root, "vergo.yaml", config+backend+"\n")
+			r := checkReport(t, moduleJSON(t, "", "verify"))
+			if c := r.Checks[0]; c.Status != "checked_bounded" || c.ClaimTier != "checked_bounded" || !strings.Contains(string(c.Report), `"backend":"`+backend+`"`) {
+				t.Fatalf("both = %+v %s", c, c.Report)
+			}
+			if backend == quint.BackendApalache {
+				return
+			}
+			// Evidence of one engine says nothing about the other's.
+			writeModuleFile(t, root, "vergo.yaml", config+"apalache\n")
+			if c := checkReport(t, moduleJSON(t, "evidence_incomplete", "status")).Checks[0]; c.Freshness != "stale" {
+				t.Errorf("after a change of the engine: %+v", c)
+			}
+			writeModuleFile(t, root, "vergo.yaml", config+"goint\n")
+			moduleJSON(t, "", "status")
+			// goint takes no part in simulations, and nothing replaces it.
+			t.Setenv("VERGO_GOINT_BIN", filepath.Join(root, "missing-goint"))
+			if c := checkReport(t, moduleJSON(t, "verification_failed", "verify")).Checks[0]; c.ErrorCode != "tool_missing" || !strings.Contains(c.Error, "VERGO_GOINT_BIN") {
+				t.Errorf("without goint: %+v", c)
+			}
+			writeModuleFile(t, root, "vergo.yaml", strings.Replace(strings.Split(config, "    bmc_max_steps")[0], "mode: both", "mode: sim", 1))
+			moduleJSON(t, "", "verify")
+		})
+	}
+}
+
+func TestVerifyModelWithoutSteps(t *testing.T) {
+	requireBackend(t, quint.BackendGoint)
+	root := newMultiEngineModule(t)
+	writeModuleFile(t, root, "stuck.qnt", "module stuck {\n  var x: int\n  action init = x' = 0\n  action step = all { x > 0, x' = x }\n  val good = x == 0\n}\n")
+	writeModuleFile(t, root, "vergo.yaml", "version: 1\ntargets:\n  - {name: stuck, engine: quint, mode: bmc, spec: stuck.qnt, module: stuck, invariant: good}\n")
+	if c := checkReport(t, moduleJSON(t, "verification_failed", "verify")).Checks[0]; c.Status != "vacuous_spec" || !strings.Contains(c.Error, "never takes a step") {
+		t.Errorf("%+v", c)
 	}
 }
 
@@ -210,7 +257,7 @@ func TestDoctorReportsQuint(t *testing.T) {
 	if err := json.Unmarshal(moduleJSON(t, "", "doctor"), &info); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"quint", "apalache_java21"} {
+	for _, key := range []string{"quint", "goint", "apalache_java21"} {
 		if info[key] == "" {
 			t.Fatalf("doctor lacks %s: %v", key, info)
 		}

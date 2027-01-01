@@ -1,0 +1,148 @@
+# Modular contracts
+
+MC0 ([#423](https://github.com/nickethier/vergo/issues/423)) defines the
+[frontend records](../internal/modcontract/model.go), target resolution and
+[quota fixtures](../internal/modcontract/fixtures_test.go) for
+[discussion #384](https://github.com/nickethier/vergo/discussions/384).
+MC1 adds the [marker package](../pkg/contract/contract.go) and experimental
+[external discovery](../internal/modcontract/external.go). There is no change
+to production verification. The markers do no runtime checking. Import
+`github.com/nickethier/vergo/pkg/contract` in a test file only for this form.
+It belongs to the small `pkg` module, so a project that writes contracts does
+not require the vergo command.
+
+Use Load to resolve the selected caller packages and load their module
+dependencies with tests. External with LowerPredicate checks clauses on
+bool, uint8 and uint64 values. The expression subset includes comparisons,
+addition, subtraction, logical operators and direct parameter references.
+Both operands must be pure and total. Unsupported target types can resolve
+by identity yet fail predicate lowering. Build constraints select which
+declarations exist. Loading fails for broken selected builds, including
+a visible declaration whose target is excluded.
+
+## Which function owns a contract?
+
+In a test file, put the context first, then the input parameters and finally
+the return values. These are alternative declarations for the same target.
+
+```go
+func ContractRemaining(c contract.C, limit, used, result uint64) {
+    c.Requires(used <= limit)
+    c.Ensures(result == limit-used)
+}
+
+func ContractQuotaBalance(c contract.C, limit, used, result uint64) {
+    c.For(quota.Remaining)
+    c.Requires(used <= limit)
+    c.Ensures(result == limit-used)
+}
+```
+
+The first belongs in package quota. The second can live in a package
+importing quota. The suffix is a description when a target is supplied.
+
+1. MC1 finds package functions beginning with Contract and taking the exact
+   marker context. Leave unrelated helpers and Rule selection alone. Use
+   ContractF for F, without a separator. Bare Contract requires an explicit target.
+2. Recognize a single leading c.For by method and parameter identity. Pass
+   the resolved function to [Resolve](../internal/modcontract/bind.go).
+   Explicit selection wins even if QuotaBalance exists. An invalid, repeated,
+   late or unresolved selection is an error before lookup. Never pass nil
+   for an attempted binding. Only omission enables exact package-scope
+   suffix lookup, including unexported names in the same package.
+3. Accept statically identified functions irrespective of naming or package.
+   Resolve imported names by object identity and method expressions such as
+   (*Account).Withdraw with the receiver in first input position. Bind the
+   declared method directly. Reject implicit receiver adjustments until
+   modeled. Require concrete instances for generic signatures and preserve
+   type arguments. A variadic parameter occupies one slice slot. Reject
+   dynamic values and bound receivers without a unique modeled target.
+4. Match positions with types.Identical in a shared type universe. Names
+   may differ and production results may be unnamed. Reconcile test variants
+   with the production package before indexing. No target may acquire two
+   owners, including via an import alias, another package or inline clauses.
+   A resolved name alone supplies no evidence about an external dependency.
+   Keep unavailable bodies and unsupported signatures visible as gaps.
+
+## Inline declarations
+
+MC2 binds [inline clauses](../internal/modcontract/inline.go) to their enclosing function.
+For example, a production function may have this form.
+
+```go
+func Remaining(limit, used uint64) (result uint64) {
+    if contract.Spec {
+        var c contract.C
+        c.Requires(used <= limit)
+        c.Ensures(result == limit-used)
+    }
+    return limit - used
+}
+```
+
+Use one form per target. The block must come first and all results must
+be named. The [compiler experiment](../internal/modcontract/testdata/compiler/README.md)
+found unchanged ordinary code generation and changed coverage instrumentation
+for the measured functions and callers on Go 1.26.12 and 1.27.5.
+
+Use a constant-false
+guard and a zero-sized context. Reject c.For there. Reuse MC1 validation
+before SSA construction. Reject mutation, go, defer, branches, aliases of
+markers, context escape and unsupported calls. Preserve source positions.
+Check both callee and caller code generation against unannotated builds.
+
+## Shared handoff
+
+- MC1 and MC2 lower to ordered, labeled clauses. Requires sees entry inputs
+  only. Ensures sees entry inputs and final results. Check arity, purity,
+  totality and sorts before Collect. Collect rejects malformed records,
+  duplicate owners and cycles in supplied specification dependencies.
+  Missing groups mean true. Require at least one clause. Report domain
+  viability as witnessed, empty or unknown independently of proof success.
+- MC3 builds an inventory under an independently selected package set,
+  platform, tags and test scope. Load contract declarations even when test
+  callers are excluded. Identify a source call by build, caller, position
+  and zero-based lexical ordinal. Keep its callee and path for each lowered
+  occurrence. Ordinal does not specify execution order. Reconcile by source
+  and local Expr.Site with Node.Checks. Surface unsupported calls, unresolved
+  dispatch and external boundaries. An inventory with gaps cannot certify
+  complete coverage.
+- MC4 and MC5 extend [L2](design/logical-verification.md#l2-generation). Start with pure,
+  total, acyclic single-result Bool, BV8 and BV64 programs. Generate predicate
+  safety, implementation and caller roots. Require normal completion on the
+  domain even for Requires alone. Reject unsupported paths and resource
+  exhaustion. For every reached call after argument evaluation, prove each
+  requirement under the caller domain and current path, even on executions
+  that later panic. No caller declaration means an unrestricted entry.
+- MC6 may use a summary only with a checked instantiation of the implementation
+  theorem and the site proofs. Retain separate occurrences of shared IDs.
+  Use logic.NewClosure for dependency order and Plan.Validate for independent
+  regeneration as L2 expands. A dependency grants no assumption. Require
+  audited Lean evidence for the full closure under the [engine policy](design/logical-verification.md).
+  Keep pilot output separate from production receipts.
+- Follow the ruleRestrictions pattern in cmd/vergo/prove.go from #387 and
+  #420. Derive disclosures from the ordered premises actually emitted.
+  Never import retry restrictions or suggested safety conditions as declared
+  preconditions. MC9 operation safety and MC10 advisory inference remain
+  separate from the reviewed domain.
+
+## Acceptance cases
+
+Each of Remaining and Left needs a safety check for each clause and an
+implementation root. Both take two BV64 inputs and return BV64. The
+requirements are safe on all inputs and guarantees on valid returns.
+Under the guard used <= limit, prove CanAllocate and the first Allocate
+call. Use the checked result and requested <= remaining to establish
+that the second addition fits and the next call is valid. Left relies
+on its declared domain. Guarded must discharge that domain to use Left.
+
+The fixture table pins nine caller occurrences with paths. Five require
+proofs and four require native replay. Record the caller inputs, evaluated
+arguments, failed clause and exact site. Available(0,1), Reversed(0,1)
+and Discard(0,1) reach Remaining(0,1). Swapped(1,0) reaches the same bad
+arguments. The native return alone cannot establish a discarded call.
+MC5 must observe execution and reject dropped sites, wrong paths, stale
+evidence and missing dependencies. Unconfirmed witnesses remain unresolved.
+
+Run the fixture and declaration checks with
+`go test ./internal/modcontract ./internal/modcontract/testdata/quota`.
