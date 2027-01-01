@@ -366,6 +366,18 @@ The [review gate](../../internal/proofbench/service/review.go) binds the exact b
 
 Both loops read only a nonempty suffix and strictly decrease its length on every continuing step. The Lean kernel checks the universal theorems and concrete equalities. Each feature's `checked` theorem and the shared slice theorem undergo the existing axiom audit.
 
+### N5 structured storage
+
+The [storage model](../../internal/structured/view.go) associates views with an explicit allocation, offset, length and capacity. Copying an array creates independent storage. Copying a slice keeps the backing identity. Bounds and writable locations are checked before a transition. The symbolic receiver model checks each of the three Withdraw exits, including preservation of untouched fields. Range obligations cover non-nil storage, physical bounds and non-wrapping arithmetic at both 32 and 64 bits.
+
+The shop controls compare 9 State and 81 Withdraw cases with compiled Go, the core interpreter and audited Lean. These are finite comparisons. Overlap and array copy tests exercise the view model directly. The implementation covers flat layouts and the reviewed receiver paths. Arbitrary heaps, pointer graphs and general source lowering stay outside the scalar receipt boundary.
+
+### N6 read-only range induction
+
+The [induction checker](../../internal/induction/plan.go) reconstructs two exact core programs. Sum preserves the accumulator plus the unread suffix sum modulo 2^64. Contains preserves membership across misses and proves a hit on early return, with Go string equality over bytes. Every continuing edge reduces the number of unread elements by one. Only a single read-only slice is admitted. Mutations, alias inputs, reordered phases, missing frame dependencies and alternate exits fail closed.
+
+A successful schema check leaves three range obligations and the matching pinned Lean theorem to discharge. No arbitrary invariant synthesis or scalar receipt is implied. Tests cover 32-bit and 64-bit patterns, plus 24 Sum and 120 Contains observations across compiled Go, interpreted IR and audited Lean.
+
 ### Coverage and costs
 
 Run on linux/amd64 with Lean 4.22.0. Setting the flag makes a missing Lean installation an error. With Lean on PATH the comparison also runs in the normal suite.
@@ -426,3 +438,9 @@ After cheaper proof paths, [bitproof](../../internal/bitproof/blast.go) translat
 Bounds are 512 input bits, 4096 nodes and 2^20 work units. Exhaustion yields no proof. Exact Lean replay excludes v4. Both mode still requires a separate Lean proof. The small-domain tests compare 18 operations on every byte pair. For XOR involution, sample checker medians were 15.58 µs for 608 payload bytes at 8 bits and 111.01 µs for 4640 at 64 bits, plus 58 bytes of framing in each case.
 
 With N1 through N4, 10 of 661 shop rules lower. Seven check, two remain unknown and one has a model witness. The remaining 651 are blocked before search. Five scalar controls check and one has a witness. These are experimental results without production proof credit.
+
+## Scalar rollout boundary
+
+The opt-in scalar path requires an explicit policy. Native checks Go derivations, Lean checks independently, both requires the two checks and replay requires the exact derivation. Missing evidence leaves the plan unresolved. The regular verification and status commands never consume scalar receipts. Only freshly checked complete plans produce scalar records. The receipt includes a hash of the running checker executable, the Go test graph, target and toolchain, selection, semantic manifest, ordered roots, claim identities and origins, policy, artifact identities and applicable Lean environment and audit. Claim IDs cover assumptions and dependencies. Persist no witness as a success. A false source verdict requires an explicit trusted Go execution on an unconditional root.
+
+A process-local analysis session may retain immutable plans, keyed by the current test graph, absolute selection, target and reviewed contract bytes. Each call must enumerate current inputs before and after checking, reject drift, recheck every candidate with the current policy and preserve all roots and origins. Never deserialize a cached plan from an untrusted directory. A change to an imported package invalidates each selecting plan that uses it. The artifact cache still operates at individual obligation granularity.

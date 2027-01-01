@@ -1,6 +1,6 @@
 # Vergo commands
 
-Start with `scan`, which suggests a rule, and `try`, which looks for an input that breaks it. Neither needs more than Go. Only `verify` needs Lean, and only for proofs. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one. To watch a check on a small program first, run the [refund example](../examples/rules/refund) or the [deadline example](../examples/models/deadline).
+Start with `scan`, which suggests a rule, and `try`, which looks for an input that breaks it. Neither needs more than Go. The standard proof path uses Lean. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one. To watch a check on a small program first, run the [refund example](../examples/rules/refund) or the [deadline example](../examples/models/deadline).
 
 ## Everyday commands
 
@@ -13,6 +13,21 @@ Start with `scan`, which suggests a rule, and `try`, which looks for an input th
 | `vergo setup` | Install Lean, build the proof library and write a skill for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
 | `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there. Exits 1 without Lean only with `-require-lean` | |
 | `vergo version` | Show the installed version | |
+
+## Scalar proofs
+
+Use `vergo prove -policy native -run '^RuleInverse$' ./pkg` to check selected total scalar rules with the Go kernel. Paths are relative to the module root. The policy is required. The opt-in command does not change `verify` or its receipts.
+
+| Policy | Required checks |
+|---|---|
+| `native` | Go checks each proof certificate. |
+| `lean` | Lean proves and audits each scalar goal. |
+| `both` | The two engines check independently. |
+| `replay` | Go checks each certificate and Lean reconstructs the exact derivation. Propositional certificates without Lean reconstruction cannot pass. |
+
+All selected rules must lower and pass. There is no fallback to a weaker policy. Unsupported operations, missing evidence, timeouts and unconfirmed model witnesses fail the command. Only use `-confirm-go` with trusted code. It runs Go tests including package initialization and TestMain to confirm a failing unconditional root. Review the actual counterexample. Keep the source and installed tools stable during verification. Synchronous Go loading may return after the requested timeout.
+
+Use `-cache DIR` for a private candidate cache. Every hit is checked again. Use `-receipt FILE` to create a new scalar receipt or `-compare FILE` to require an exact match after fresh verification. Store receipts and cache outside source inputs. Rebuilding the checker or changing the source graph, policy or Lean environment can invalidate comparison. A receipt is a record, not an authenticated statement. It cannot satisfy legacy status, coverage or modular contract requirements. See the [trust boundary](design/logical-verification.md#scalar-rollout-boundary).
 
 ## Rules written in Lean
 
