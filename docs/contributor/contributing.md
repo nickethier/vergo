@@ -27,6 +27,8 @@ A change that affects proofs or translation needs:
 3. A native comparison on boundary inputs, and a mutation that the original contract rejects.
 4. A replay from a clean tree with `sh scripts/verify.sh` when Lean is required.
 
+CI does not run on pull requests. Run the tests that fit the change, and record them in the [Verification section](../testing-and-ci.md#before-you-merge) of the pull request.
+
 Give each independent change its own pull request. Several pull requests are open at once. Each one should merge without touching lines that the others touch.
 
 ## Parallel pull requests
@@ -42,4 +44,4 @@ Users need Go 1.26 or newer. Contributors pin the releases in [testing and CI](.
 
 ## Frozen models
 
-Every pull request re-emits the frozen M6 standard-library models and compares them with `research/m6/models.sha256`. That file pins 64 digests: 42 entry points on linux/386 and on linux/amd64. Follow [the M6 steps](../../research/m6/README.md) before you change a digest. The M3 pilot replay is in [research/m3](../../research/m3/).
+CI on main re-emits the frozen M6 standard-library models and compares them with `research/m6/models.sha256`. That file pins 64 digests: 42 entry points on linux/386 and on linux/amd64. Compare them yourself before you merge a change to the emitted Lean. Follow [the M6 steps](../../research/m6/README.md) before you change a digest. The M3 pilot replay is in [research/m3](../../research/m3/).

@@ -88,6 +88,7 @@ type verificationInputs struct {
 	LeanVersion     string            `json:"lean_version,omitempty"`
 	LeanSHA256      string            `json:"lean_sha256,omitempty"`
 	QuintVersion    string            `json:"quint_version,omitempty"`
+	GointVersion    string            `json:"goint_version,omitempty"`
 	SpecSHA256      string            `json:"spec_sha256,omitempty"`
 	ArtifactsSHA256 string            `json:"artifacts_sha256,omitempty"`
 	Verifier        string            `json:"verifier_version"`

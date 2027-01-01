@@ -4,10 +4,12 @@ MC0 ([#423](https://github.com/nickethier/vergo/issues/423)) defines the
 [frontend records](../internal/modcontract/model.go), target resolution and
 [quota fixtures](../internal/modcontract/fixtures_test.go) for
 [discussion #384](https://github.com/nickethier/vergo/discussions/384).
-MC1 adds the [marker package](../contract/contract.go) and experimental
+MC1 adds the [marker package](../pkg/contract/contract.go) and experimental
 [external discovery](../internal/modcontract/external.go). There is no change
 to production verification. The markers do no runtime checking. Import
-`github.com/nickethier/vergo/contract` in a test file only for this form.
+`github.com/nickethier/vergo/pkg/contract` in a test file only for this form.
+It belongs to the small `pkg` module, so a project that writes contracts does
+not require the vergo command.
 
 Use Load to resolve the selected caller packages and load their module
 dependencies with tests. External with LowerPredicate checks clauses on

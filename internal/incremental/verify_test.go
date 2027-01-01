@@ -48,7 +48,7 @@ func predicate(t *testing.T, right uint32) *logic.Obligation {
 
 func TestCallerDependencies(t *testing.T) {
 	s := callerSelection(t)
-	opts := Options{CacheDir: t.TempDir(), Policy: engine.RequireNative, Budget: time.Minute}
+	opts := Options{CacheDir: t.TempDir(), Policy: engine.RequireNative, Budget: time.Minute, Session: new(Session)}
 	run := func(want Decision, reused bool) Report {
 		t.Helper()
 		report, err := Verify(t.Context(), s, opts)
@@ -68,7 +68,7 @@ func TestCallerDependencies(t *testing.T) {
 			}
 		}
 		ev := report.Claims[0].Evidence[0]
-		if ev.Reused != reused || ev.Native == nil {
+		if report.AnalysisReused != reused || ev.Reused != reused || ev.Native == nil {
 			t.Fatalf("caller: %+v", ev)
 		}
 		return report
@@ -162,11 +162,11 @@ func TestPlanPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer adapter.Close()
-	opts := Options{CacheDir: t.TempDir(), Lean: adapter, Budget: 2 * time.Minute}
+	opts := Options{CacheDir: t.TempDir(), Lean: adapter, Budget: 2 * time.Minute, Session: new(Session)}
 	for _, policy := range []engine.Policy{engine.RequireNative, engine.RequireBoth, engine.RequireReplay, engine.RequireLean} {
 		opts.Policy = policy
 		r, err := Verify(t.Context(), s, opts)
-		if err != nil || r.Decision != Checked || len(r.Claims) != 2 {
+		if err != nil || r.Decision != Checked || len(r.Claims) != 2 || r.AnalysisReused != (policy != engine.RequireNative) {
 			t.Fatalf("%s: %s %v", policy, r.Decision, err)
 		}
 		for _, c := range r.Claims {
