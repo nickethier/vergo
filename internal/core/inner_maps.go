@@ -40,7 +40,7 @@ const (
 
 // withInnerMaps lowers f again in the model above. err says why the others failed.
 func (g *graph) withInnerMaps(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
-	if g.innerMaps || g.heldMaps || g.fieldMaps || g.opaqueMaps || g.fieldParts || g.lends || f.Pkg == nil {
+	if g.innerMaps || g.heldMaps || g.fieldMaps || g.opaqueMaps || g.fieldParts || g.lends || g.pointers || g.values || f.Pkg == nil {
 		return nil, err
 	}
 	if !hasReason(err, errMapType, errMapField, errMapTarget, errMapRange, errCalleeRange, errSharedMap, errLocalMap, errMapChanged, errLoopMap, errNilMap, errSharedElement) {
@@ -432,7 +432,6 @@ func (l *lowering) bindInner(prior, env bindings, phi *ssa.Phi, edge ssa.Value) 
 // map in their place, or removes all entries. The new contents can be equal to the
 // old ones, so a comparison of both does not show this.
 func (l *lowering) loseInner(env bindings, inst ssa.Instruction) {
-	_, store := inst.(*ssa.Store)
 	cleared := -1
 	if m := writtenMap(inst); m != nil {
 		call, ok := inst.(ssa.CallInstruction)
@@ -444,7 +443,7 @@ func (l *lowering) loseInner(env bindings, inst ssa.Instruction) {
 		return
 	}
 	for k, at := range env {
-		if _, ok := k.(innerKey); ok && at.Op == innerEntry && (cleared < 0 || at.ID == cleared) && (!store || l.innerPlaces[at.ID].addr != nil) {
+		if _, ok := k.(innerKey); ok && at.Op == innerEntry && (cleared < 0 || at.ID == cleared) {
 			env[k] = &Expr{Op: innerEntry, ID: at.ID, Args: []*Expr{at.Args[0], nil}}
 		}
 	}
