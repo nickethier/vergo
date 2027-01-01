@@ -80,6 +80,12 @@ func (g *gen) vendorChecker() error {
 	if err := add("internal/branch", "branch"); err != nil {
 		return err
 	}
+	if err := add("examples/distributed/fenced", "fenced"); err != nil {
+		return err
+	}
+	if err := add("examples/distributed/fenced/kernel", "fenced/kernel"); err != nil {
+		return err
+	}
 	repls := [][2]string{
 		{"github.com/nickethier/vergo/internal/certificate/format", "github.com/nickethier/vergo/experiments/tour/artifact/certificate/format"},
 		{"github.com/nickethier/vergo/internal/certificate", "github.com/nickethier/vergo/experiments/tour/artifact/certificate"},
@@ -87,6 +93,7 @@ func (g *gen) vendorChecker() error {
 		{"github.com/nickethier/vergo/internal/proofpath", "github.com/nickethier/vergo/experiments/tour/artifact/proofpath"},
 		{"github.com/nickethier/vergo/internal/bitproof", "github.com/nickethier/vergo/experiments/tour/artifact/bitproof"},
 		{"github.com/nickethier/vergo/internal/branch", "github.com/nickethier/vergo/experiments/tour/artifact/branch"},
+		{"github.com/nickethier/vergo/examples/distributed/fenced/kernel", "github.com/nickethier/vergo/experiments/tour/artifact/fenced/kernel"},
 	}
 	var manifest []VendorFile
 	for _, f := range files {

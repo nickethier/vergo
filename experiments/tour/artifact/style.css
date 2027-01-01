@@ -269,6 +269,7 @@ section[id], details, h2, .anchor { scroll-margin-top: 7.5rem; }
   font: 600 12px/1 var(--mono);
 }
 .stops a[aria-current="true"],
+body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target) .stops a[href="#stop-0"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-controls:target) .stops a[href="#stop-1"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"],
@@ -279,6 +280,7 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
   color: var(--on-navy);
 }
 .stops a[aria-current="true"] .sn,
+body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target) .stops a[href="#stop-0"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-controls:target) .stops a[href="#stop-1"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"] .sn,
@@ -290,7 +292,8 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
 }
 @media (prefers-color-scheme: dark) {
   .stops a[aria-current="true"],
-  body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-controls:target) .stops a[href="#stop-1"],
+  body:not(:has(.stops a[aria-current="true"])):has(#stop-0:target, #lease-controls:target) .stops a[href="#stop-0"],
+body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-controls:target) .stops a[href="#stop-1"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-4:target, #trace-controls:target, #timeline:target, #wal:target, #recovery:target) .stops a[href="#stop-4"],
@@ -383,23 +386,24 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
   background: var(--stop);
   color: #020e38;
 }
+.stop-0 { --stop: #0b7f86; }
 .stop-1 { --stop: var(--stop-1); }
 .stop-2 { --stop: var(--stop-2); }
 .stop-3 { --stop: var(--stop-3); }
 .stop-4 { --stop: var(--stop-4); }
 .stop-5 { --stop: var(--stop-5); }
 .stop-6 { --stop: var(--stop-6); }
-.stop-1 .stop-num { background: #096e74; color: #fef5e4; }
+.stop-0 .stop-num, .stop-1 .stop-num { background: #096e74; color: #fef5e4; }
 .stop-2 .stop-num, .stop-4 .stop-num, .stop-5 .stop-num, .stop-6 .stop-num { color: #fef5e4; }
 .stop-3 .stop-num { color: #020e38; }
 @media (prefers-color-scheme: dark) {
   .stop-num, .stop-2 .stop-num, .stop-3 .stop-num, .stop-4 .stop-num, .stop-5 .stop-num, .stop-6 .stop-num { color: #020e38; }
 }
 .stop .eyebrow { color: var(--stop); }
-.stop-1 .eyebrow { color: #0a6b66; }
+.stop-0 .eyebrow, .stop-1 .eyebrow { color: #0a6b66; }
 .stop-4 .eyebrow, .stop-6 .eyebrow { color: var(--cyan); }
 @media (prefers-color-scheme: dark) {
-  .stop-1 .eyebrow { color: var(--stop-1); }
+  .stop-0 .eyebrow, .stop-1 .eyebrow { color: var(--stop-1); }
 }
 
 .card {
@@ -752,6 +756,15 @@ details[open] > summary::before { transform: rotate(45deg); }
 p.phone-diagram { padding-left: 0; }
 .result-line { display: none; }
 .phone-diagram li::marker { color: var(--stop, var(--ink)); font-family: var(--mono); font-weight: 700; }
+.lease-trace { margin: .4rem 0 1rem; padding-left: 1.2rem; }
+.lease-trace.seen li { animation: fade .3s ease both; }
+.lease-trace.seen li:nth-child(2) { animation-delay: .15s; }
+.lease-trace.seen li:nth-child(3) { animation-delay: .3s; }
+.lease-trace.seen li:nth-child(4) { animation-delay: .45s; }
+.lease-trace.seen li:nth-child(5) { animation-delay: .6s; }
+.lease-trace.seen li:nth-child(6) { animation-delay: .75s; }
+.lease-trace.seen li:nth-child(7) { animation-delay: .9s; }
+.lease-trace.seen li:nth-child(8) { animation-delay: 1.05s; }
 details, .bullets, .bullets li { min-width: 0; max-width: 100%; }
 .bullets li { overflow-wrap: anywhere; }
 

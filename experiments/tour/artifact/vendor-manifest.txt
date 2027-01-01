@@ -15,3 +15,5 @@ e1baf8933e5800e10a1a7411743fbed62af45236f73e5cd343e173fc7eb197b1  internal/bitpr
 6996889f4f724d5f3a1b0374662cf7c3d9fa68e19836224e3aa7bc708e34ff51  internal/bitproof/diagram.go  bitproof/diagram.go
 522af2f2075198accef6740105ce47d94dc588bbc90e585d1c5fcbec69c430b8  internal/bitproof/proof.go  bitproof/proof.go
 fa084166ccf17db0e9db929a0a46f53e659f39749c779d26fa5b8c7a6ce77f5e  internal/branch/branch.go  branch/branch.go
+de485332f9126cadc4f9794b43c2a7c7402c645d48bdea93320bf00c8a5bc153  examples/distributed/fenced/lease.go  fenced/lease.go
+5d2b6773d3e47c3ff65fb94a9bf79cc2ae173cbd072b56d6185223d6c724bea4  examples/distributed/fenced/kernel/kernel.go  fenced/kernel/kernel.go

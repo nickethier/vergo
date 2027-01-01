@@ -36,6 +36,12 @@ var bundleJSON []byte
 //go:embed data/lost-sync.itf.json
 var recoveryITF []byte
 
+//go:embed fenced/lease.go
+var leaseSource string
+
+//go:embed fenced/kernel/kernel.go
+var kernelSource string
+
 type excerpt struct {
 	ID         string `json:"id"`
 	File       string `json:"file"`
@@ -217,6 +223,13 @@ type pageData struct {
 	RowsMatch    bool
 	WALRules     []walRule
 	Recovery     []recoveryRow
+	Lease        leaseRun
+	LeaseErr     string
+	Pause        string
+	Acquire      string
+	Fence        string
+	LeaseSource  string
+	KernelSource string
 }
 
 type walRule struct {
@@ -298,9 +311,28 @@ func index(w http.ResponseWriter, r *http.Request) {
 		ShowWAL:      q.Get("wal") == "1",
 		Cert:         q.Get("cert"),
 		ShowBytes:    q.Get("bytes") == "1",
+		Pause:        pick(q.Get("pause"), "yes", "no"),
+		Acquire:      pick(q.Get("acquire"), "yes", "no"),
+		Fence:        pick(q.Get("fence"), "on", "off"),
 		Excerpt:      map[string]excerpt{},
 		CommitShort:  shortCommit(tour.Commit),
 	}
+	if d.Pause == "" {
+		d.Pause = "yes"
+	}
+	if d.Acquire == "" {
+		d.Acquire = "yes"
+	}
+	if d.Fence == "" {
+		d.Fence = "on"
+	}
+	d.LeaseSource = leaseSource
+	d.KernelSource = kernelSource
+	lease, err := runLease(leaseSwitch{Pause: d.Pause == "yes", Acquire: d.Acquire == "yes", Fence: d.Fence == "on"})
+	if err != nil {
+		d.LeaseErr = err.Error()
+	}
+	d.Lease = lease
 	if d.Stage == "" {
 		d.Stage = "go"
 	}
@@ -1144,14 +1176,14 @@ const pageHTML = `<!doctype html>
 <h1>Verify what your agent wrote, <span class="accent">in Go.</span></h1>
 <p class="lede">Your coding agent just wrote a distributed lease service in Go. The unit tests pass. How do you know an arithmetic edge case or a delayed write from an expired client can't corrupt your storage?</p>
 <p>The tour shows two kinds of check: proofs that one Go function is correct for every modeled input, and tests that the order of events across machines matches a short model. A modeled input is every value of the input types, such as every uint64, that Vergo's model of the Go function covers. Lean is the proof checker. You write no Lean.</p>
-<p class="row"><a class="btn" href="#stop-1">Start the tour</a> <a class="btn secondary" href="#stop-6">Try it on your code</a></p>
+<p class="row"><a class="btn" href="#stop-0">Start the tour</a> <a class="btn secondary" href="#stop-6">Try it on your code</a></p>
 <p class="legend small">
 <span class="prov"><i class="mark mark-main"></i>on main</span>
 <span class="prov"><i class="mark mark-pr"></i>open PR</span>
 <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span>
 <span class="prov"><i class="mark mark-live"></i>checked live in this page</span>
 </p>
-<p class="small muted">The lease is the running example. First, a 60-second warm-up shows a bug that go test misses.</p>
+<p class="small muted">The lease is the running example. Stop 0 runs the real fenced package. Stop 1 is a 60-second warm-up on a bug that go test misses.</p>
 </div>
 <svg class="hero-flow" viewBox="0 0 280 220" role="img" aria-label="Go source, SSA/IR, Lean model, result">
 <rect x="16" y="8" width="248" height="36" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
@@ -1170,6 +1202,7 @@ const pageHTML = `<!doctype html>
 </header>
 <nav class="stops" aria-label="Stops">
 <div class="wrap">
+<a href="#stop-0"><span class="sn">0</span> Lease</a>
 <a href="#stop-1"><span class="sn">1</span> Warm-up</a>
 <a href="#stop-2"><span class="sn">2</span> Pipeline</a>
 <a href="#stop-3"><span class="sn">3</span> Proofs</a>
@@ -1179,6 +1212,47 @@ const pageHTML = `<!doctype html>
 </div>
 </nav>
 <main>
+
+<section id="stop-0" class="stack stop stop-0">
+<div class="wrap stack">
+<div class="stop-head"><span class="stop-num" aria-hidden="true">0</span><div><p class="eyebrow">Stop 0 · live run</p>
+<h2>Watch a stale write hit storage</h2></div></div>
+<p>A lease lets one client write. The lease can expire while that client is paused. If storage accepts the paused client's late write, the newer client's value is lost. Fencing rejects that late write.</p>
+<p>This run uses the real fenced package from the pinned commit. The tour harness only chooses the schedule and delivers messages. It does not replace Accept or Next. A run shows one schedule. The proofs in stops 2–5 cover every modeled input.</p>
+<p class="small"><span class="prov"><i class="mark mark-live"></i>live run of the real fenced package at {{.B.Commit}}, driven by a tour harness. A run shows one schedule; the proofs in stops 2–5 cover every modeled input.</span></p>
+<div class="card anchor" id="lease-controls">
+<p>Choose the schedule. Each choice runs the package again on the server.</p>
+<p class="row">
+<a class="btn {{if eq .Pause "yes"}}{{else}}secondary{{end}}" {{if eq .Pause "yes"}}aria-current="true"{{end}} href="/?pause=yes&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}#lease-controls">A pauses: yes</a>
+<a class="btn {{if eq .Pause "no"}}{{else}}secondary{{end}}" {{if eq .Pause "no"}}aria-current="true"{{end}} href="/?pause=no&amp;acquire={{.Acquire}}&amp;fence={{.Fence}}#lease-controls">A pauses: no</a>
+</p>
+<p class="row">
+<a class="btn {{if eq .Acquire "yes"}}{{else}}secondary{{end}}" {{if eq .Acquire "yes"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire=yes&amp;fence={{.Fence}}#lease-controls">B acquires: yes</a>
+<a class="btn {{if eq .Acquire "no"}}{{else}}secondary{{end}}" {{if eq .Acquire "no"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire=no&amp;fence={{.Fence}}#lease-controls">B acquires: no</a>
+</p>
+<p class="row">
+<a class="btn {{if eq .Fence "on"}}{{else}}secondary{{end}}" {{if eq .Fence "on"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence=on#lease-controls">Fencing: on</a>
+<a class="btn {{if eq .Fence "off"}}{{else}}secondary{{end}}" {{if eq .Fence "off"}}aria-current="true"{{end}} href="/?pause={{.Pause}}&amp;acquire={{.Acquire}}&amp;fence=off#lease-controls">Fencing: off</a>
+</p>
+</div>
+{{if .LeaseErr}}<p class="status bad"><i class="ring"></i>The live run failed: {{.LeaseErr}}</p>
+{{else}}
+<p><span class="status {{if .Lease.Intact}}ok{{else}}bad{{end}}"><i class="ring"></i>{{.Lease.Verdict}}</span> Stored value: {{.Lease.Value}}. Resource high token {{.Lease.High}}, writes {{.Lease.Writes}}, rejected {{.Lease.Rejected}}.</p>
+<button class="btn secondary replay" type="button" data-replay="lease">Replay</button>
+<ol class="lease-trace">
+{{range .Lease.Steps}}
+<li>Clock {{.Clock}}. {{.Who}}: {{.Write}}. Holder {{.Holder}}. High {{.High}}, writes {{.Writes}}, rejected {{.Rejects}}. Value {{.Value}}.</li>
+{{end}}
+</ol>
+{{end}}
+<details><summary>Real package source at the pinned commit</summary>
+<p class="small">These files are the pinned sources. lease.go differs only in the import path, so this artifact can compile it. <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/lease.go">lease.go at the pin</a> · <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/kernel/kernel.go">kernel.go at the pin</a></p>
+<pre>{{tint .LeaseSource "go"}}</pre>
+<pre>{{tint .KernelSource "go"}}</pre>
+</details>
+<p>Next: tests try the inputs you wrote; the rest of the tour shows how vergo checks every input. <a href="#stop-1">Go to stop 1</a>.</p>
+</div>
+</section>
 
 <section id="stop-1" class="stack stop stop-1">
 <div class="wrap stack">
@@ -1635,17 +1709,16 @@ const pageHTML = `<!doctype html>
 <pre>go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo scan</pre>
 <pre>vergo try</pre>
-<p class="small">Needs Go 1.26+. vergo scan suggests starter rules. Copy a suggested rule into a _test.go file, review it, then run vergo try. vergo try prints passed or broken for each rule, without Lean. A successful vergo try prints passed for each rule. Stop 1 shows a recorded broken vergo try result and, after you pick Fixed return, a recorded proved vergo verify result.</p></div>
+<p class="small">Needs Go 1.26+. This install line installs v0.5.0. vergo scan suggests starter rules. Copy a suggested rule into a _test.go file, review it, then run vergo try. vergo try prints passed or broken for each rule, without Lean. A successful vergo try prints passed for each rule. Stop 1 shows a recorded broken vergo try result and, after you pick Fixed return, a recorded proved vergo verify result.</p></div>
 <div class="card"><h3>2. Add Lean and the agent skill</h3>
 <pre>vergo setup
-vergo verify ./...
-vergo prove -policy native -run '^RuleInverse64$' ./internal/proofbench/testdata/scalar</pre>
-<p class="small">vergo setup installs Lean 4.22.0 and writes a coding-agent skill into the module. It asks for confirmation before it installs anything. Run it again with -yes to go ahead. vergo verify prints proved, broken, unproved, or blocked for each rule. The prove command was run from the Vergo repository root at this pin. It checks that scalar rule with the Go kernel. It is not the production verify path.</p></div>
+vergo verify ./...</pre>
+<p class="small">vergo setup installs Lean 4.22.0 and writes a coding-agent skill into the module. It asks for confirmation before it installs anything. Run it again with -yes to go ahead. vergo verify prints proved, broken, unproved, or blocked for each rule. These commands work with the v0.5.0 install above.</p></div>
 <div class="card"><h3>3. Add a Quint model for events</h3>
 <pre>vergo setup -quint
 vergo connect -spec examples/distributed/fenced/verify/fenced.qnt -invariant safe
 vergo verify</pre>
-<p class="small">You or your coding agent describe message order, timers, or crashes in Quint. The <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/verify/fenced.qnt">fenced lease model</a> is one starting point. The name safe is the condition that must hold in every state. vergo connect writes the Go test that replays runs against your code. You fill in each TODO: start your service in Reset, call your code from each action, and read the state back in Snapshot. The test imports a Vergo package, so this adds Vergo to your go.mod.</p></div>
+<p class="small">These commands work with the v0.5.0 install. The connect command was run from the Vergo repository root, where that model file exists. You or your coding agent describe message order, timers, or crashes in Quint. The <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/verify/fenced.qnt">fenced lease model</a> is one starting point. The name safe is the condition that must hold in every state. vergo connect writes the Go test that replays runs against your code. You fill in each TODO: start your service in Reset, call your code from each action, and read the state back in Snapshot. The test imports a Vergo package, so this adds Vergo to your go.mod.</p></div>
 </div>
 <div class="card">
 <h3>Prompt for your coding agent</h3>
@@ -1670,6 +1743,14 @@ vergo verify</pre>
 <li>An Assumes: line in a verify report names a library call or model limit that vergo did not prove and instead assumed. The WAL panel lists the recorded assumptions for that example.</li>
 <li>Outside a rule proof: concurrency, databases, package initialization with side effects, reflection, unsafe, and the compiled binary.</li>
 </ul>
+<div class="card"><h3>Commands that need a build from the pinned commit</h3>
+<pre>git clone https://github.com/nickethier/vergo
+cd vergo
+git checkout {{.B.Commit}}
+go build -o ./vergo ./cmd/vergo
+./vergo prove -policy native -run '^RuleInverse64$' ./internal/proofbench/testdata/scalar
+./vergo verify --contracts ./internal/modcontract/testdata/quota</pre>
+<p class="small">v0.5.0 has no prove command and no --contracts flag. go install of the pinned commit failed here, because that commit's module file asks for a pkg version that is not published. The clone uses the repository's go.work file. These two commands were run from that checkout.</p></div>
 <p><a class="tap" href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/guarantees.md">Full guarantees at the pinned commit</a></p>
 <details>
 <summary>Modular contracts merged at the pinned commit</summary>
@@ -1712,7 +1793,7 @@ vergo verify</pre>
   document.querySelectorAll('.stops a').forEach(a => a.addEventListener('click', () => root.classList.add('smooth')));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const start = el => { el.classList.remove('seen'); el.getBoundingClientRect(); el.classList.add('seen'); };
-  const groups = [...document.querySelectorAll('.watch, .seq, .cert-walk, .phone-diagram.arrive-step')];
+  const groups = [...document.querySelectorAll('.watch, .seq, .cert-walk, .phone-diagram.arrive-step, .lease-trace')];
   const play = new IntersectionObserver(es => {
     for (const e of es) if (e.isIntersecting && e.intersectionRatio >= 0.33) {
       start(e.target);
@@ -1723,6 +1804,7 @@ vergo verify</pre>
   groups.forEach(el => play.observe(el));
   document.querySelectorAll('[data-replay]').forEach(btn => btn.addEventListener('click', () => {
     if (btn.dataset.replay === 'timeline') document.querySelectorAll('.seq, .phone-diagram.arrive-step').forEach(start);
+    else if (btn.dataset.replay === 'lease') document.querySelectorAll('.lease-trace').forEach(start);
     else {
       const walk = document.querySelector('.cert-walk');
       const results = [...document.querySelectorAll('.check-result')];
