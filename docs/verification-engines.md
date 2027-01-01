@@ -12,6 +12,38 @@ Use fresh Lean execution as the reference. Enable persistent execution only for 
 
 On cancellation, stop dispatch, revoke outstanding IDs and terminate and reap affected workers. An attempt timeout or crash also retires that worker. A fresh retry needs remaining budget, a live parent request and the same required evidence. Record failures even when another attempt succeeds.
 
+### L3 implementation and comparison
+
+The [experimental adapter](../internal/leanengine) accepts logic v1 Bool, BV8 and BV64 with all nine L1 operations. It bounds inputs and assumptions to 128 each, nodes to 4,096, cumulative node text and final proposition to 256 KiB each, and reply framing to 4 KiB. Larger goals return unsupported. Production verification still handles its original inputs independently, including authored Lean, loops and effects. This experiment adds no automatic fallback or production receipts.
+
+The planner calls engine.Execute with a validated goal and a deadline. Run generates a closed proposition with ordered Boolean premises and a fixed proof script using simplification and omega. The worker elaborates the goal and proof, adds the exact theorem to the kernel and collects its transitive axioms, including auxiliary declarations. Go applies [the production audit](../internal/check/check.go). A successful attempt offers the exact proposition and script as a lean.scalar.v1 candidate. Pass Check the independently selected request, candidate and remaining deadline. It verifies the envelope, reconstructs the entire artifact byte for byte and repeats Lean execution before binding the result to the goal, artifact digest, Lean build, environment digest, evidence policy and audit. This covers a single Lean obligation. It supplies neither native certificate replay nor source evidence.
+
+Adapter creation resolves Lean 4.22.0 at its release commit, hashes the version, worker source and installed .olean paths and contents, and compiles the embedded [worker](../internal/leanengine/Worker.lean) in a private directory. Both modes require an immutable, trusted installation. The fingerprint identifies the observed inputs and does not authenticate the installation. Only the pinned executable and private import path participate in worker execution. The generated vocabulary excludes caller names and arbitrary tactics. Fresh launches once per exchange. Persistent serializes exchanges and reconstructs a synchronous elaborator state from the same base environment each time. Worker startup counts against the request budget. The token covers the request ID, obligation ID and a monotonically increasing exchange number across worker restarts. Cancellation, crash, malformed replies, stale tokens and rejected audits retire the worker. The next live request starts another process. The adapter never retries a failed check.
+
+Run the [scalar tests](../internal/leanengine/corpus_test.go) separately from the [production module and fallback comparison](../internal/proofbench/modules/README.md). The latter includes the legacy baseline on ten rules and measures actual generated modules with fresh processes and reuse within a rule.
+
+```sh
+go test -race ./internal/leanengine
+VERGO_L3=1 go test -count=1 -timeout=20m -v ./internal/leanengine
+```
+
+#### Scalar measurements
+
+Go 1.26.12, Lean 4.22.0, Linux amd64 on a shared host. The table shows milliseconds per rule. First is the first search for each rule. Only the first persistent RuleFlip includes cold process startup. Warm is the median of the two later searches, reversing order between passes. Replay is the median separate Check over those same two passes. Fresh always starts another process. Times include launch and cleanup but exclude adapter preparation, L2 generation and plan validation. Each attempt and replay share a 90-second end-to-end deadline.
+
+Preparation took 2.47 s for fresh and 4.09 s for persistent. The environment digests matched. The opt-in test also logs launch, tactic and kernel plus audit intervals for every replay. Fresh warm replay included 2.82–3.45 s of launch time across rule medians. Persistent warm replay launched no processes.
+
+| Rule | Fresh first | Fresh warm | Fresh replay | Persistent first | Persistent warm | Persistent replay |
+|---|---:|---:|---:|---:|---:|---:|
+| RuleInverse | 5479 | 3929 | 3204 | 38 | 40 | 33 |
+| RuleMax | 4971 | 4593 | 3752 | 60 | 92 | 62 |
+| RuleGuarded | 3554 | 4183 | 3715 | 355 | 189 | 345 |
+| RuleOverflow | 3038 | 3152 | — | 184 | 19 | — |
+| RuleInverse64 | 3470 | 3433 | 2979 | 45 | 46 | 40 |
+| RuleFlip | 2725 | 3841 | 3173 | 3372 | 18 | 13 |
+
+Both modes checked five rules on every pass. Overflow was unknown on all six searches, so there was no artifact to replay. The legacy workflow proved the same five and confirmed a Go counterexample for overflow. Both modes rejected the prior theorem as a proof in a new request, failed without a needed assumption and rejected the compiler axiom of a test-only native decision. The benchmark is a small controlled comparison. Keep production verification authoritative.
+
 ## Acceptance and fallback
 
 The trusted adapter reconstructs the expected goal from the validated obligation. For Lean it checks the exact declaration and applies Vergo's [axiom audit](../internal/check/check.go). The current allowlist contains only `propext`, `Classical.choice` and `Quot.sound`. Reject any additional compiler or solver axiom, even if the benchmark worker accepts the declaration. An engine's success string cannot supply a Check.
