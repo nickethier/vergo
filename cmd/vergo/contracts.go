@@ -16,8 +16,9 @@ import (
 	"github.com/nickethier/vergo/internal/modpilot"
 )
 
-const contractHelp = `vergo <status|try|verify> --contracts [--tags a,b] [--tests] [--platform GOOS/GOARCH] [--json] PACKAGE...
+const contractHelp = `vergo <status|try|verify> --contracts [--tags a,b] [--tests] [--safety] [--platform GOOS/GOARCH] [--json] PACKAGE...
 Select Go packages relative to the working directory. --tests includes test callers.
+--safety selects only operation checks in status or verify.
 status lists the selected contracts and call sites. try executes trusted Go code
 on sampled inputs. verify checks obligations and accepts --summaries to use local
 contract summaries. This experiment does not write production receipts.`
@@ -29,6 +30,9 @@ func contractRequest(action string, args []string) (modpilot.Request, error) {
 	req := modpilot.Request{Action: action}
 	f := flag.NewFlagSet(action, flag.ContinueOnError)
 	f.BoolVar(&req.Scope.Tests, "tests", false, "include test callers")
+	if action != "try" {
+		f.BoolVar(&req.Safety, "safety", false, "only check supported operation safety")
+	}
 	if action == "verify" {
 		f.BoolVar(&req.Summaries, "summaries", false, "use local contract summaries")
 	}
@@ -138,6 +142,12 @@ func contractText(r modpilot.Report) string {
 	stage("Discovery", r.Discovery)
 	stage("Implementations", r.Implementations)
 	stage("Callers", r.Callers)
+	if r.Mode == "safety" {
+		stage("Operations", r.Safety)
+		for _, op := range r.Operations {
+			fmt.Fprintf(&b, "Operation  %s  %s at %s  %s  inputs %v  assumptions %v  %s\n", contractName(op.Owner), op.Operation, op.Location, op.Path, op.Inputs, op.Assumptions, op.Claim)
+		}
+	}
 	for _, d := range r.Declarations {
 		fmt.Fprintf(&b, "Contract  %s at %s\n  entry assumptions %v  guarantees %v\n", contractName(d.Target), d.Location, d.Requires, d.Ensures)
 	}

@@ -16,6 +16,8 @@ For repeated checks from the module root, use `vergo prove -watch --json -policy
 
 Use the experimental contract workflow only on request. Put `--contracts` first after `status`, `try` or `verify` and select packages explicitly. Report external boundaries, gaps and domain viability. Run `try` only on trusted code. A sample or inventory is not a proof. Contract verification remains outside production receipts.
 
+Use `status --contracts --safety` for an independent operation inventory, or `verify --contracts --safety` to check those implications. Report the entry assumptions and any unsupported operations. This does not verify caller requirements or function results.
+
 ## Who owns what
 
 **The person owns what must be true. You own getting there, and saying honestly how far you got.**

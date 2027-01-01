@@ -21,6 +21,9 @@ func Run(ctx context.Context, req Request) Report {
 		r.Discovery.Detail = "expected status, try or verify with an explicit package selection"
 		return r
 	}
+	if req.Safety {
+		return runSafety(ctx, req, r)
+	}
 	src, err := mc.Load(ctx, req.Dir, req.Scope)
 	if err != nil {
 		r.Discovery.Detail = err.Error()

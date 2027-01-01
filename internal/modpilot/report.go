@@ -12,6 +12,7 @@ type Request struct {
 	Dir       string
 	Scope     mc.Selection
 	Summaries bool
+	Safety    bool
 }
 
 type Result struct {
@@ -19,7 +20,16 @@ type Result struct {
 	Detail string
 }
 
+type Operation struct {
+	Owner                     mc.Target
+	Operation, Location, Path string
+	Inputs                    []string
+	Assumptions               []string
+	Claim                     string
+}
 type Report struct {
+	Operations                          []Operation
+	Safety                              Result
 	SummaryCalls, SummaryClaims         int
 	Scope                               mc.Selection
 	Mode                                string
