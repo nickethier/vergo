@@ -1,0 +1,8 @@
+1c77ca6de8acd46e8a3030649562f252b40dabb56ddb0538c94e43c6424ec084  internal/certificate/check.go  certificate/check.go
+800dcbeaba1d72844ddf9a5082dd3d1e9f6a0818790ac23a4427ad06f60ee872  internal/certificate/kernel.go  certificate/kernel.go
+f2c43d6f3b00f75c6a072c9b23b81251f030c336abadefbb77179f682a15f994  internal/certificate/format/format.go  certificate/format/format.go
+af1e5ef73853214375bc663067beaf13dc934f37fe6445f86c4a8239b9eace90  internal/logic/canonical.go  logic/canonical.go
+43a8128d3531ff1be684c81b8fa306301c833ce6272a3203c2270411164f768d  internal/logic/closure.go  logic/closure.go
+c474b524c82cc3a63106fbdd442daf2d8407ffec2c9a44aa6d73b0ca02757269  internal/logic/codec.go  logic/codec.go
+db58dad04bb4a929f801dad1a2c3a709ee4ea700925ce9cda8e899c578bb6e3e  internal/logic/eval.go  logic/eval.go
+e91e6c37e5145951afa499c9b37c2a4aa13998a7411550744820868cde902910  internal/logic/logic.go  logic/logic.go

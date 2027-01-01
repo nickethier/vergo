@@ -1,0 +1,1430 @@
+{
+  "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+  "repo": "https://github.com/nickethier/vergo",
+  "generated_at": "2027-01-01T18:08:48Z",
+  "tools": {
+    "go": "go1.27.5",
+    "lean": "Lean (version 4.22.0, x86_64-unknown-linux-gnu, commit ba2cbbf09d4978f416e0ebd1fceeebc2c4138c05, Release)",
+    "osarch": "linux/amd64",
+    "quint": "0.35.0",
+    "vergo": "vergo v0.5.1-0.20270101162116-c56e0d931c94 (built with go1.27.5 for linux/amd64)"
+  },
+  "wal": {
+    "proved": true,
+    "choice": "wal",
+    "amd64": {
+      "RuleHeaderCutOff": "proved",
+      "RuleHeaderFields": "proved",
+      "RuleHeaderRoundTrip": "proved"
+    },
+    "i386": {
+      "RuleHeaderCutOff": "proved",
+      "RuleHeaderFields": "proved",
+      "RuleHeaderRoundTrip": "proved"
+    },
+    "runs": [
+      {
+        "command": "vergo verify ./... --json",
+        "platform": "linux/amd64",
+        "exit": 0,
+        "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"ok\",\"result\":{\"platform\":\"linux/amd64\",\"rules\":[{\"package\":\"example.org/vergo/tour/waltrial\",\"name\":\"RuleHeaderRoundTrip\",\"location\":{\"file\":\"header_test.go\",\"line\":3,\"column\":6,\"origin\":\"declaration\"},\"status\":\"proved\",\"tried\":10000,\"assumptions\":[\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee0/example.org/vergo/tour/waltrial.EncodeHeader_1/Callee0/example.org/vergo/tour/waltrial.PutUint32_1 arg1 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee1/example.org/vergo/tour/waltrial.DecodeHeader_1 arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee1/example.org/vergo/tour/waltrial.DecodeHeader_1/Callee0/encoding/binary.bigEndian.Uint32 arg1 requires stable read.\",\"A slice that the function makes or returns is modeled as the list of its elements when the function returns. Its address, its capacity and memory that it shares with an argument are not described. Nil and empty slices have the same observations. Allocation succeeds and lengths fit target int, so the model has no panic for a size that is too large to allocate.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee0/example.org/vergo/tour/waltrial.EncodeHeader_1 reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee1/example.org/vergo/tour/waltrial.DecodeHeader_1 reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"In a slice expression such as s[:n], the model of example.org/vergo/tour/waltrial.RuleHeaderRoundTrip panics when n is past the length. Go allows n up to the capacity, so a panic there may not happen.\",\"Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations.\"],\"package_variables\":[\"encoding/binary.BigEndian\"],\"lean_seconds\":14.33},{\"package\":\"example.org/vergo/tour/waltrial\",\"name\":\"RuleHeaderCutOff\",\"location\":{\"file\":\"header_test.go\",\"line\":8,\"column\":6,\"origin\":\"declaration\"},\"status\":\"proved\",\"tried\":10000,\"assumptions\":[\"example.org/vergo/tour/waltrial.RuleHeaderCutOff arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderCutOff/Callee0/example.org/vergo/tour/waltrial.DecodeHeader arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderCutOff/Callee0/example.org/vergo/tour/waltrial.DecodeHeader/Callee0/encoding/binary.bigEndian.Uint32 arg1 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderCutOff/Callee0/example.org/vergo/tour/waltrial.DecodeHeader reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"In a slice expression such as s[:n], the model of example.org/vergo/tour/waltrial.RuleHeaderCutOff panics when n is past the length. Go allows n up to the capacity, so a panic there may not happen.\",\"Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations.\"],\"package_variables\":[\"encoding/binary.BigEndian\"],\"lean_seconds\":7.08},{\"package\":\"example.org/vergo/tour/waltrial\",\"name\":\"RuleHeaderFields\",\"location\":{\"file\":\"header_test.go\",\"line\":13,\"column\":6,\"origin\":\"declaration\"},\"status\":\"proved\",\"tried\":10000,\"early_returns\":8950,\"assumptions\":[\"example.org/vergo/tour/waltrial.RuleHeaderFields arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderFields/Callee0/example.org/vergo/tour/waltrial.DecodeHeader arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderFields/Callee0/example.org/vergo/tour/waltrial.DecodeHeader/Callee0/encoding/binary.bigEndian.Uint32 arg1 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderFields/Callee0/example.org/vergo/tour/waltrial.DecodeHeader reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"In a slice expression such as s[:n], the model of example.org/vergo/tour/waltrial.RuleHeaderFields panics when n is past the length. Go allows n up to the capacity, so a panic there may not happen.\",\"Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations.\"],\"package_variables\":[\"encoding/binary.BigEndian\"],\"lean_seconds\":4.5600000000000005}]}}\n",
+        "stderr": "2 of 3 done after 10s. Proving RuleHeaderRoundTrip (9s)\n",
+        "want": "proved"
+      },
+      {
+        "command": "vergo verify ./... --json",
+        "platform": "linux/386",
+        "exit": 0,
+        "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"ok\",\"result\":{\"platform\":\"linux/386\",\"rules\":[{\"package\":\"example.org/vergo/tour/waltrial\",\"name\":\"RuleHeaderRoundTrip\",\"location\":{\"file\":\"header_test.go\",\"line\":3,\"column\":6,\"origin\":\"declaration\"},\"status\":\"proved\",\"tried\":10000,\"assumptions\":[\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee0/example.org/vergo/tour/waltrial.EncodeHeader_1/Callee0/example.org/vergo/tour/waltrial.PutUint32_1 arg1 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee1/example.org/vergo/tour/waltrial.DecodeHeader_1 arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee1/example.org/vergo/tour/waltrial.DecodeHeader_1/Callee0/encoding/binary.bigEndian.Uint32 arg1 requires stable read.\",\"A slice that the function makes or returns is modeled as the list of its elements when the function returns. Its address, its capacity and memory that it shares with an argument are not described. Nil and empty slices have the same observations. Allocation succeeds and lengths fit target int, so the model has no panic for a size that is too large to allocate.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee0/example.org/vergo/tour/waltrial.EncodeHeader_1 reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"example.org/vergo/tour/waltrial.RuleHeaderRoundTrip/Callee1/example.org/vergo/tour/waltrial.DecodeHeader_1 reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"In a slice expression such as s[:n], the model of example.org/vergo/tour/waltrial.RuleHeaderRoundTrip panics when n is past the length. Go allows n up to the capacity, so a panic there may not happen.\",\"Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations.\"],\"package_variables\":[\"encoding/binary.BigEndian\"],\"lean_seconds\":14.87},{\"package\":\"example.org/vergo/tour/waltrial\",\"name\":\"RuleHeaderCutOff\",\"location\":{\"file\":\"header_test.go\",\"line\":8,\"column\":6,\"origin\":\"declaration\"},\"status\":\"proved\",\"tried\":10000,\"assumptions\":[\"example.org/vergo/tour/waltrial.RuleHeaderCutOff arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderCutOff/Callee0/example.org/vergo/tour/waltrial.DecodeHeader arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderCutOff/Callee0/example.org/vergo/tour/waltrial.DecodeHeader/Callee0/encoding/binary.bigEndian.Uint32 arg1 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderCutOff/Callee0/example.org/vergo/tour/waltrial.DecodeHeader reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"In a slice expression such as s[:n], the model of example.org/vergo/tour/waltrial.RuleHeaderCutOff panics when n is past the length. Go allows n up to the capacity, so a panic there may not happen.\",\"Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations.\"],\"package_variables\":[\"encoding/binary.BigEndian\"],\"lean_seconds\":6.58},{\"package\":\"example.org/vergo/tour/waltrial\",\"name\":\"RuleHeaderFields\",\"location\":{\"file\":\"header_test.go\",\"line\":13,\"column\":6,\"origin\":\"declaration\"},\"status\":\"proved\",\"tried\":10000,\"early_returns\":8950,\"assumptions\":[\"example.org/vergo/tour/waltrial.RuleHeaderFields arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderFields/Callee0/example.org/vergo/tour/waltrial.DecodeHeader arg0 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderFields/Callee0/example.org/vergo/tour/waltrial.DecodeHeader/Callee0/encoding/binary.bigEndian.Uint32 arg1 requires stable read.\",\"example.org/vergo/tour/waltrial.RuleHeaderFields/Callee0/example.org/vergo/tour/waltrial.DecodeHeader reads package variables as constants: encoding/binary.BigEndian. The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished.\",\"In a slice expression such as s[:n], the model of example.org/vergo/tour/waltrial.RuleHeaderFields panics when n is past the length. Go allows n up to the capacity, so a panic there may not happen.\",\"Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations.\"],\"package_variables\":[\"encoding/binary.BigEndian\"],\"lean_seconds\":4.59}]}}\n",
+        "stderr": "2 of 3 done after 10s. Proving RuleHeaderRoundTrip (9s)\n",
+        "want": "proved"
+      }
+    ]
+  },
+  "refund": {
+    "wrap_source": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded+amount \u003c= paid\n}\n",
+    "fixed_source": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded \u003c= paid \u0026\u0026 amount \u003c= paid-refunded\n}\n",
+    "rule": "package pay\n\nimport \"testing\"\n\nfunc TestCanRefund(t *testing.T) {\n\tif !CanRefund(100, 90, 10) {\n\t\tt.Error(\"the last 10 should be refundable\")\n\t}\n\tif CanRefund(100, 90, 11) {\n\t\tt.Error(\"11 is more than what is left\")\n\t}\n}\n\n// A refund never exceeds what is left of the payment.\nfunc RuleCanRefund(paid, refunded, amount uint64) bool {\n\tif refunded \u003e paid {\n\t\treturn true // not a state we allow\n\t}\n\treturn !CanRefund(paid, refunded, amount) || amount \u003c= paid-refunded\n}\n",
+    "wrap_try": {
+      "command": "vergo try",
+      "platform": "linux/amd64",
+      "exit": 1,
+      "stdout": "example.com/refund\n  broken   RuleCanRefund\n\n    RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)\n    = false\n\n    amount is the largest uint64\n    pay_test.go:15:6\n    Save it as a Go test with vergo try -run '^RuleCanRefund$' -save\n\n0 passed, 1 broken, 0 not tried\n",
+      "stderr": "some rules are broken\n",
+      "want": "broken RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)"
+    },
+    "fixed_verify": {
+      "command": "vergo verify ./...",
+      "platform": "linux/amd64",
+      "exit": 0,
+      "stdout": "example.com/refund\n  proved   RuleCanRefund\n\n1 proved, 0 broken, 0 unproved, 0 blocked (linux/amd64)\nProved means the rule holds for every input, according to Vergo's model of the code.\n",
+      "stderr": "",
+      "want": "proved RuleCanRefund"
+    },
+    "wrap_tests": {
+      "command": "go test .",
+      "platform": "linux/amd64",
+      "exit": 0,
+      "stdout": "ok  \texample.com/refund\t0.002s\n",
+      "stderr": "",
+      "want": "pass"
+    },
+    "fixed_tests": {
+      "command": "go test .",
+      "platform": "linux/amd64",
+      "exit": 0,
+      "stdout": "ok  \texample.com/refund\t0.002s\n",
+      "stderr": "",
+      "want": "pass"
+    }
+  },
+  "pipeline": {
+    "extract_json": "{\n  \"Version\": 1,\n  \"Package\": \"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\n  \"Function\": \"Accept\",\n  \"Bits\": 64,\n  \"Inputs\": [\n    \"uint64\",\n    \"uint64\"\n  ],\n  \"Results\": [\n    \"bool\"\n  ],\n  \"Slots\": null,\n  \"Blocks\": [\n    {\n      \"Params\": [\n        \"bool\"\n      ],\n      \"Body\": {\n        \"Kind\": \"return\",\n        \"Values\": [\n          {\n            \"Op\": \"param\",\n            \"Type\": \"bool\"\n          }\n        ]\n      }\n    }\n  ],\n  \"Entry\": {\n    \"Kind\": \"branch\",\n    \"Cond\": {\n      \"Op\": \"\\u003e\",\n      \"Type\": \"bool\",\n      \"Args\": [\n        {\n          \"Op\": \"arg\",\n          \"Type\": \"uint64\"\n        },\n        {\n          \"Op\": \"const\",\n          \"Type\": \"uint64\",\n          \"Value\": \"0\"\n        }\n      ]\n    },\n    \"Yes\": {\n      \"Target\": 1,\n      \"Kind\": \"jump\",\n      \"Values\": [\n        {\n          \"Op\": \"\\u003e=\",\n          \"Type\": \"bool\",\n          \"Args\": [\n            {\n              \"Op\": \"arg\",\n              \"Type\": \"uint64\"\n            },\n            {\n              \"Op\": \"arg\",\n              \"Type\": \"uint64\",\n              \"ID\": 1\n            }\n          ]\n        }\n      ]\n    },\n    \"No\": {\n      \"Target\": 1,\n      \"Kind\": \"jump\",\n      \"Values\": [\n        {\n          \"Op\": \"const\",\n          \"Type\": \"bool\",\n          \"Value\": \"false\"\n        }\n      ]\n    }\n  },\n  \"Step\": null\n}\n",
+    "emit_lean": "import Std\n\n\n/- A typed embedding of structured SSA. Inputs are Lean binders. Expressions\n   and edges are specialized at those binders, with a single interpreter for\n   every signature. A transition returns the whole new state at once. -/\nnamespace Vergo\ninductive Expr : Type → Type 1 where\n  | val {α : Type} (x : α) : Expr α\n  | unary {α β : Type} (f : α → β) (x : Expr α) : Expr β\n  | binary {α β γ : Type} (f : α → β → γ) (x : Expr α) (y : Expr β) : Expr γ\n\ndef value {α : Type} : Expr α → α\n  | .val x =\u003e x\n  | .unary f x =\u003e f (value x)\n  | .binary f x y =\u003e f (value x) (value y)\n\ninductive Code (α : Type) where\n  | yield (value : α)\n  | branch (test : Prop) [d : Decidable test] (yes no : Code α)\n  | bindOption {β : Type} (result : Option β) (failure : Code α) (success : β → Code α)\n\ndef eval {α : Type} : Code α → α\n  | .yield a =\u003e a\n  | @Code.branch _ p d t f =\u003e @ite α p d (eval t) (eval f)\n  | .bindOption result failure success =\u003e\n    match result with\n    | none =\u003e eval failure\n    | some value =\u003e eval (success value)\n\ntheorem eval_bindOption {α β : Type} (result : Option β) (failure : Code α)\n    (success : β → Code α) : eval (.bindOption result failure success) =\n      result.elim (eval failure) (fun value =\u003e eval (success value)) := by\n  cases result \u003c;\u003e rfl\n\n-- Depth is consumed only by the recursive continuation, not by the loop driver.\ndef driveRec {ρ : Type} (exhausted : ρ) (invoke : ρ → ρ) : Nat → ρ\n  | 0 =\u003e exhausted\n  | d+1 =\u003e invoke (driveRec exhausted invoke d)\n\ndef drive {σ ρ α : Type} (step : σ → Code α) (edge : α → Sum σ ρ) (timeout : ρ) :\n    Nat → σ → ρ\n  | 0, _ =\u003e timeout\n  | n+1, state =\u003e\n    match edge (eval (step state)) with\n    | .inl next =\u003e drive step edge timeout n next\n    | .inr done =\u003e done\n\n/-- Reinterpret the low machine bits as a signed two's-complement integer. -/\ndef signedWord (x modulus sign : Nat) : Int :=\n  let n := x % modulus\n  if n \u003c sign then Int.ofNat n else Int.ofNat n - Int.ofNat modulus\n\n-- Arithmetic and memory primitives of the quoted program.\ndef read (xs : List Nat) (n : Nat) := xs[n]?.getD 0\ndef wrap (n modulus : Nat) := n % modulus\ndef sub (x y m : Nat) := if y ≤ x then x-y else x+m-y\ndef shr (x n : Nat) := x / 2^n\ndef bitclear (x y : BitVec 64) := x \u0026\u0026\u0026 (~~~y)\nend Vergo\n\ndef indexLimit : Nat := 9223372036854775808\n\nset_option linter.unusedVariables false in\ndef block1 (token high : Nat) (p0 : Bool) : Bool :=\n  p0\nattribute [grind =] block1\n\nset_option linter.unusedVariables false in\ndef implementation (token high : Nat) : Bool :=\n  (if token \u003e 0 then (block1 token high (decide (token ≥ high))) else (block1 token high false))\n\n-- Agreement certificate\n\nset_option linter.unusedVariables false in\ndef code1 (token high : Nat) (p0 : Bool) : Vergo.Code (Bool) :=\n  (.yield p0)\nset_option linter.unusedSimpArgs false in\ntheorem block1_valid (token high : Nat) (p0 : Bool) : block1 token high p0 = Vergo.eval (code1 token high p0) := by simp only [block1, code1, Vergo.eval] \u003c;\u003e rfl\n\nset_option linter.unusedVariables false in\ndef program (token high : Nat) : Vergo.Code (Bool) :=\n  (.branch (token \u003e 0) (code1 token high (Vergo.value (.binary (fun a b : Nat =\u003e decide (a ≥ b)) (.val token) (.val high)))) (code1 token high false))\n\nset_option linter.unusedVariables false in\ndef interpreted (token high : Nat) : Bool :=\n  Vergo.eval (program token high)\ndef Agreement : Prop := ∀ (token high : Nat), implementation token high = interpreted token high\ntheorem validated : Agreement := by unfold Agreement; intros; simp only [implementation, interpreted, program, Vergo.eval, ← block1_valid] \u003c;\u003e rfl\ntheorem implementation_eq_interpreted (token high : Nat) : implementation token high = interpreted token high := validated token high\n\n",
+    "extract_run": {
+      "command": "vergo extract -pkg ./examples/distributed/fenced/kernel -func Accept -profile auto",
+      "platform": "linux/amd64",
+      "exit": 0,
+      "stdout": "{\n  \"Version\": 1,\n  \"Package\": \"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\n  \"Function\": \"Accept\",\n  \"Bits\": 64,\n  \"Inputs\": [\n    \"uint64\",\n    \"uint64\"\n  ],\n  \"Results\": [\n    \"bool\"\n  ],\n  \"Slots\": null,\n  \"Blocks\": [\n    {\n      \"Params\": [\n        \"bool\"\n      ],\n      \"Body\": {\n        \"Kind\": \"return\",\n        \"Values\": [\n          {\n            \"Op\": \"param\",\n            \"Type\": \"bool\"\n          }\n        ]\n      }\n    }\n  ],\n  \"Entry\": {\n    \"Kind\": \"branch\",\n    \"Cond\": {\n      \"Op\": \"\\u003e\",\n      \"Type\": \"bool\",\n      \"Args\": [\n        {\n          \"Op\": \"arg\",\n          \"Type\": \"uint64\"\n        },\n        {\n          \"Op\": \"const\",\n          \"Type\": \"uint64\",\n          \"Value\": \"0\"\n        }\n      ]\n    },\n    \"Yes\": {\n      \"Target\": 1,\n      \"Kind\": \"jump\",\n      \"Values\": [\n        {\n          \"Op\": \"\\u003e=\",\n          \"Type\": \"bool\",\n          \"Args\": [\n            {\n              \"Op\": \"arg\",\n              \"Type\": \"uint64\"\n            },\n            {\n              \"Op\": \"arg\",\n              \"Type\": \"uint64\",\n              \"ID\": 1\n            }\n          ]\n        }\n      ]\n    },\n    \"No\": {\n      \"Target\": 1,\n      \"Kind\": \"jump\",\n      \"Values\": [\n        {\n          \"Op\": \"const\",\n          \"Type\": \"bool\",\n          \"Value\": \"false\"\n        }\n      ]\n    }\n  },\n  \"Step\": null\n}\n",
+      "stderr": "",
+      "want": ""
+    },
+    "emit_run": {
+      "command": "vergo emit -pkg ./examples/distributed/fenced/kernel -func Accept -profile auto",
+      "platform": "linux/amd64",
+      "exit": 0,
+      "stdout": "import Std\n\n\n/- A typed embedding of structured SSA. Inputs are Lean binders. Expressions\n   and edges are specialized at those binders, with a single interpreter for\n   every signature. A transition returns the whole new state at once. -/\nnamespace Vergo\ninductive Expr : Type → Type 1 where\n  | val {α : Type} (x : α) : Expr α\n  | unary {α β : Type} (f : α → β) (x : Expr α) : Expr β\n  | binary {α β γ : Type} (f : α → β → γ) (x : Expr α) (y : Expr β) : Expr γ\n\ndef value {α : Type} : Expr α → α\n  | .val x =\u003e x\n  | .unary f x =\u003e f (value x)\n  | .binary f x y =\u003e f (value x) (value y)\n\ninductive Code (α : Type) where\n  | yield (value : α)\n  | branch (test : Prop) [d : Decidable test] (yes no : Code α)\n  | bindOption {β : Type} (result : Option β) (failure : Code α) (success : β → Code α)\n\ndef eval {α : Type} : Code α → α\n  | .yield a =\u003e a\n  | @Code.branch _ p d t f =\u003e @ite α p d (eval t) (eval f)\n  | .bindOption result failure success =\u003e\n    match result with\n    | none =\u003e eval failure\n    | some value =\u003e eval (success value)\n\ntheorem eval_bindOption {α β : Type} (result : Option β) (failure : Code α)\n    (success : β → Code α) : eval (.bindOption result failure success) =\n      result.elim (eval failure) (fun value =\u003e eval (success value)) := by\n  cases result \u003c;\u003e rfl\n\n-- Depth is consumed only by the recursive continuation, not by the loop driver.\ndef driveRec {ρ : Type} (exhausted : ρ) (invoke : ρ → ρ) : Nat → ρ\n  | 0 =\u003e exhausted\n  | d+1 =\u003e invoke (driveRec exhausted invoke d)\n\ndef drive {σ ρ α : Type} (step : σ → Code α) (edge : α → Sum σ ρ) (timeout : ρ) :\n    Nat → σ → ρ\n  | 0, _ =\u003e timeout\n  | n+1, state =\u003e\n    match edge (eval (step state)) with\n    | .inl next =\u003e drive step edge timeout n next\n    | .inr done =\u003e done\n\n/-- Reinterpret the low machine bits as a signed two's-complement integer. -/\ndef signedWord (x modulus sign : Nat) : Int :=\n  let n := x % modulus\n  if n \u003c sign then Int.ofNat n else Int.ofNat n - Int.ofNat modulus\n\n-- Arithmetic and memory primitives of the quoted program.\ndef read (xs : List Nat) (n : Nat) := xs[n]?.getD 0\ndef wrap (n modulus : Nat) := n % modulus\ndef sub (x y m : Nat) := if y ≤ x then x-y else x+m-y\ndef shr (x n : Nat) := x / 2^n\ndef bitclear (x y : BitVec 64) := x \u0026\u0026\u0026 (~~~y)\nend Vergo\n\ndef indexLimit : Nat := 9223372036854775808\n\nset_option linter.unusedVariables false in\ndef block1 (token high : Nat) (p0 : Bool) : Bool :=\n  p0\nattribute [grind =] block1\n\nset_option linter.unusedVariables false in\ndef implementation (token high : Nat) : Bool :=\n  (if token \u003e 0 then (block1 token high (decide (token ≥ high))) else (block1 token high false))\n\n-- Agreement certificate\n\nset_option linter.unusedVariables false in\ndef code1 (token high : Nat) (p0 : Bool) : Vergo.Code (Bool) :=\n  (.yield p0)\nset_option linter.unusedSimpArgs false in\ntheorem block1_valid (token high : Nat) (p0 : Bool) : block1 token high p0 = Vergo.eval (code1 token high p0) := by simp only [block1, code1, Vergo.eval] \u003c;\u003e rfl\n\nset_option linter.unusedVariables false in\ndef program (token high : Nat) : Vergo.Code (Bool) :=\n  (.branch (token \u003e 0) (code1 token high (Vergo.value (.binary (fun a b : Nat =\u003e decide (a ≥ b)) (.val token) (.val high)))) (code1 token high false))\n\nset_option linter.unusedVariables false in\ndef interpreted (token high : Nat) : Bool :=\n  Vergo.eval (program token high)\ndef Agreement : Prop := ∀ (token high : Nat), implementation token high = interpreted token high\ntheorem validated : Agreement := by unfold Agreement; intros; simp only [implementation, interpreted, program, Vergo.eval, ← block1_valid] \u003c;\u003e rfl\ntheorem implementation_eq_interpreted (token high : Nat) : implementation token high = interpreted token high := validated token high\n\n",
+      "stderr": "",
+      "want": ""
+    }
+  },
+  "proofs": {
+    "accept_contract": "import Model\n\n-- The resource may accept the same epoch again, but can never accept\n-- an unissued zero token or regress below the highest accepted token.\ndef Contract : Prop := ∀ token high : Nat,\n  implementation token high = true ↔ token ≠ 0 ∧ high ≤ token\n",
+    "next_contract": "import Model\n\n-- On the entire uint64 domain the successor saturates, so equality\n-- with the input signals exhaustion and no fresh grant is possible.\ndef Contract : Prop := ∀ epoch : Nat, epoch \u003c 2^64 →\n  implementation epoch = min (epoch + 1) (2^64 - 1)\n",
+    "accept_proof": "import Contract\n\ntheorem proved : Contract := by\n  intro token high\n  simp [implementation, block1]\n  omega\n",
+    "cases": [
+      {
+        "name": "accept-original",
+        "func": "Accept",
+        "mutant": false,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
+        "changed": "",
+        "checks": [
+          {
+            "target": "fenced-accept",
+            "platform": "linux/amd64",
+            "status": "model_proved",
+            "translation": "translation_validated",
+            "property": "model_proved"
+          },
+          {
+            "target": "fenced-accept",
+            "platform": "linux/386",
+            "status": "model_proved",
+            "translation": "translation_validated",
+            "property": "model_proved"
+          }
+        ],
+        "go_test": {
+          "command": "go test ./examples/distributed/fenced/kernel",
+          "platform": "linux/amd64",
+          "exit": 0,
+          "stdout": "ok  \tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.003s\n",
+          "stderr": "",
+          "want": "pass"
+        },
+        "verify": {
+          "command": "vergo verify --json fenced-accept",
+          "platform": "linux/amd64,linux/386",
+          "exit": 0,
+          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"ok\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":2,\"failed\":0,\"checks\":[{\"target\":\"fenced-accept\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"model_proved\",\"claim_tier\":\"proved_unbounded\",\"eligibility\":\"eligible\",\"translation\":\"translation_validated\",\"property\":\"model_proved\",\"freshness\":\"fresh\",\"completed\":true,\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/cc19bf5b44db35b210793ea5d16625415890cba995d422ef22a676e41107554d.json\"},{\"target\":\"fenced-accept\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"model_proved\",\"claim_tier\":\"proved_unbounded\",\"eligibility\":\"eligible\",\"translation\":\"translation_validated\",\"property\":\"model_proved\",\"freshness\":\"fresh\",\"completed\":true,\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/93378d9ea0f944cd84a1f0b1fb38fcfd53310deb00805db0fbf9cda94d9c510f.json\"}]}}\n",
+          "stderr": "",
+          "want": ""
+        }
+      },
+      {
+        "name": "next-original",
+        "func": "Next",
+        "mutant": false,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
+        "changed": "",
+        "checks": [
+          {
+            "target": "fenced-next",
+            "platform": "linux/amd64",
+            "status": "model_proved",
+            "translation": "translation_validated",
+            "property": "model_proved"
+          },
+          {
+            "target": "fenced-next",
+            "platform": "linux/386",
+            "status": "model_proved",
+            "translation": "translation_validated",
+            "property": "model_proved"
+          }
+        ],
+        "go_test": {
+          "command": "go test ./examples/distributed/fenced/kernel",
+          "platform": "linux/amd64",
+          "exit": 0,
+          "stdout": "ok  \tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.002s\n",
+          "stderr": "",
+          "want": "pass"
+        },
+        "verify": {
+          "command": "vergo verify --json fenced-next",
+          "platform": "linux/amd64,linux/386",
+          "exit": 0,
+          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"ok\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":2,\"failed\":0,\"checks\":[{\"target\":\"fenced-next\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"model_proved\",\"claim_tier\":\"proved_unbounded\",\"eligibility\":\"eligible\",\"translation\":\"translation_validated\",\"property\":\"model_proved\",\"freshness\":\"fresh\",\"completed\":true,\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/b8e058c2a738bf60c14f84ba99e971fb81e7d9dfc5078cc7ce0bb43fd11aba71.json\"},{\"target\":\"fenced-next\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"model_proved\",\"claim_tier\":\"proved_unbounded\",\"eligibility\":\"eligible\",\"translation\":\"translation_validated\",\"property\":\"model_proved\",\"freshness\":\"fresh\",\"completed\":true,\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/2a3912c905976b07ad58e55facb18786106ed54ba0c17c0c32a6bcdd5628e63a.json\"}]}}\n",
+          "stderr": "",
+          "want": ""
+        }
+      },
+      {
+        "name": "accept-mutant",
+        "func": "Accept",
+        "mutant": true,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003c= high\n}\n",
+        "changed": "token \u003c= high",
+        "checks": [
+          {
+            "target": "fenced-accept",
+            "platform": "linux/amd64",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          },
+          {
+            "target": "fenced-accept",
+            "platform": "linux/386",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          }
+        ],
+        "go_test": {
+          "command": "go test ./examples/distributed/fenced/kernel",
+          "platform": "linux/amd64",
+          "exit": 1,
+          "stdout": "--- FAIL: TestAccept (0.00s)\n    kernel_test.go:32: Accept(1, 0) = false, want true\n    kernel_test.go:32: Accept(1, 2) = true, want false\n    kernel_test.go:32: Accept(18446744073709551615, 9223372036854775807) = false, want true\nFAIL\nFAIL\tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.002s\nFAIL\n",
+          "stderr": "",
+          "want": "pass"
+        },
+        "verify": {
+          "command": "vergo verify --json fenced-accept",
+          "platform": "linux/amd64,linux/386",
+          "exit": 1,
+          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"error\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":0,\"failed\":2,\"checks\":[{\"target\":\"fenced-accept\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/cc19bf5b44db35b210793ea5d16625415890cba995d422ef22a676e41107554d.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  a ≥ 1\\n  a - b ≤ -1\\nwhere\\n a := ↑token\\n b := ↑high\"}]},{\"target\":\"fenced-accept\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/93378d9ea0f944cd84a1f0b1fb38fcfd53310deb00805db0fbf9cda94d9c510f.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  a ≥ 1\\n  a - b ≤ -1\\nwhere\\n a := ↑token\\n b := ↑high\"}]}]},\"error\":{\"code\":\"verification_failed\",\"message\":\"0 of 2 required checks have current proof evidence\"}}\n",
+          "stderr": "0 of 2 required checks have current proof evidence\n",
+          "want": ""
+        }
+      },
+      {
+        "name": "next-mutant",
+        "func": "Next",
+        "mutant": true,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch + 1\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
+        "changed": "return epoch + 1",
+        "checks": [
+          {
+            "target": "fenced-next",
+            "platform": "linux/amd64",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          },
+          {
+            "target": "fenced-next",
+            "platform": "linux/386",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          }
+        ],
+        "go_test": {
+          "command": "go test ./examples/distributed/fenced/kernel",
+          "platform": "linux/amd64",
+          "exit": 1,
+          "stdout": "--- FAIL: TestNext (0.00s)\n    kernel_test.go:15: Next(18446744073709551615) = 0, want 18446744073709551615\nFAIL\nFAIL\tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.003s\nFAIL\n",
+          "stderr": "",
+          "want": "pass"
+        },
+        "verify": {
+          "command": "vergo verify --json fenced-next",
+          "platform": "linux/amd64,linux/386",
+          "exit": 1,
+          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"error\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":0,\"failed\":2,\"checks\":[{\"target\":\"fenced-next\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/b8e058c2a738bf60c14f84ba99e971fb81e7d9dfc5078cc7ce0bb43fd11aba71.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"line\":7,\"column\":4,\"message\":\"omega could not prove the goal:\\nNo usable constraints found. You may need to unfold definitions so `omega` can see linear arithmetic facts about `Nat` and `Int`, which may also involve multiplication, division, and modular remainder by constants.\"}]},{\"target\":\"fenced-next\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/2a3912c905976b07ad58e55facb18786106ed54ba0c17c0c32a6bcdd5628e63a.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"line\":7,\"column\":4,\"message\":\"omega could not prove the goal:\\nNo usable constraints found. You may need to unfold definitions so `omega` can see linear arithmetic facts about `Nat` and `Int`, which may also involve multiplication, division, and modular remainder by constants.\"}]}]},\"error\":{\"code\":\"verification_failed\",\"message\":\"0 of 2 required checks have current proof evidence\"}}\n",
+          "stderr": "0 of 2 required checks have current proof evidence\n",
+          "want": ""
+        }
+      }
+    ]
+  },
+  "messages": {
+    "schedule": [
+      "acquire:a",
+      "deliver:1",
+      "deliver:2",
+      "write:a",
+      "tick",
+      "tick",
+      "acquire:b",
+      "deliver:4",
+      "deliver:5",
+      "write:b",
+      "deliver:6",
+      "deliver:3"
+    ],
+    "original": {
+      "label": "original resource",
+      "kind": "model+go",
+      "steps": [
+        {
+          "index": 0,
+          "action": "init",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 1,
+          "action": "acquire",
+          "pick": "a",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 2,
+          "action": "deliver",
+          "pick": "1",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 3,
+          "action": "deliver",
+          "pick": "2",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 4,
+          "action": "write",
+          "pick": "a",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 5,
+          "action": "tick",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 1,
+          "note": ""
+        },
+        {
+          "index": 6,
+          "action": "tick",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 7,
+          "action": "acquire",
+          "pick": "b",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 8,
+          "action": "deliver",
+          "pick": "4",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 9,
+          "action": "deliver",
+          "pick": "5",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 10,
+          "action": "write",
+          "pick": "b",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 11,
+          "action": "deliver",
+          "pick": "6",
+          "high": 2,
+          "writes": 1,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 12,
+          "action": "deliver",
+          "pick": "3",
+          "high": 2,
+          "writes": 1,
+          "rejected": 1,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        }
+      ],
+      "itf": "{\"#meta\":{\"description\":\"Created by Quint on Fri Jan 01 2027 18:08:32 GMT+0000 (Coordinated Universal Time)\",\"format\":\"ITF\",\"format-description\":\"https://apalache-mc.org/docs/adr/015adr-trace.html\",\"source\":\"fenced.qnt\",\"status\":\"ok\",\"timestamp\":1798826912611},\"states\":[{\"#meta\":{\"index\":0},\"a\":{\"#bigint\":\"0\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"0\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"init\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"1\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"\",\"packets\":{\"#set\":[]},\"protectedUntil\":{\"#bigint\":\"0\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"0\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":1},\"a\":{\"#bigint\":\"0\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"0\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"acquire\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"a\"}},\"nextID\":{\"#bigint\":\"2\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"get\",\"src\":\"a\",\"to\":\"issuer\",\"token\":{\"#bigint\":\"0\"}},\"id\":{\"#bigint\":\"1\"}}]},\"protectedUntil\":{\"#bigint\":\"0\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"0\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":2},\"a\":{\"#bigint\":\"0\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"1\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"3\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"grant\",\"src\":\"issuer\",\"to\":\"a\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"2\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":3},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"2\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"3\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"a\",\"packets\":{\"#set\":[]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":4},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"write\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"a\"}},\"nextID\":{\"#bigint\":\"4\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":5},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"tick\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"now\":{\"#bigint\":\"1\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"1\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":6},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"tick\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":7},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"acquire\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"b\"}},\"nextID\":{\"#bigint\":\"5\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"get\",\"src\":\"b\",\"to\":\"issuer\",\"token\":{\"#bigint\":\"0\"}},\"id\":{\"#bigint\":\"4\"}},{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":8},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"4\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"6\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"grant\",\"src\":\"issuer\",\"to\":\"b\",\"token\":{\"#bigint\":\"2\"}},\"id\":{\"#bigint\":\"5\"}},{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":9},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"5\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"6\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":10},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"write\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"b\"}},\"nextID\":{\"#bigint\":\"7\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}},{\"body\":{\"kind\":\"write\",\"src\":\"b\",\"to\":\"resource\",\"token\":{\"#bigint\":\"2\"}},\"id\":{\"#bigint\":\"6\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":11},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"2\"},\"highWater\":{\"#bigint\":\"2\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"6\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"7\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"1\"}},{\"#meta\":{\"index\":12},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"2\"},\"highWater\":{\"#bigint\":\"2\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"3\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"7\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"1\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":true,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"1\"}}],\"vars\":[\"a\",\"b\",\"badDecision\",\"down\",\"duplicateRenewalSeen\",\"epoch\",\"equalAcceptedSeen\",\"expiredWrites\",\"high\",\"highWater\",\"lastExtension\",\"mbt::actionTaken\",\"mbt::nondetPicks\",\"nextID\",\"now\",\"owner\",\"packets\",\"protectedUntil\",\"recoveredGrantSeen\",\"rejected\",\"renewed\",\"split\",\"staleRejectedSeen\",\"until\",\"wall\",\"writes\",\"mbt::actionTaken\",\"mbt::nondetPicks\"]}",
+      "replay": {
+        "command": "vergo replay -target fenced-conformance -test TestFencedMBT TRACE",
+        "platform": "linux/amd64",
+        "exit": 0,
+        "stdout": "fenced-conformance TestFencedMBT: the code matched the model in all 12 steps of this file. This run is not recorded, so vergo verify still has to check the target.\n",
+        "stderr": "",
+        "want": ""
+      },
+      "first_diff": 0,
+      "model_only": false
+    },
+    "buggy_model": {
+      "label": "resource accepts every write",
+      "kind": "model",
+      "steps": [
+        {
+          "index": 0,
+          "action": "init",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 1,
+          "action": "acquire",
+          "pick": "a",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 2,
+          "action": "deliver",
+          "pick": "1",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 3,
+          "action": "deliver",
+          "pick": "2",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 4,
+          "action": "write",
+          "pick": "a",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 5,
+          "action": "tick",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 1,
+          "note": ""
+        },
+        {
+          "index": 6,
+          "action": "tick",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 7,
+          "action": "acquire",
+          "pick": "b",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 8,
+          "action": "deliver",
+          "pick": "4",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 9,
+          "action": "deliver",
+          "pick": "5",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 10,
+          "action": "write",
+          "pick": "b",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 11,
+          "action": "deliver",
+          "pick": "6",
+          "high": 2,
+          "writes": 1,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 12,
+          "action": "deliver",
+          "pick": "3",
+          "high": 1,
+          "writes": 2,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        }
+      ],
+      "itf": "{\"#meta\":{\"description\":\"Created by Quint on Fri Jan 01 2027 18:08:34 GMT+0000 (Coordinated Universal Time)\",\"format\":\"ITF\",\"format-description\":\"https://apalache-mc.org/docs/adr/015adr-trace.html\",\"source\":\"fenced.qnt\",\"status\":\"violation\",\"timestamp\":1798826914016},\"states\":[{\"#meta\":{\"index\":0},\"a\":{\"#bigint\":\"0\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"0\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"init\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"1\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"\",\"packets\":{\"#set\":[]},\"protectedUntil\":{\"#bigint\":\"0\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"0\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":1},\"a\":{\"#bigint\":\"0\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"0\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"acquire\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"a\"}},\"nextID\":{\"#bigint\":\"2\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"get\",\"src\":\"a\",\"to\":\"issuer\",\"token\":{\"#bigint\":\"0\"}},\"id\":{\"#bigint\":\"1\"}}]},\"protectedUntil\":{\"#bigint\":\"0\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"0\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":2},\"a\":{\"#bigint\":\"0\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"1\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"3\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"grant\",\"src\":\"issuer\",\"to\":\"a\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"2\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":3},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"2\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"3\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"a\",\"packets\":{\"#set\":[]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":4},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"write\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"a\"}},\"nextID\":{\"#bigint\":\"4\"},\"now\":{\"#bigint\":\"0\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"0\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":5},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"tick\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"now\":{\"#bigint\":\"1\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"1\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":6},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"tick\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":7},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"1\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"acquire\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"b\"}},\"nextID\":{\"#bigint\":\"5\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"a\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"get\",\"src\":\"b\",\"to\":\"issuer\",\"token\":{\"#bigint\":\"0\"}},\"id\":{\"#bigint\":\"4\"}},{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"2\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"2\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":8},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"0\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"4\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"6\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"grant\",\"src\":\"issuer\",\"to\":\"b\",\"token\":{\"#bigint\":\"2\"}},\"id\":{\"#bigint\":\"5\"}},{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":9},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"5\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"6\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":10},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"0\"},\"highWater\":{\"#bigint\":\"0\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"write\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"b\"}},\"nextID\":{\"#bigint\":\"7\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}},{\"body\":{\"kind\":\"write\",\"src\":\"b\",\"to\":\"resource\",\"token\":{\"#bigint\":\"2\"}},\"id\":{\"#bigint\":\"6\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"0\"}},{\"#meta\":{\"index\":11},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":false,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"0\"},\"high\":{\"#bigint\":\"2\"},\"highWater\":{\"#bigint\":\"2\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"6\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"7\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[{\"body\":{\"kind\":\"write\",\"src\":\"a\",\"to\":\"resource\",\"token\":{\"#bigint\":\"1\"}},\"id\":{\"#bigint\":\"3\"}}]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"1\"}},{\"#meta\":{\"index\":12},\"a\":{\"#bigint\":\"1\"},\"b\":{\"#bigint\":\"2\"},\"badDecision\":true,\"down\":false,\"duplicateRenewalSeen\":false,\"epoch\":{\"#bigint\":\"2\"},\"equalAcceptedSeen\":false,\"expiredWrites\":{\"#bigint\":\"1\"},\"high\":{\"#bigint\":\"1\"},\"highWater\":{\"#bigint\":\"2\"},\"lastExtension\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"3\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"7\"},\"now\":{\"#bigint\":\"2\"},\"owner\":\"b\",\"packets\":{\"#set\":[]},\"protectedUntil\":{\"#bigint\":\"4\"},\"recoveredGrantSeen\":false,\"rejected\":{\"#bigint\":\"0\"},\"renewed\":{\"#bigint\":\"0\"},\"split\":false,\"staleRejectedSeen\":false,\"until\":{\"#bigint\":\"4\"},\"wall\":{\"#bigint\":\"2\"},\"writes\":{\"#bigint\":\"2\"}}],\"vars\":[\"a\",\"b\",\"badDecision\",\"down\",\"duplicateRenewalSeen\",\"epoch\",\"equalAcceptedSeen\",\"expiredWrites\",\"high\",\"highWater\",\"lastExtension\",\"mbt::actionTaken\",\"mbt::nondetPicks\",\"nextID\",\"now\",\"owner\",\"packets\",\"protectedUntil\",\"recoveredGrantSeen\",\"rejected\",\"renewed\",\"split\",\"staleRejectedSeen\",\"until\",\"wall\",\"writes\",\"mbt::actionTaken\",\"mbt::nondetPicks\"]}",
+      "replay": {
+        "command": "",
+        "platform": "",
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "want": ""
+      },
+      "first_diff": 12,
+      "model_only": true
+    },
+    "buggy_go": {
+      "label": "Go Accept returns true for every token",
+      "kind": "go",
+      "steps": [
+        {
+          "index": 0,
+          "action": "init",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 1,
+          "action": "acquire",
+          "pick": "a",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 2,
+          "action": "deliver",
+          "pick": "1",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 3,
+          "action": "deliver",
+          "pick": "2",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 4,
+          "action": "write",
+          "pick": "a",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 5,
+          "action": "tick",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 1,
+          "note": ""
+        },
+        {
+          "index": 6,
+          "action": "tick",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 7,
+          "action": "acquire",
+          "pick": "b",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 1,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 8,
+          "action": "deliver",
+          "pick": "4",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 0,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 9,
+          "action": "deliver",
+          "pick": "5",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 10,
+          "action": "write",
+          "pick": "b",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 11,
+          "action": "deliver",
+          "pick": "6",
+          "high": 2,
+          "writes": 1,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": ""
+        },
+        {
+          "index": 12,
+          "action": "deliver",
+          "pick": "3",
+          "high": 1,
+          "writes": 2,
+          "rejected": 0,
+          "epoch": 2,
+          "a": 1,
+          "b": 2,
+          "now": 2,
+          "note": "Recorded from vergo replay of the original schedule against a temporary copy whose Accept returns true."
+        }
+      ],
+      "itf": "",
+      "replay": {
+        "command": "vergo replay -target fenced-conformance -test TestFencedMBT TRACE",
+        "platform": "linux/amd64",
+        "exit": 1,
+        "stdout": "fenced-conformance TestFencedMBT: the code and the model disagree\n\n      start              a = 0, b = 0, now = 0, high = 0, wall = 0, epoch = 0, until = 0, nextID = 1, owner = \"\", writes = 0, renewed = 0, down = false, rejected = 0, highWater = 0, spl…\n   1  acquire(who: \"a\")  nextID = 2, packets gains {body: {kind: \"get\", src: \"a\", to: \"issuer\", token: 0}, id: 1}\n   2  deliver(id: 1)     epoch = 1, until = 2, nextID = 3, owner = \"a\", protectedUntil = 2, packets loses {body: {kind: \"get\", src: \"a\", to: \"issuer\", token: 0}, id: 1}, packets gains {…\n   3  deliver(id: 2)     a = 1, packets loses {body: {kind: \"grant\", src: \"issuer\", to: \"a\", token: 1}, id: 2}\n   4  write(who: \"a\")    nextID = 4, packets gains {body: {kind: \"write\", src: \"a\", to: \"resource\", token: 1}, id: 3}\n   5  tick()             now = 1, wall = 1\n   6  tick()             now = 2, wall = 2\n   7  acquire(who: \"b\")  nextID = 5, packets gains {body: {kind: \"get\", src: \"b\", to: \"issuer\", token: 0}, id: 4}\n   8  deliver(id: 4)     epoch = 2, until = 4, nextID = 6, owner = \"b\", protectedUntil = 4, packets loses {body: {kind: \"get\", src: \"b\", to: \"issuer\", token: 0}, id: 4}, packets gains {…\n   9  deliver(id: 5)     b = 2, packets loses {body: {kind: \"grant\", src: \"issuer\", to: \"b\", token: 2}, id: 5}\n  10  write(who: \"b\")    nextID = 7, packets gains {body: {kind: \"write\", src: \"b\", to: \"resource\", token: 2}, id: 6}\n  11  deliver(id: 6)     high = 2, highWater = 2, packets loses {body: {kind: \"write\", src: \"b\", to: \"resource\", token: 2}, id: 6}, writes = 1\n  12  deliver(id: 3)     packets loses {body: {kind: \"write\", src: \"a\", to: \"resource\", token: 1}, id: 3}, rejected = 1, staleRejectedSeen = true   \u003c-- they differ here\n\nAfter step 12:\n  badDecision         model false   code true\n  expiredWrites       model 0       code 1\n  high                model 2       code 1\n  rejected            model 1       code 0\n  staleRejectedSeen   model true    code false\n  writes              model 1       code 2\n\nEither one can be wrong. Fix the code, or change the model if the code does what you want.\nRun these steps again: vergo replay -target fenced-conformance -test TestFencedMBT /agent/repos/vergo/experiments/tour/artifact/data/stale-original.itf.json\n",
+        "stderr": "conformance check failed\n",
+        "want": ""
+      },
+      "first_diff": 12,
+      "model_only": false
+    },
+    "recovery": {
+      "label": "resource restart after a lost sync",
+      "kind": "model+go",
+      "steps": [
+        {
+          "index": 0,
+          "action": "init",
+          "pick": "",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 1,
+          "action": "write",
+          "pick": "a",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 2,
+          "action": "duplicate",
+          "pick": "1",
+          "high": 0,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 3,
+          "action": "deliver",
+          "pick": "1",
+          "high": 1,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 4,
+          "action": "write",
+          "pick": "b",
+          "high": 1,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 5,
+          "action": "deliver",
+          "pick": "3",
+          "high": 2,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 6,
+          "action": "crashResource",
+          "pick": "",
+          "high": 2,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 7,
+          "action": "restartResource",
+          "pick": "",
+          "high": 2,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        },
+        {
+          "index": 8,
+          "action": "deliver",
+          "pick": "2",
+          "high": 2,
+          "writes": 0,
+          "rejected": 0,
+          "epoch": 0,
+          "a": 0,
+          "b": 0,
+          "now": 0,
+          "note": ""
+        }
+      ],
+      "itf": "{\"#meta\":{\"format\":\"ITF\",\"format-description\":\"https://apalache-mc.org/docs/adr/015adr-trace.html\",\"source\":\"verify/recovery.qnt\",\"status\":\"ok\",\"description\":\"Created by Quint on Sat Dec 19 2026 22:53:27 GMT+0000 (Coordinated Universal Time)\",\"timestamp\":1797720807387},\"vars\":[\"decisions\",\"down\",\"high\",\"mbt::actionTaken\",\"mbt::nondetPicks\",\"nextID\",\"pending\",\"restarted\",\"mbt::actionTaken\",\"mbt::nondetPicks\"],\"states\":[{\"#meta\":{\"index\":0},\"decisions\":[],\"down\":false,\"high\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"init\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"1\"},\"pending\":{\"#set\":[]},\"restarted\":false},{\"#meta\":{\"index\":1},\"decisions\":[],\"down\":false,\"high\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"write\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"a\"}},\"nextID\":{\"#bigint\":\"2\"},\"pending\":{\"#set\":[{\"id\":{\"#bigint\":\"1\"},\"token\":{\"#bigint\":\"1\"}}]},\"restarted\":false},{\"#meta\":{\"index\":2},\"decisions\":[],\"down\":false,\"high\":{\"#bigint\":\"0\"},\"mbt::actionTaken\":\"duplicate\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"1\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"3\"},\"pending\":{\"#set\":[{\"id\":{\"#bigint\":\"1\"},\"token\":{\"#bigint\":\"1\"}},{\"id\":{\"#bigint\":\"2\"},\"token\":{\"#bigint\":\"1\"}}]},\"restarted\":false},{\"#meta\":{\"index\":3},\"decisions\":[true],\"down\":false,\"high\":{\"#bigint\":\"1\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"1\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"3\"},\"pending\":{\"#set\":[{\"id\":{\"#bigint\":\"2\"},\"token\":{\"#bigint\":\"1\"}}]},\"restarted\":false},{\"#meta\":{\"index\":4},\"decisions\":[true],\"down\":false,\"high\":{\"#bigint\":\"1\"},\"mbt::actionTaken\":\"write\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"Some\",\"value\":\"b\"}},\"nextID\":{\"#bigint\":\"4\"},\"pending\":{\"#set\":[{\"id\":{\"#bigint\":\"2\"},\"token\":{\"#bigint\":\"1\"}},{\"id\":{\"#bigint\":\"3\"},\"token\":{\"#bigint\":\"2\"}}]},\"restarted\":false},{\"#meta\":{\"index\":5},\"decisions\":[true,true],\"down\":false,\"high\":{\"#bigint\":\"2\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"3\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"pending\":{\"#set\":[{\"id\":{\"#bigint\":\"2\"},\"token\":{\"#bigint\":\"1\"}}]},\"restarted\":false},{\"#meta\":{\"index\":6},\"decisions\":[true,true],\"down\":true,\"high\":{\"#bigint\":\"2\"},\"mbt::actionTaken\":\"crashResource\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"pending\":{\"#set\":[{\"id\":{\"#bigint\":\"2\"},\"token\":{\"#bigint\":\"1\"}}]},\"restarted\":false},{\"#meta\":{\"index\":7},\"decisions\":[true,true],\"down\":false,\"high\":{\"#bigint\":\"2\"},\"mbt::actionTaken\":\"restartResource\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"pending\":{\"#set\":[{\"id\":{\"#bigint\":\"2\"},\"token\":{\"#bigint\":\"1\"}}]},\"restarted\":true},{\"#meta\":{\"index\":8},\"decisions\":[true,true,false],\"down\":false,\"high\":{\"#bigint\":\"2\"},\"mbt::actionTaken\":\"deliver\",\"mbt::nondetPicks\":{\"id\":{\"tag\":\"Some\",\"value\":{\"#bigint\":\"2\"}},\"who\":{\"tag\":\"None\",\"value\":{\"#tup\":[]}}},\"nextID\":{\"#bigint\":\"4\"},\"pending\":{\"#set\":[]},\"restarted\":true}]}",
+      "replay": {
+        "command": "vergo replay -target fenced-conformance -test TestResourceRecoveryMBT TRACE",
+        "platform": "linux/amd64",
+        "exit": 0,
+        "stdout": "fenced-conformance TestResourceRecoveryMBT: the code matched the model in all 8 steps of this file. This run is not recorded, so vergo verify still has to check the target.\n",
+        "stderr": "",
+        "want": ""
+      },
+      "first_diff": 0,
+      "model_only": false
+    },
+    "first_diff": 12
+  },
+  "checker": {
+    "example": "RuleInverse64 from internal/proofbench/testdata/scalar: Add64(x, y) - y == x. This is a separate scalar example. Stop 3's Accept and Next proofs were checked by Lean. The native checker on main does not yet emit a certificate for Accept or Next.",
+    "obligation_hex": "766572676f2e6f626c69676174696f6e0000000001000000014000000002030300000005010300000000010300000001030300000000000000010403000000020000000107010000000300000000000000000000000400000000",
+    "obligation_note": "Recorded obligation bytes for RuleInverse64. The live checker confirms the certificate steps prove this obligation. It does not re-derive the obligation from Go source.",
+    "cert_hex": "766572676f2e63657274696669636174650000000001b71257ea3bcba0f575482fc1a9a840c7a8b3ef5defd801563db551f1222cbc10000000020600000003070000000400000000",
+    "damaged_hex": "766572676f2e63657274696669636174650000000001b71257ea3bcba0f575482fc1a9a840c7a8b3ef5defd801563db551f1222cbc100000000206ff000003070000000400000000",
+    "damage_note": "The first step's operand was changed in a prepared copy of the recorded certificate.",
+    "steps": [
+      {
+        "index": 0,
+        "tag": "cancel",
+        "words": "Cancel the matching add and subtract at node 3.",
+        "a": 3
+      },
+      {
+        "index": 1,
+        "tag": "eqTrue",
+        "words": "The equality at node 4 holds because of step 0.",
+        "a": 4
+      }
+    ],
+    "search": {
+      "command": "native.Runner search RuleInverse64",
+      "platform": "linux/amd64",
+      "exit": 0,
+      "stdout": "status=candidate format=vergo.certificate/v1 bytes=72",
+      "stderr": "",
+      "want": "candidate"
+    },
+    "malformed": [
+      {
+        "name": "outside scope",
+        "hex": "766572676f2e636572746966696361746500000000010a6462fdad838986deb17bb32cbca4573f61d2f298342ea2d1b4783e3faf0447000000010100000000",
+        "obligation_hex": "766572676f2e6f626c69676174696f6e0000000001000000014000000002020200000005010200000000010200000001030200000000000000010402000000020000000107010000000300000000000000000000000400000000",
+        "want_err": "invalid native certificate: rule 1 at step 0"
+      },
+      {
+        "name": "wrong hypothesis",
+        "hex": "766572676f2e6365727469666963617465000000000121ba2d1baf538db13e99f1f4d2787b12cc4484d3b524d571aa1854482fdfb7ce000000010100000000",
+        "obligation_hex": "766572676f2e6f626c69676174696f6e00000000010000000140000000010100000004010100000000080100000000080100000001070100000002000000000000000200000001000000030000000300000000",
+        "want_err": "invalid native certificate: wrong final fact"
+      },
+      {
+        "name": "node as hypothesis",
+        "hex": "766572676f2e6365727469666963617465000000000121ba2d1baf538db13e99f1f4d2787b12cc4484d3b524d571aa1854482fdfb7ce000000010100000003",
+        "obligation_hex": "766572676f2e6f626c69676174696f6e00000000010000000140000000010100000004010100000000080100000000080100000001070100000002000000000000000200000001000000030000000300000000",
+        "want_err": "invalid native certificate: rule 1 at step 0"
+      },
+      {
+        "name": "holds as equality",
+        "hex": "766572676f2e6365727469666963617465000000000121ba2d1baf538db13e99f1f4d2787b12cc4484d3b524d571aa1854482fdfb7ce0000000201000000010300000000",
+        "obligation_hex": "766572676f2e6f626c69676174696f6e00000000010000000140000000010100000004010100000000080100000000080100000001070100000002000000000000000200000001000000030000000300000000",
+        "want_err": "invalid native certificate: rule 3 at step 1"
+      },
+      {
+        "name": "refl out of range",
+        "hex": "766572676f2e636572746966696361746500000000010a6462fdad838986deb17bb32cbca4573f61d2f298342ea2d1b4783e3faf04470000000202ffffffff070000000400000000",
+        "obligation_hex": "766572676f2e6f626c69676174696f6e0000000001000000014000000002020200000005010200000000010200000001030200000000000000010402000000020000000107010000000300000000000000000000000400000000",
+        "want_err": "invalid native certificate: rule 2 at step 0"
+      },
+      {
+        "name": "equality as holds",
+        "hex": "766572676f2e636572746966696361746500000000010a6462fdad838986deb17bb32cbca4573f61d2f298342ea2d1b4783e3faf0447000000010200000004",
+        "obligation_hex": "766572676f2e6f626c69676174696f6e0000000001000000014000000002020200000005010200000000010200000001030200000000000000010402000000020000000107010000000300000000000000000000000400000000",
+        "want_err": "invalid native certificate: wrong final fact"
+      }
+    ]
+  },
+  "ntrack": {
+    "checked_at": "2027-01-01T18:08:43Z",
+    "stages": [
+      {
+        "stage": "N0",
+        "number": 452,
+        "title": "N0 — Inventory native proof coverage and plan N0 through N8",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/452",
+        "summary": "Measures which rules the native checker can handle today, as a baseline.",
+        "live": false
+      },
+      {
+        "stage": "Shared N1/N2 contracts",
+        "number": 453,
+        "title": "Native proofs — Define shared N1 and N2 extension contracts",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/453",
+        "summary": "Sets aside formats for new kinds of proof steps.",
+        "live": false
+      },
+      {
+        "stage": "N1",
+        "number": 455,
+        "title": "N1 — Lower and check versioned integer and Boolean obligations",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/455",
+        "summary": "Handles signed and unsigned integers of every Go width, conversions, multiplication and bitwise operations.",
+        "live": false
+      },
+      {
+        "stage": "N2",
+        "number": 454,
+        "title": "N2 — Check and replay bounded equational proofs in Go and Lean",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/454",
+        "summary": "Adds checked equality reasoning, such as (x + 0) - y == x - y.",
+        "live": false
+      },
+      {
+        "stage": "Shared contracts",
+        "number": 456,
+        "title": "Native proof contracts for branch, bit-vector and storage checks",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/456",
+        "summary": "Frames proof data for branch, bit-vector and storage checks.",
+        "live": false
+      },
+      {
+        "stage": "N3",
+        "number": 457,
+        "title": "N3 — Check path-local branches, ordered comparisons and guarded arithmetic",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/457",
+        "summary": "Checks branches, guards and arithmetic bounds, such as Max and a guarded add.",
+        "live": false
+      },
+      {
+        "stage": "N4",
+        "number": 461,
+        "title": "N4 — Check bounded bit-vector derivations and validate model witnesses",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/461",
+        "summary": "Decides finite scalar goals with checked bit-vector proofs.",
+        "live": false
+      },
+      {
+        "stage": "N5",
+        "number": 460,
+        "title": "N5 — Check structured views, receiver paths and storage frames",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/460",
+        "summary": "Handles structs, slices and storage, with checks for nil, bounds and aliases.",
+        "live": false
+      },
+      {
+        "stage": "N6",
+        "number": 463,
+        "title": "N6 — Check read-only range induction for sum and membership",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/463",
+        "summary": "Checks loops by induction, for sum and membership.",
+        "live": false
+      },
+      {
+        "stage": "N7",
+        "number": 465,
+        "title": "N7 — Add explicit scalar proof policies and fresh evidence receipts",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/465",
+        "summary": "Adds vergo prove with a choice of native, lean, both and replay policies.",
+        "live": false
+      },
+      {
+        "stage": "N8",
+        "number": 466,
+        "title": "N8 — Reuse validated source plans across editor checks",
+        "state": "open PR",
+        "url": "https://github.com/nickethier/vergo/pull/466",
+        "summary": "Reuses source analysis so repeated editor checks are faster.",
+        "live": false
+      }
+    ]
+  },
+  "modular_contracts": [
+    {
+      "stage": "MC0",
+      "number": 439,
+      "title": "MC0 — Define modular contract bindings and shared quota fixtures",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/439",
+      "summary": "Defines modular contract bindings and shared quota fixtures.",
+      "live": false
+    },
+    {
+      "stage": "MC1",
+      "number": 459,
+      "title": "MC1 — Discover typed external contracts and lower scalar predicates",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/459",
+      "summary": "Discovers typed external contracts and lowers scalar predicates.",
+      "live": false
+    },
+    {
+      "stage": "MC2",
+      "number": 462,
+      "title": "MC2 — Validate guarded inline contracts and measure compiler impact",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/462",
+      "summary": "Validates guarded inline contracts and measures compiler impact.",
+      "live": false
+    },
+    {
+      "stage": "MC3",
+      "number": 464,
+      "title": "MC3 — Inventory selected direct callers and reconcile lowered occurrences",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/464",
+      "summary": "Inventories selected direct callers and reconciles lowered occurrences.",
+      "live": false
+    },
+    {
+      "stage": "MC4",
+      "number": 467,
+      "title": "MC4 — Generate and audit scalar implementation obligations",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/467",
+      "summary": "Generates and audits scalar implementation obligations.",
+      "live": false
+    },
+    {
+      "stage": "MC5",
+      "number": 468,
+      "title": "MC5 — Check reached calls and confirm violations with native Go",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/468",
+      "summary": "Checks reached calls and confirms violations with native Go.",
+      "live": false
+    },
+    {
+      "stage": "MC6",
+      "number": 469,
+      "title": "MC6 — Compose acyclic scalar guarantees with audited Lean specialization",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/469",
+      "summary": "Composes acyclic scalar guarantees with audited Lean specialization.",
+      "live": false
+    },
+    {
+      "stage": "MC7",
+      "number": 470,
+      "title": "MC7 — Expose opt-in contract status, replay and verification",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/470",
+      "summary": "Exposes opt-in contract status, replay and verification.",
+      "live": false
+    },
+    {
+      "stage": "MC8",
+      "number": 471,
+      "title": "MC8 — Recheck cached modular candidates against regenerated plans",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/471",
+      "summary": "Rechecks cached modular candidates against regenerated plans.",
+      "live": false
+    },
+    {
+      "stage": "MC9a",
+      "number": 472,
+      "title": "MC9a — Check ordered Go operation safety separately from contracts",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/472",
+      "summary": "Checks ordered Go operation safety separately from contracts.",
+      "live": false
+    },
+    {
+      "stage": "MC9b",
+      "number": 474,
+      "title": "MC9b — Bind local range checks and versioned storage to reviewed native models",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/474",
+      "summary": "Binds local range checks and versioned storage to reviewed native models.",
+      "live": false
+    },
+    {
+      "stage": "MC10",
+      "number": 473,
+      "title": "MC10 — Suggest path-sensitive preconditions without altering verification",
+      "state": "open PR",
+      "url": "https://github.com/nickethier/vergo/pull/473",
+      "summary": "Suggests path-sensitive preconditions without altering verification.",
+      "live": false
+    }
+  ],
+  "guarantees": "# What a result means\n\nVergo reports several kinds of result. This page says what each one covers, what you still trust, and what stays outside the claim.\n\n## Rule results\n\n`vergo try` runs your real Go code. A failing input is a real failure of the rule on that input. A pass means the rule held for the inputs that were tried. It is not a proof.\n\n`vergo verify` tries to prove a rule for every input that Vergo's model of Go admits.\n\n| Result | Meaning |\n| --- | --- |\n| `proved` | Lean checked a proof that the rule holds for every modeled input. |\n| `broken` | Vergo found an input that breaks the rule. |\n| `unproved` | Vergo found neither a proof nor a failing input. |\n| `blocked` | Vergo cannot model the code the rule calls. `vergo try` can still test the rule. |\n\nA proof is about Vergo's model of the Go source. It is not a proof about the compiled binary, the operating system, or concurrent execution.\n\n## Translation and model proofs\n\nFor a Lean contract, `vergo verify` reports two claims separately.\n\n- `translation_validated` means the generated Lean model agrees with the extracted program on the checked interface. It does not prove the contract.\n- `model_proved` means Lean checked the contract against that model, and the axiom audit accepted the proof.\n\nA `model_proved` result covers the stated Lean proposition on the generated model. Translation agreement shares infrastructure with the generator. Other Go behavior, callers, package-wide correctness and compiler correctness stay outside that claim.\n\n`vergo status` checks that recorded receipts still match the current sources. A matching receipt does not authenticate an earlier Lean run. CI should run a fresh `verify`.\n\n## Model tests\n\nA Quint model test runs your real code, including goroutines, for the runs that were tried. It is not a proof. It says nothing about events the model leaves out. `vergo verify` names actions that no run reached.\n\nA temporal diagnostic applies only to the specified finite model and its fairness assumptions. It issues no receipt and establishes no Go liveness guarantee.\n\n## Trusted assumptions\n\nYou still rely on:\n\n- Vergo's translation from Go to the Lean model\n- the reviewed rule, contract or model\n- the assumptions that the report lists on `Assumes:` lines\n- Lean, its standard library, and the pinned toolchain\n- for model tests, Quint, the Go test adapter, and the simulated clock and network\n\nThe axiom audit allows only `propext`, `Classical.choice` and `Quot.sound`. Lean sources can execute code. Review them as you would review a program.\n\nSome library calls are assumed to match Go's documentation rather than translated. Current examples include `strings.Compare`, some string searches, `slices.Insert`, `slices.Compact`, and selected `time` and assembly paths. The report names each assumption. [Proofs about Go's own library](../stdlib/README.md) records which of those assumptions have a separate proof of the Go source.\n\n## Dates and time zones\n\nVergo can model calendar operations and named time zones. A proof about a zone assumes that the zone gives the same answer for the same moment, without a panic. Published notes for older releases describe the limits of those releases. This page describes current behavior.\n\n## Limits\n\nConcurrency, databases, package initialization with side effects, reflection, unsafe memory, and the compiled binary are outside a rule proof. [Go language coverage](language-coverage.md) is the generated list of supported Go shapes. [Current limits](rules.md#current-limits) names the rule cases Vergo still refuses.\n\nNeither a proof nor a model test can tell you that the rule or the model is what you wanted. Review them as carefully as code.\n",
+  "excerpts": [
+    {
+      "id": "kernel",
+      "file": "examples/distributed/fenced/kernel/kernel.go",
+      "start_line": 2,
+      "end_line": 19,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "5d2b6773d3e47c3ff65fb94a9bf79cc2ae173cbd072b56d6185223d6c724bea4",
+      "text": "package kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/kernel.go#L2-L19"
+    },
+    {
+      "id": "accept",
+      "file": "examples/distributed/fenced/kernel/kernel.go",
+      "start_line": 15,
+      "end_line": 19,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "5d2b6773d3e47c3ff65fb94a9bf79cc2ae173cbd072b56d6185223d6c724bea4",
+      "text": "// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/kernel.go#L15-L19"
+    },
+    {
+      "id": "next",
+      "file": "examples/distributed/fenced/kernel/kernel.go",
+      "start_line": 6,
+      "end_line": 13,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "5d2b6773d3e47c3ff65fb94a9bf79cc2ae173cbd072b56d6185223d6c724bea4",
+      "text": "// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/kernel.go#L6-L13"
+    },
+    {
+      "id": "protect",
+      "file": "examples/distributed/fenced/lease.go",
+      "start_line": 110,
+      "end_line": 129,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "de485332f9126cadc4f9794b43c2a7c7402c645d48bdea93320bf00c8a5bc153",
+      "text": "// Protect serializes writes. The resource sees tokens, never issuer time.\n// Repeated operations at the highest observed epoch are permitted.\nfunc Protect(c net.PacketConn, s Store[Resource]) error {\n\treturn receive(c, func(_ net.Addr, op opcode, token uint64) error {\n\t\tif op != write {\n\t\t\treturn nil\n\t\t}\n\t\tr := s.Read()\n\t\tif kernel.Accept(token, r.High) {\n\t\t\tr.High = token\n\t\t\tr.Writes++\n\t\t} else {\n\t\t\tr.Rejected++\n\t\t}\n\t\ts.Write(r)\n\t\ts.Sync()\n\t\treturn nil\n\t})\n}\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/lease.go#L110-L129"
+    },
+    {
+      "id": "issue-next",
+      "file": "examples/distributed/fenced/lease.go",
+      "start_line": 90,
+      "end_line": 90,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "de485332f9126cadc4f9794b43c2a7c7402c645d48bdea93320bf00c8a5bc153",
+      "text": "\t\t\tnext := kernel.Next(l.Epoch)\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/lease.go#L90-L90"
+    },
+    {
+      "id": "protect-accept",
+      "file": "examples/distributed/fenced/lease.go",
+      "start_line": 118,
+      "end_line": 118,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "de485332f9126cadc4f9794b43c2a7c7402c645d48bdea93320bf00c8a5bc153",
+      "text": "\t\tif kernel.Accept(token, r.High) {\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/lease.go#L118-L118"
+    },
+    {
+      "id": "accepts",
+      "file": "specs/fencing.qnt",
+      "start_line": 20,
+      "end_line": 21,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "0ec00b6185ab1464507e73b4feaa25208eedb6c1d8175f246a343da4af52d543",
+      "text": "  pure def accepts(highest: int, token: int): bool =\n    token \u003e 0 and token \u003e= highest\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/specs/fencing.qnt#L20-L21"
+    },
+    {
+      "id": "refund-fixed",
+      "file": "examples/rules/refund/pay.go",
+      "start_line": 1,
+      "end_line": 6,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "9508b7c3d91f7a7eb7495ec34dcfe0427d63db05b73eedca69e39a8fb6d612d0",
+      "text": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded \u003c= paid \u0026\u0026 amount \u003c= paid-refunded\n}\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/rules/refund/pay.go#L1-L6"
+    },
+    {
+      "id": "refund-rule",
+      "file": "examples/rules/refund/pay_test.go",
+      "start_line": 14,
+      "end_line": 20,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "7ded3fc3ee83a21ef59a9b2c475c4e18a35f0a776fe26be3abf60ecc4c7381dc",
+      "text": "// A refund never exceeds what is left of the payment.\nfunc RuleCanRefund(paid, refunded, amount uint64) bool {\n\tif refunded \u003e paid {\n\t\treturn true // not a state we allow\n\t}\n\treturn !CanRefund(paid, refunded, amount) || amount \u003c= paid-refunded\n}\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/rules/refund/pay_test.go#L14-L20"
+    },
+    {
+      "id": "accept-contract",
+      "file": "examples/distributed/fenced/kernel/verify/accept/Contract.lean",
+      "start_line": 1,
+      "end_line": 6,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "20703df6f5d9abf6c5659861c6cf0ed0589a60084ebaa23c95acb92759fcd029",
+      "text": "import Model\n\n-- The resource may accept the same epoch again, but can never accept\n-- an unissued zero token or regress below the highest accepted token.\ndef Contract : Prop := ∀ token high : Nat,\n  implementation token high = true ↔ token ≠ 0 ∧ high ≤ token\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/verify/accept/Contract.lean#L1-L6"
+    },
+    {
+      "id": "next-contract",
+      "file": "examples/distributed/fenced/kernel/verify/next/Contract.lean",
+      "start_line": 1,
+      "end_line": 6,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "5a05a780037e52d59a95b872e6817fd606071f08b7e6f96b83738eb37ce74f15",
+      "text": "import Model\n\n-- On the entire uint64 domain the successor saturates, so equality\n-- with the input signals exhaustion and no fresh grant is possible.\ndef Contract : Prop := ∀ epoch : Nat, epoch \u003c 2^64 →\n  implementation epoch = min (epoch + 1) (2^64 - 1)\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/verify/next/Contract.lean#L1-L6"
+    },
+    {
+      "id": "accept-proof",
+      "file": "examples/distributed/fenced/kernel/verify/accept/Proof.lean",
+      "start_line": 1,
+      "end_line": 6,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "87c1c5ef266c330dda3791995a6e687bce9fd337aae9ce7a1c2add7d568e64cc",
+      "text": "import Contract\n\ntheorem proved : Contract := by\n  intro token high\n  simp [implementation, block1]\n  omega\n",
+      "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/verify/accept/Proof.lean#L1-L6"
+    },
+    {
+      "id": "wal-header",
+      "file": "experiments/tour/wal-trial/header.go",
+      "start_line": 1,
+      "end_line": 30,
+      "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
+      "file_sha256": "a1de214ac2386b22e336af6c526f09ed86a26ee83364189bc756f8b914a9054c",
+      "text": "// Package waltrial is a short write-ahead log header used only to decide\n// whether the tour's second example can be a proved header round trip.\npackage waltrial\n\nimport \"encoding/binary\"\n\n// HeaderSize is the fixed record header: a big-endian length and a kind byte.\nconst HeaderSize = 5\n\n// Header is one decoded log-record header.\ntype Header struct {\n\tLength uint32\n\tKind   byte\n}\n\n// EncodeHeader writes length and kind into a new header.\nfunc EncodeHeader(length uint32, kind byte) []byte {\n\tb := make([]byte, HeaderSize)\n\tbinary.BigEndian.PutUint32(b[:4], length)\n\tb[4] = kind\n\treturn b\n}\n\n// DecodeHeader reads a header. ok is false when b is shorter than HeaderSize.\nfunc DecodeHeader(b []byte) (h Header, ok bool) {\n\tif len(b) \u003c HeaderSize {\n\t\treturn Header{}, false\n\t}\n\treturn Header{Length: binary.BigEndian.Uint32(b[:4]), Kind: b[4]}, true\n}\n",
+      "url": ""
+    }
+  ],
+  "vendor": [
+    {
+      "path": "certificate/check.go",
+      "sha256": "1c77ca6de8acd46e8a3030649562f252b40dabb56ddb0538c94e43c6424ec084",
+      "source": "internal/certificate/check.go"
+    },
+    {
+      "path": "certificate/kernel.go",
+      "sha256": "800dcbeaba1d72844ddf9a5082dd3d1e9f6a0818790ac23a4427ad06f60ee872",
+      "source": "internal/certificate/kernel.go"
+    },
+    {
+      "path": "certificate/format/format.go",
+      "sha256": "f2c43d6f3b00f75c6a072c9b23b81251f030c336abadefbb77179f682a15f994",
+      "source": "internal/certificate/format/format.go"
+    },
+    {
+      "path": "logic/canonical.go",
+      "sha256": "af1e5ef73853214375bc663067beaf13dc934f37fe6445f86c4a8239b9eace90",
+      "source": "internal/logic/canonical.go"
+    },
+    {
+      "path": "logic/closure.go",
+      "sha256": "43a8128d3531ff1be684c81b8fa306301c833ce6272a3203c2270411164f768d",
+      "source": "internal/logic/closure.go"
+    },
+    {
+      "path": "logic/codec.go",
+      "sha256": "c474b524c82cc3a63106fbdd442daf2d8407ffec2c9a44aa6d73b0ca02757269",
+      "source": "internal/logic/codec.go"
+    },
+    {
+      "path": "logic/eval.go",
+      "sha256": "db58dad04bb4a929f801dad1a2c3a709ee4ea700925ce9cda8e899c578bb6e3e",
+      "source": "internal/logic/eval.go"
+    },
+    {
+      "path": "logic/logic.go",
+      "sha256": "e91e6c37e5145951afa499c9b37c2a4aa13998a7411550744820868cde902910",
+      "source": "internal/logic/logic.go"
+    }
+  ]
+}
