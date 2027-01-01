@@ -1,6 +1,6 @@
 package unknown
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 func Add(x uint64) (r uint64) {
 	if contract.Spec {

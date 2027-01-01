@@ -6,7 +6,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const MarkerPath = "github.com/nickethier/vergo/contract"
+const MarkerPath = "github.com/nickethier/vergo/pkg/contract"
 
 // Source is one selected build. Load test variants for specification
 // discovery independently of whether test callers are selected.

@@ -17,7 +17,7 @@ type temporalReport struct {
 	Timeout string `json:"timeout"`
 }
 
-const temporalScope = "Experimental TLC diagnostic for a finite model. Review fairness and trigger reachability. Deadlock checking is disabled. No Go liveness guarantee or verification receipt."
+const temporalScope = "Experimental diagnostic for a finite model. Review fairness and trigger reachability. Deadlock checking is disabled. No Go liveness guarantee or verification receipt."
 
 func temporalModule(args []string) (any, string, error) {
 	f := flag.NewFlagSet("temporal", flag.ContinueOnError)
@@ -36,9 +36,13 @@ func temporalModule(args []string) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	goint, err := quint.ResolveGoint()
+	if err != nil {
+		return nil, "", err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	result, err := runner.VerifyTemporal(ctx, opts)
+	result, err := goint.VerifyTemporal(ctx, runner, opts)
 	r := temporalReport{result, temporalScope, timeout.String()}
 	msg := fmt.Sprintf("%s\n%s (%s) init=%s step=%s property=%s timeout=%s", r.Scope, r.Spec, r.Main, r.Init, r.Step, r.Temporal, r.Timeout)
 	if r.Formula != "" {
@@ -51,6 +55,9 @@ func temporalModule(args []string) (any, string, error) {
 		return r, msg + "\nincomplete", err
 	}
 	msg += fmt.Sprintf("\n%s (%d distinct states)", r.Status, r.DistinctStates)
+	for _, warning := range r.Warnings {
+		msg += "\nwarning: " + warning
+	}
 	switch r.Status {
 	case "no_violation":
 		return r, msg, nil

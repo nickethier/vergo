@@ -3,7 +3,7 @@
 Run `python3 internal/modcontract/testdata/compiler/compare.py` from the
 repository root with the desired Go toolchain on PATH and a working native
 race toolchain. The script builds temporary modules using the checkout's
-[contract package](../../../../contract/contract.go). It extracts
+[contract package](../../../../pkg/contract/contract.go). It extracts
 `littleEndian.PutUint64`, `Uvarint` and `Compact` from GOROOT and adds a
 scalar `Remaining` control. Both variants have identical signatures and
 callers. Only the guarded variant imports the package and adds a leading

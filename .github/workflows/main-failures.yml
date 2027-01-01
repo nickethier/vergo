@@ -1,0 +1,52 @@
+name: Main failures
+
+# Nothing checks a pull request before it merges, so a failure on main must not go
+# unnoticed. This opens an issue for it, or adds to the open one. It never closes
+# an issue: a later run can pass without a fix, because the hunt tries other
+# functions and the coverage run compares only with the page before it.
+on:
+  workflow_run:
+    workflows:
+      - Vergo CI
+      - Vergo Coverage
+      - Vergo Action
+      - Vergo Nightly
+      - Vergo Hunt
+      - Vergo macOS
+      - Vergo Quint install
+      - Website
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: open an issue
+    # A job that reaches its time limit leaves its run cancelled.
+    if: >-
+      github.event.workflow_run.event != 'pull_request'
+      && !contains(fromJSON('["success", "skipped", "neutral"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+    # Two failures at once must not open the same issue twice.
+    concurrency:
+      group: main-failures
+      queue: max
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report the failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/report-main-failure.py "$RUN"

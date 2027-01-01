@@ -17,5 +17,5 @@ go build -o "$bin/vergo" ./cmd/vergo
 sh scripts/verify-stdlib.sh "$bin/vergo"
 # The CLI package replays sorting and its mutations before the record and Unicode proofs.
 # A loaded two-width run can take more than 30 minutes.
-# The CLI, Quint runner and issuer witness tests share the local Apalache port.
+# The first test that runs Apalache downloads it, and two downloads break each other.
 go test -p 1 -tags=stdlib -count=1 -timeout="${VERGO_TEST_TIMEOUT:-60m}" ./... ./pkg/...

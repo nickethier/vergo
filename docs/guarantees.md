@@ -57,3 +57,9 @@ Vergo can model calendar operations and named time zones. A proof about a zone a
 Concurrency, databases, package initialization with side effects, reflection, unsafe memory, and the compiled binary are outside a rule proof. [Go language coverage](language-coverage.md) is the generated list of supported Go shapes. [Current limits](rules.md#current-limits) names the rule cases Vergo still refuses.
 
 Neither a proof nor a model test can tell you that the rule or the model is what you wanted. Review them as carefully as code.
+
+## Opt-in scalar results
+
+Use `vergo prove` for total scalar rules. Native trusts the Go translation and derivation checker. Lean trusts the translation, Lean kernel and configured audit. Both requires both paths on the same claims. Replay checks the exact native derivation in Lean and fails for unsupported proof versions. All modes depend on stable source files and trusted tools. A model witness becomes a source refutation only after explicit successful Go confirmation. Run that option only in a trusted module.
+
+Keep running your usual verification gate. Compare the [experimental scalar results](design/logical-verification.md#scalar-rollout-boundary) separately. An old scalar receipt cannot satisfy a new run or replace a verification receipt. Rebuild it after any checker, input, policy or target change.

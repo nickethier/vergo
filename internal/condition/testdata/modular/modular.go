@@ -1,7 +1,7 @@
 // Package modular contains native controls for implementation plans.
 package modular
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 // Add mutates x before returning. Its second guarantee fails on wraparound.
 func Add(x, y uint8) (r uint8) {

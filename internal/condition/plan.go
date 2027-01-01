@@ -159,10 +159,10 @@ func (g *generator) rule(r core.Rule) (Source, logic.Located, error) {
 		return s, empty, err
 	}
 	if p.Package != r.Package || p.Function != r.Name || len(p.Results) != 1 || p.Results[0] != "bool" {
-		return s, empty, fmt.Errorf("expected matching Boolean rule")
+		return s, empty, blocked("signature", "expected matching Boolean rule")
 	}
 	if !p.TotalScalarHelper() || len(core.ModelAssumptions([]*core.Program{p})) > 0 {
-		return s, empty, fmt.Errorf("expected total scalar graph without implicit assumptions")
+		return s, empty, blocked("totality", "expected total scalar graph without implicit assumptions")
 	}
 	data, err := json.Marshal(p)
 	if err != nil {
@@ -173,8 +173,9 @@ func (g *generator) rule(r core.Rule) (Source, logic.Located, error) {
 	b.spec.Width = uint8(p.Bits)
 	args := make([]uint32, len(p.Inputs))
 	for i, t := range p.Inputs {
-		b.spec.Inputs = append(b.spec.Inputs, sorts[t])
-		args[i] = b.add(logic.Node{Op: logic.Arg, Sort: sorts[t], Value: uint64(i)})
+		sort := scalarSort(t, p.Bits)
+		b.spec.Inputs = append(b.spec.Inputs, sort)
+		args[i] = b.add(logic.Node{Op: logic.Arg, Sort: sort, Value: uint64(i)})
 	}
 	for _, c := range g.clauses[s.Program] {
 		id, err := b.instantiate(p, args, c)

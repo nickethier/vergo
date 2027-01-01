@@ -62,6 +62,7 @@ func DiscoverCalls(src Source, targets []Target) (Inventory, error) {
 				continue
 			}
 			seen[key] = true
+			out.escapes(p, file, wanted)
 			for _, d := range file.Decls {
 				caller := Target{Package: p.PkgPath, Name: "init"}
 				if fn, ok := d.(*ast.FuncDecl); ok {
@@ -88,6 +89,57 @@ func DiscoverCalls(src Source, targets []Target) (Inventory, error) {
 		}
 	}
 	return out, nil
+}
+
+// escapes reports each use of a target as a value. Code outside the selection
+// can call that value, and no source call in the selection shows it. Matching
+// by package and name alone may report too much, never too little.
+func (out *Inventory) escapes(p *packages.Package, file *ast.File, wanted map[Target]bool) {
+	called := map[*ast.Ident]bool{}
+	for n := range ast.Preorder(file) {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		if id := calleeIdent(c.Fun); id != nil {
+			called[id] = true
+			// c.For(target) names a target without calling it.
+			if f, ok := p.TypesInfo.Uses[id].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == MarkerPath && f.Name() == "For" && len(c.Args) == 1 {
+				called[calleeIdent(c.Args[0])] = true
+			}
+		}
+	}
+	for n := range ast.Preorder(file) {
+		id, ok := n.(*ast.Ident)
+		if !ok || called[id] {
+			continue
+		}
+		f, ok := p.TypesInfo.Uses[id].(*types.Func)
+		if !ok || f.Pkg() == nil {
+			continue
+		}
+		for t := range wanted {
+			if t.Package == f.Pkg().Path() && t.Name == f.Name() {
+				out.Gaps = append(out.Gaps, Gap{p.Fset.PositionFor(id.Pos(), false), "target used as a value"})
+				break
+			}
+		}
+	}
+}
+
+// calleeIdent finds the name of a direct or explicitly instantiated callee.
+func calleeIdent(e ast.Expr) *ast.Ident {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return x
+	case *ast.SelectorExpr:
+		return x.Sel
+	case *ast.IndexExpr:
+		return calleeIdent(x.X)
+	case *ast.IndexListExpr:
+		return calleeIdent(x.X)
+	}
+	return nil
 }
 
 // Test variants may share syntax and token positions while having distinct SSA.
