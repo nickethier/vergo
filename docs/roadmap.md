@@ -24,6 +24,31 @@ The [proposed design](design/logical-verification.md) makes a validated plan the
 
 L6 added certificate replay. L7 rechecks cached scalar artifacts. The L8 experiment pairs reviewed Lean models with compiled Go observations. General loop and storage lowering remains open.
 
+### Modular contracts
+
+[Implementation tracker #422](https://github.com/nickethier/vergo/issues/422) consolidates [discussion #384](https://github.com/nickethier/vergo/discussions/384). The proposed pilot checks one function’s guarantees and every reached direct call in the selected build. A caller needs no authored rule. Keep rules for independent properties and Quint models for event sequences.
+
+In test files, `ContractF` defaults to the package function `F`. A leading `c.For(target)` selects a function explicitly regardless of suffix, including imported functions and method expressions. Binding a target does not grant a proof. Support equivalent inline clauses behind a constant-false guard. Unguarded closures changed caller inlining in the [compiler experiment](https://github.com/nickethier/vergo/discussions/384#discussioncomment-20965484). Recheck the exact marker API against both functions and callers.
+
+| Stage | Deliverable | Requires |
+|---|---|---|
+| [MC0 #423](https://github.com/nickethier/vergo/issues/423) | Define the contract semantics, scope and shared fixtures | L0–L2 |
+| [MC1 #424](https://github.com/nickethier/vergo/issues/424) | Bind external Contract declarations to production functions | MC0 |
+| [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support guarded inline declarations and test compiler impact | MC1 |
+| [MC3 #426](https://github.com/nickethier/vergo/issues/426) | Inventory direct callers and preserve call-site coverage | MC0 |
+| [MC4 #427](https://github.com/nickethier/vergo/issues/427) | Generate scalar implementation roots and check predicate safety | MC1 |
+| [MC5 #428](https://github.com/nickethier/vergo/issues/428) | Check ordinary caller roots and replay violations | MC3, MC4 |
+| [MC6 #429](https://github.com/nickethier/vergo/issues/429) | Reuse checked postconditions across call boundaries | MC5 |
+| [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose coverage, diagnostics and the scalar pilot in CI | MC2, MC6 |
+| [MC8 #431](https://github.com/nickethier/vergo/issues/431) | Bind incremental evidence and review production readiness | MC7, L7 |
+| [MC9a #432](https://github.com/nickethier/vergo/issues/432) | Generate implicit Go safety obligations at execution sites | MC5, L8 for storage |
+| [MC9b #433](https://github.com/nickethier/vergo/issues/433) | Extend contracts to loops and mutable state using L8 | MC6, MC9a, L8 |
+| [MC10 #434](https://github.com/nickethier/vergo/issues/434) | Suggest sufficient preconditions without changing verification | MC9a |
+
+Extend L2’s path-sensitive checks from reviewed predicates in selected rules to production function roots. Preserve every site even when claims share an ID. A caller may use a checked guarantee only after proving its preconditions at that site. Require audited Lean evidence across the complete pilot plan. L6 is needed for exact native replay. Keep experimental results outside production receipts and inferred conditions out of assumptions.
+
+MC7 targets pure, acyclic scalar functions. Both forms must prove the guarded quota caller and reproduce the invalid wrapper call. Report unresolved callers separately. Review production adoption in MC8.
+
 ### Proof performance experiments
 
 The [shared corpus and measurements](../internal/proofbench/README.md) cover the production baseline, a persistent Lean process, direct expressions and a typed Go representation. CI runs the scalar corpus through one persistent worker and fresh controls. Production proofs and audits still use fresh processes.
