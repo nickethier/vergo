@@ -302,6 +302,31 @@ Treat stored artifacts as inputs to fresh checking. Recompute their digests and 
 
 The [current receipt reader](../../cmd/vergo/verify.go) binds a model proof to build inputs, Lean version, rendering and module hashes including Audit. [Status](../modules.md) reconstructs deterministic fields without authenticating a past run. Preserve that distinction. A future versioned record must carry the plan, source binding, attempts, Checks and Decision. Keep native results separate from legacy `model_proved` and return-coverage claims. CI must perform fresh verification.
 
+### Incremental scalar verification
+
+[Verify](../../internal/incremental/verify.go) generates a scalar plan, checks each distinct root and transitive dependency once per required engine path, then validates the plan against source again. Hold the selection, reviewed contracts, source and trusted Lean installation stable throughout. The shared budget includes both Go package loads, which may return after the deadline. Only a nil error with a checked decision establishes the experimental plan. An unconfirmed witness leaves it unresolved.
+
+Set `Options.CacheDir` to a private directory managed by the caller or leave it empty for a clean run. The [cache](../../internal/incremental/cache.go) stores only individual checked candidates, even when another obligation remains open. It compares the canonical goal and format, bounds each payload to 1 MiB and verifies its digest. Corrupt entries invalidate the run. Remove the damaged entry or run clean to diagnose it.
+
+`Evidence.Reused` counts a search avoided. Every candidate still passes through the [current checker](../../internal/incremental/evidence.go). The `both` policy requires separate native and Lean checks. Replay sends the exact native certificate through the Lean replay adapter even on a hit. The native checker version is a manually maintained diagnostic label. No stored build label grants proof credit. This experiment writes no production receipts.
+
+Run the [edit comparison](../../internal/incremental/edits_test.go) with Go 1.26.12 and Lean 4.22.0.
+
+```sh
+VERGO_L7=1 go test -count=1 -v ./internal/incremental -run '^(TestSourceEdits|TestLeanEdits)$'
+```
+
+Native and persistent Lean agreed with their respective clean runs on decisions, current provenance and accepted claims. The table gives persistent Lean wall times in milliseconds on a shared Linux amd64 host. Each column reports medians over three trials after a discarded warmup pair. Each trial starts with an empty directory and alternates clean and incremental order across revisions. Times include generation, checking, cache I/O and final source validation. They exclude edits and adapter preparation.
+
+| Revision | Searches avoided | Claims checked | Decision | Clean ms | Incremental ms |
+|---|---:|---:|---|---:|---:|
+| Initial | 0 | 2 | Checked | 1564 | 1511 |
+| Edit unused helper | 2 | 2 | Checked | 1563 | 1540 |
+| Rename and move rule | 2 | 2 | Checked | 1800 | 1498 |
+| Change addition to subtraction in callee | 1 | 1 | Unresolved | 1506 | 2030 |
+
+The last edit broke the inverse rule. Native returned a witness and Lean returned unknown. Only the independent Boolean rule retained a usable candidate. Skipping candidate generation saved work but showed no consistent wall-time improvement. Lean still elaborates the regenerated proof text and audits the declaration on each hit.
+
 ## Release tests
 
 - Compare fresh and persistent execution on identical modules and policies, including failed proofs, fallback and forbidden axioms. Reverse request order and test a declaration that would only succeed if state leaked.

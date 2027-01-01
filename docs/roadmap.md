@@ -19,7 +19,7 @@ The [proposed design](design/logical-verification.md) makes a validated plan the
 | [L4 #403](https://github.com/nickethier/vergo/issues/403) | [Check v1 native certificates](design/logical-verification.md#native-certificates) with a bounded Go kernel | L1 |
 | [L5 #404](https://github.com/nickethier/vergo/issues/404) | [Search for scalar certificates and witnesses](../internal/native) in Go | L2, L4 |
 | [L6 #405](https://github.com/nickethier/vergo/issues/405) | [Replay exact native certificates in Lean](design/logical-verification.md#replaying-a-certificate) | L3, L5 |
-| [L7 #406](https://github.com/nickethier/vergo/issues/406) | Reuse checked obligations incrementally | L6 |
+| [L7 #406](https://github.com/nickethier/vergo/issues/406) | [Recheck cached scalar proof artifacts against current source](design/logical-verification.md#incremental-scalar-verification) | L6 |
 | [L8 #407](https://github.com/nickethier/vergo/issues/407) | Extend logical coverage to loops and storage | L7 |
 
 L0 through L5 have landed in part. See the design page for the current stage notes.

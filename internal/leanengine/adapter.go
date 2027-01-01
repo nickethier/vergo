@@ -80,6 +80,10 @@ type Check struct {
 	Stats                       Stats
 }
 
+// ErrInvalid marks a rejected artifact or audit, distinct from an
+// unavailable worker, exhausted budget or unsuccessful search.
+var ErrInvalid = errors.New("invalid Lean evidence")
+
 var errUnknown = errors.New("Lean did not find a proof")
 
 func parse(line, token string, s *Stats) error {
@@ -101,7 +105,7 @@ func parse(line, token string, s *Stats) error {
 		*d = time.Duration(n)
 	}
 	if err := check.AuditChecked(parts[4]); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	s.Audit = parts[4]
 	return nil
@@ -127,11 +131,13 @@ func (a *Adapter) Run(ctx context.Context, r engine.Request) engine.Attempt {
 		case errors.Is(err, context.Canceled):
 			return fail(engine.Cancelled, err)
 		default:
-			return fail(engine.Error, err)
+			failure := fail(engine.Error, err)
+			failure.InvalidEvidence = errors.Is(err, ErrInvalid)
+			return failure
 		}
 	}
 	result := r.Reply(engine.Lean, engine.Candidate, "")
-	result.Artifact = &engine.Artifact{Format: format, Bytes: []byte(text)}
+	result.Artifact = &engine.Artifact{Format: Format, Bytes: []byte(text)}
 	return result
 }
 
@@ -140,10 +146,10 @@ func (a *Adapter) Run(ctx context.Context, r engine.Request) engine.Attempt {
 // Supply the remaining end-to-end deadline through ctx.
 func (a *Adapter) Check(ctx context.Context, r engine.Request, c engine.Attempt) (Check, error) {
 	if err := c.Validate(r, engine.Lean); err != nil {
-		return Check{}, err
+		return Check{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if c.Status != engine.Candidate || c.Artifact.Format != format {
-		return Check{}, fmt.Errorf("expected Lean candidate")
+	if c.Status != engine.Candidate || c.Artifact.Format != Format {
+		return Check{}, fmt.Errorf("%w: expected Lean candidate", ErrInvalid)
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.Budget)
 	defer cancel()
@@ -152,7 +158,7 @@ func (a *Adapter) Check(ctx context.Context, r engine.Request, c engine.Attempt)
 		return Check{}, err
 	}
 	if !bytes.Equal([]byte(text), c.Artifact.Bytes) {
-		return Check{}, fmt.Errorf("wrong Lean artifact")
+		return Check{}, fmt.Errorf("%w: wrong Lean artifact", ErrInvalid)
 	}
 	stats, err := a.exchange(ctx, r.ID, r.Goal.ID(), text)
 	if err != nil {

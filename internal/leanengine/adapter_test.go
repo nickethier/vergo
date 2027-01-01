@@ -35,7 +35,7 @@ func TestGoalAndCandidate(t *testing.T) {
 		t.Fatal(artifact, e)
 	}
 	c := r.Reply(engine.Lean, engine.Candidate, "")
-	c.Artifact = &engine.Artifact{Format: format, Bytes: []byte(artifact)}
+	c.Artifact = &engine.Artifact{Format: Format, Bytes: []byte(artifact)}
 	a := new(Adapter)
 	noHyp := example(t, false)
 	for _, change := range []func(*engine.Attempt){
@@ -123,6 +123,19 @@ func TestRetirement(t *testing.T) {
 		}
 	}
 	run(ctx, engine.Error)
+	launch("forbidden", `printf "%s\tchecked\t1\t2\t'checked' depends on axioms: [sorryAx]\n" "$token"`)
+	if result, err := engine.Execute(ctx, r, engine.Lean, a); err != nil || result.Status != engine.Error || !result.InvalidEvidence || a.worker != nil {
+		t.Fatalf("lost audit failure: %+v %v", result, err)
+	}
+	text, err := render(r.Goal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := r.Reply(engine.Lean, engine.Candidate, "")
+	candidate.Artifact = &engine.Artifact{Format: Format, Bytes: []byte(text)}
+	if _, err := a.Check(ctx, r, candidate); !errors.Is(err, ErrInvalid) || a.worker != nil {
+		t.Fatalf("lost audit failure on recheck: %v", err)
+	}
 	launch("hang", "echo \"$token\" >old; while read -r line; do :; done")
 	stopCtx, stop := context.WithCancel(ctx)
 	defer stop()
