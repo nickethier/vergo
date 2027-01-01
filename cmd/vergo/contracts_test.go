@@ -54,6 +54,8 @@ func TestContractArguments(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"try", "--contracts"},
+		{"try", "--contracts", "--suggest", "."},
+		{"verify", "--contracts", "--suggest", "."},
 		{"status", "--contracts", "--summaries", "."},
 		{"try", "--contracts", "--summaries", "."},
 		{"verify", "--contracts", "--platform", "linux", "."},
@@ -98,6 +100,48 @@ func TestContractsOptIn(t *testing.T) {
 		out.Reset()
 		if err := run([]string{action, "--contracts", "--help"}, &out); err != nil || strings.TrimSpace(out.String()) != contractHelp {
 			t.Fatalf("missing contract help for %s: %v, %s", action, err, &out)
+		}
+	}
+}
+
+func TestContractSuggestions(t *testing.T) {
+	args := []string{"status", "--contracts", "--suggest", "../../internal/condition/testdata/views"}
+	var out bytes.Buffer
+	if err := run(append(args, "--json"), &out); err != nil {
+		t.Fatalf("%v: %s", err, &out)
+	}
+	var response struct{ Result modpilot.Report }
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	r := response.Result
+	if r.Mode != "safety" || r.State != "inventoried" || r.Safety.State != "planned" || len(r.Advice) != 6 || len(r.Operations) != 6 || len(r.Declarations) != 0 {
+		t.Fatal(r)
+	}
+	expected := map[string]string{
+		"Lookup":  "(i < len(xs))",
+		"First":   "(0 < len(xs))",
+		"Window":  "((lo <= hi) && (hi <= cap(xs)))",
+		"Process": "(len(xs) != 0) ⇒ (0 < len(xs))",
+		"Guarded": "(len(xs) != 0) ⇒ (0 < len(xs))",
+		"Deref":   "!(p == nil)",
+	}
+	for _, a := range r.Advice {
+		if a.Location == "" || a.Path == "" || a.Condition == "" || a.Condition != expected[a.Target.Name] || a.Domain != mc.Witnessed {
+			t.Fatal(a)
+		}
+		if a.Target.Name == "First" && (len(a.Affected) != 1 || a.Affected[0].Caller.Name != "Process") {
+			t.Fatalf("missing affected caller: %+v", a)
+		}
+		delete(expected, a.Target.Name)
+	}
+	out.Reset()
+	if err := run(args, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"Review only", "Affected caller", "views.Process", "Review existing guards", "Domain witnessed", "No production receipts"} {
+		if !strings.Contains(out.String(), s) {
+			t.Fatalf("missing %q in %s", s, &out)
 		}
 	}
 }

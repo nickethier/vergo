@@ -39,6 +39,9 @@ func runSafety(ctx context.Context, req Request, r Report) Report {
 	r.State = "inventoried"
 	r.Safety.State = "planned"
 	if req.Action == "status" {
+		if req.Suggest {
+			appendAdvice(ctx, req, &r)
+		}
 		return r
 	}
 	if err := modaudit.AuditSafety(ctx, req.Dir, req.Scope, p); err != nil {
