@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/big"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -23,32 +24,18 @@ const MaxWitnessBytes = 8 << 20
 // every value to the same invocation's Quint IR trace. Offline callers may
 // omit trace only when independently checking the persisted byte digest.
 func ValidateWitnessITF(rawITF []byte, trace json.RawMessage, maxSteps int) (int, error) {
-	if len(rawITF) > MaxWitnessBytes || len(trace) > MaxWitnessBytes {
+	if len(trace) > MaxWitnessBytes {
 		return 0, errors.New("witness exceeds 8 MiB")
 	}
-	doc, err := witnessJSON(rawITF)
-	if err != nil {
-		return 0, fmt.Errorf("witness ITF: %w", err)
-	}
-	obj, _ := doc.(map[string]any)
-	states, _ := obj["states"].([]any)
-	if len(states) == 0 || len(states)-1 > maxSteps {
-		return 0, errors.New("invalid Apalache witness length")
-	}
-	for i, state := range states {
-		if err := checkWitnessEncoding(state, "state"); err != nil {
-			return 0, fmt.Errorf("step %d: %w", i, err)
-		}
-	}
-	tr, err := itf.Parse(rawITF)
+	obj, tr, err := readWitness(rawITF, maxSteps, "#bigint", "#set")
 	if err != nil {
 		return 0, err
 	}
+	states, _ := obj["states"].([]any)
 	step := len(tr.States) - 1
 	types, _ := tr.Meta["varTypes"].(map[string]any)
-	if len(obj) != 3 || tr.Meta["format"] != "ITF" || len(tr.Vars) == 0 || len(types) != len(tr.Vars) ||
-		len(states) != len(tr.States) {
-		return 0, errors.New("invalid Apalache witness header or length")
+	if len(obj) != 3 || tr.Meta["format"] != "ITF" || len(tr.Vars) == 0 || len(types) != len(tr.Vars) {
+		return 0, errors.New("invalid Apalache witness header")
 	}
 	for k := range tr.Meta {
 		switch k {
@@ -113,16 +100,118 @@ func ValidateWitnessITF(rawITF []byte, trace json.RawMessage, maxSteps int) (int
 	return step, nil
 }
 
+// readWitness decodes a witness of at most maxSteps steps. Its values may use
+// only the given tags.
+func readWitness(raw []byte, maxSteps int, tags ...string) (map[string]any, *itf.Trace, error) {
+	if len(raw) > MaxWitnessBytes {
+		return nil, nil, errors.New("witness exceeds 8 MiB")
+	}
+	doc, err := witnessJSON(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("witness ITF: %w", err)
+	}
+	obj, _ := doc.(map[string]any)
+	states, _ := obj["states"].([]any)
+	if len(states) == 0 || len(states)-1 > maxSteps {
+		return nil, nil, errors.New("invalid witness length")
+	}
+	for i, state := range states {
+		if err := checkWitnessEncoding(state, "state", tags); err != nil {
+			return nil, nil, fmt.Errorf("step %d: %w", i, err)
+		}
+	}
+	tr, err := itf.Parse(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(states) != len(tr.States) {
+		return nil, nil, errors.New("invalid witness length")
+	}
+	return obj, tr, nil
+}
+
+// ValidateGointWitness checks a goint observation witness and returns its final
+// step, counting the initial state as zero. goint records no types, so this
+// checks the header, the variables of each state and the encoding of the values.
+func ValidateGointWitness(raw []byte, maxSteps int) (int, error) {
+	obj, tr, err := readWitness(raw, maxSteps, "#bigint", "#set", "#map", "#tup")
+	if err != nil {
+		return 0, err
+	}
+	source, _ := tr.Meta["source"].(string)
+	description, _ := tr.Meta["format-description"].(string)
+	if len(obj) != 3 || len(tr.Meta) != 5 || tr.Meta["format"] != "ITF" || tr.Meta["description"] != "Created by goint" ||
+		tr.Meta["status"] != "observed" || source == "" || description == "" || len(tr.Vars) == 0 {
+		return 0, errors.New("invalid goint witness header")
+	}
+	for i, name := range tr.Vars {
+		if name == "" || slices.Contains(tr.Vars[:i], name) {
+			return 0, fmt.Errorf("invalid witness variable %q", name)
+		}
+	}
+	states, _ := obj["states"].([]any)
+	for i, s := range tr.States {
+		state, _ := states[i].(map[string]any)
+		meta, _ := state["#meta"].(map[string]any)
+		if len(meta) != 1 || meta["index"] == nil || s.Index != i || len(s.Vars) != len(tr.Vars) || len(state) != len(tr.Vars)+1 {
+			return 0, fmt.Errorf("invalid witness state %d or index", i)
+		}
+		for _, name := range tr.Vars {
+			v, ok := s.Vars[name]
+			if !ok {
+				return 0, fmt.Errorf("step %d: missing variable %q", i, name)
+			}
+			if err := checkWitnessSets(v, name); err != nil {
+				return 0, fmt.Errorf("step %d: %w", i, err)
+			}
+		}
+	}
+	return len(tr.States) - 1, nil
+}
+
+// checkWitnessSets refuses a set that has an element twice. itf.Parse sorts
+// sets and keeps duplicates.
+func checkWitnessSets(value any, path string) error {
+	items, set := []any(nil), false
+	switch v := value.(type) {
+	case itf.Set:
+		items, set = v.Elements, true
+	case itf.Tuple:
+		items = v.Elements
+	case itf.Variant:
+		items = []any{v.Value}
+	case []any:
+		items = v
+	case itf.Map:
+		for _, e := range v.Entries {
+			items = append(items, e.Key, e.Value)
+		}
+	case map[string]any:
+		for _, e := range v {
+			items = append(items, e)
+		}
+	}
+	for i, e := range items {
+		if set && i > 0 && reflect.DeepEqual(items[i-1], e) {
+			return fmt.Errorf("%s: duplicate set element", path)
+		}
+		if err := checkWitnessSets(e, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Check wrappers before the general ITF decoder can normalize string-keyed
 // maps to records. Bound integer conversion and collection sorting work.
-func checkWitnessEncoding(value any, path string) error {
+func checkWitnessEncoding(value any, path string, tags []string) error {
 	switch v := value.(type) {
 	case map[string]any:
 		for key, child := range v {
 			if len(key) > 4096 {
 				return fmt.Errorf("%s: oversized field name", path)
 			}
-			if strings.HasPrefix(key, "#") && key != "#bigint" && key != "#set" && !(path == "state" && key == "#meta") {
+			if strings.HasPrefix(key, "#") && !slices.Contains(tags, key) && !(path == "state" && key == "#meta") {
 				return fmt.Errorf("%s: unsupported witness tag %q", path, key)
 			}
 			if key == "#bigint" {
@@ -130,7 +219,7 @@ func checkWitnessEncoding(value any, path string) error {
 					return fmt.Errorf("%s: invalid or oversized integer", path)
 				}
 			}
-			if err := checkWitnessEncoding(child, path+"."+key); err != nil {
+			if err := checkWitnessEncoding(child, path+"."+key, tags); err != nil {
 				return err
 			}
 		}
@@ -139,7 +228,7 @@ func checkWitnessEncoding(value any, path string) error {
 			return fmt.Errorf("%s: collection too large", path)
 		}
 		for i, child := range v {
-			if err := checkWitnessEncoding(child, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+			if err := checkWitnessEncoding(child, fmt.Sprintf("%s[%d]", path, i), tags); err != nil {
 				return err
 			}
 		}

@@ -43,7 +43,7 @@ go run ./cmd/vergo model sim -spec examples/concurrent/workqueue/verify/workqueu
   -observe blockedSubmit,canceledBlockedSubmit,closeWithQueued,retried,drainedClose
 ```
 
-Bounded symbolic check with Apalache:
+Check every run up to a bound:
 
 ```sh
 go run ./cmd/vergo model verify -spec examples/concurrent/lease/verify/lease.qnt \
