@@ -204,3 +204,14 @@ The last command deliberately exits unsuccessfully. It should report four confir
 Run `VERGO_MC8=1 go test -count=1 -v ./internal/incremental -run '^TestModular'` for the edit comparison. On Linux amd64 with Go 1.27.5 and Lean 4.22.0, the warm paired sample took 488 ms without the cache and 323 ms with it. An unrelated edit took 510 ms and 316 ms. Both reused all four candidates and audited all four again. The external-to-inline change took 631 ms and 1,095 ms, with no candidates reused. Width, callee and predicate edits also missed. The latter two left the plan unresolved. Cold and incremental decisions agreed on both supported Go versions. Single samples do not establish a general speedup.
 
 Keep this API experimental. The CLI does not use this cache. Production promotion needs separate review of source binding, composition soundness, caller coverage and receipt policy, especially for storage and loops. There is no migration of existing evidence. Disable the cache and omit the experimental flag to return to ordinary verification.
+
+## Operation safety
+
+Use `vergo status --contracts --safety PACKAGE` to inspect potential faults without declaring a contract. Use `verify` in place of `status` for a Lean check of the operation implications. This mode leaves implementation and caller results unchecked. It reports path, inputs, source locations and entry premises. Any unmodeled function in the selection leaves coverage incomplete.
+
+The [ordered checks](../internal/condition/safety.go) require nonzero divisors for unsigned byte and uint64 division and remainder. A later guard cannot discharge an earlier division. Arithmetic still wraps. Signed operations and checks depending on quotient values are blocked. The [direct view checks](../internal/condition/view.go) cover simple reads on []uint64, two-index slicing against capacity, direct pointer dereferences and a reviewed guard pattern. The model uses the length and capacity of a valid header or a nil bit. It does not prove results, alias safety or the contents of storage. Partial predicates remain outside the admitted predicate grammar.
+
+```sh
+vergo verify --contracts --safety ./internal/condition/testdata/divsafe
+vergo status --contracts --safety ./internal/condition/testdata/views
+```
