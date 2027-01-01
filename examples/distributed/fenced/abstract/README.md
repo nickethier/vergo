@@ -31,13 +31,13 @@ The second schedule saves token 1 before the first deadline, accepts token
 immediate one would still allow token 1.
 
 The manifest requires both simulation observations and two independent
-Apalache searches through step nine using `bmc_observations`. A successful
-safety check alone cannot establish reachability. Each symbolic search
+searches through step nine using `bmc_observations`. A successful
+safety check alone cannot establish reachability. Each search
 selects the observation by name. The negated predicates `noTwoGrants`
 and `noStaleRejection` remain solely for reproducing the
 [historical measurements](../../../../research/fenced33c/measure.py).
 
-From the module root, use Quint 0.35 and Java 21.
+From the module root, use Quint 0.35 and goint 0.4.0.
 
 ```sh
 vergo verify fenced-issuer
@@ -69,4 +69,4 @@ No refinement proof connects the two models. The datagram campaign and
 models.
 
 See [deeper schedules](../../../../docs/history/reports/deeper-schedules.md) for the
-same-depth Apalache witness checks and resource measurements.
+same-depth witness checks with Apalache and resource measurements.

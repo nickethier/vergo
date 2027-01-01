@@ -21,7 +21,7 @@ writes that require exactly-once effects need their own request identity.
 ## Reproduce
 
 Use Go 1.26+, a race-capable toolchain, Lean from the repository's
-`lean-toolchain`, Quint 0.35.0 and Java 21. Run from the repository root.
+`lean-toolchain`, Quint 0.35.0 and goint 0.4.0. Run from the repository root.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
@@ -55,7 +55,7 @@ cases without installing Quint, use
   the largest token presented **before** the delivery. Rejecting an equal
   token and accepting an older token can both leave the fence unchanged.
   The observer checks the decision independently of the service. It also
-  bounds token knowledge and packet identities. Apalache checks through five
+  bounds token knowledge and packet identities. The bounded check covers five
   steps, enough to send a request,
   deliver it, deliver its grant, send a write and deliver it. The longer
   equal-token and stale-write schedules run in simulation and replay. Eight
@@ -66,7 +66,7 @@ cases without installing Quint, use
   before interpreting either depth. The issuer abstraction has no Go link.
 - **Resource restart.** The [recovery model](verify/recovery.qnt) uses
   a single eight-step schedule. A passing `fenced-recovery` receipt requires
-  safety through eight and a separate Apalache witness for
+  safety through eight and a separate witness for
   `staleAfterRestart` at that bound. `TestRecoveryBMC` also checks that
   seven steps miss the goal. The [resource driver](recovery_test.go)
   starts with previously issued tokens 1 and 2. It exercises `Client.Write`
@@ -107,7 +107,7 @@ cases without installing Quint, use
 - **Progress.** [The contention model](progress/) assumes both requests
   are already queued. Rotation must serve B within two grant decisions.
   A four-step bounded check and 20 sampled executions cover this model.
-  The separate TLC diagnostic compares rotation with a biased scheduler
+  The separate temporal diagnostic compares rotation with a biased scheduler
   under weak fairness of the scheduler. It issues no verification receipt.
   Neither progress check establishes liveness of the lossy Go service.
 
@@ -153,7 +153,7 @@ The following controls exercise the Go service, pure kernel and scheduler.
 | Use wall time for expiry | A forward jump lets B reacquire before its lease expires at step 7. |
 | Forget the renewal record | The repeated renewal extends the deadline from 5 to 7 at step 14. |
 | Wrap the epoch | The Go boundary test and Lean successor proof fail. |
-| Allow A to bypass B repeatedly | The bounded scheduler fails at step 3. TLC finds a grant and expiry loop. |
+| Allow A to bypass B repeatedly | The bounded scheduler fails at step 3. The temporal check finds a grant and expiry loop. |
 
 The [saved histories](verify/regressions/) include four raw Quint MBT
 prefixes and a seven-step witness generated with Quint 0.35.0 from this
@@ -164,7 +164,7 @@ runs the clean service and mutates a clock or storage adapter in isolation.
 A driver error or an unrelated mismatch fails the test. Run
 `VERGO="$PWD/vergo" sh examples/distributed/fenced/kernel/check-mutants.sh`
 to run both pure mutants in a temporary module. Follow the
-[progress instructions](progress/README.md) for the live TLC pair.
+[progress instructions](progress/README.md) for the live temporal pair.
 
 ## Assumptions
 

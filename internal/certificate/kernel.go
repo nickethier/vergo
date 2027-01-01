@@ -61,6 +61,34 @@ func derive(s logic.Spec, prior []fact, tag byte, a, b uint32) (fact, bool) {
 				return equal(a, add.Args[0]), true
 			}
 		}
+	case format.Identity:
+		if a < uint32(len(s.Nodes)) {
+			if j, ok := Identity(s.Nodes, s.Nodes[a]); ok {
+				return equal(a, j), true
+			}
+		}
+	case format.Fold:
+		if a < uint32(len(s.Nodes)) && b < uint32(len(s.Nodes)) {
+			n, literal := s.Nodes[a], s.Nodes[b]
+			if v, ok := Fold(s.Nodes, n); ok && literal.Op == logic.Const && literal.Sort == n.Sort && literal.Value == v {
+				return equal(a, b), true
+			}
+		}
+	case format.HypEq:
+		if a < uint32(len(s.Assumptions)) {
+			n := s.Nodes[s.Assumptions[a]]
+			if n.Op == logic.Eq {
+				return equal(n.Args[0], n.Args[1]), true
+			}
+		}
+	case format.Congr:
+		if len(prior) > 0 && a < uint32(len(s.Nodes)) && b < uint32(len(s.Nodes)) {
+			l, r, ok := Difference(s.Nodes[a], s.Nodes[b])
+			f, eq := premise(prior, uint32(len(prior)-1))
+			if ok && eq && f.left == l && f.right == r {
+				return equal(a, b), true
+			}
+		}
 	case format.EqTrue:
 		if a < uint32(len(s.Nodes)) && s.Nodes[a].Op == logic.Eq {
 			args := s.Nodes[a].Args

@@ -14,22 +14,25 @@ import (
 func TestQuintReceiptRequiresExactBounds(t *testing.T) {
 	p := plannedCheck{
 		target: manifest.Target{Mode: "both", MaxSteps: 10, BMCMaxSteps: 4, Samples: 30, Seed: "42", Invariant: "safe"},
-		check:  verificationCheck{Completed: true, Status: "checked_bounded", Inputs: &verificationInputs{QuintVersion: "0.35.0", SpecSHA256: "abc"}},
+		check:  verificationCheck{Completed: true, Status: "checked_bounded", Inputs: &verificationInputs{QuintVersion: "0.35.0", GointVersion: "0.4.0", SpecSHA256: "abc"}},
 	}
 	for name, edit := range map[string]func(*quintReport){
 		"original":         nil,
 		"edited closure":   func(r *quintReport) { r.SpecSHA256 = "other" },
 		"short simulation": func(r *quintReport) { r.Simulation.MaxSteps-- },
 		"short BMC":        func(r *quintReport) { r.BMC.MaxSteps-- },
+		"other backend":    func(r *quintReport) { r.BMC.Backend = "apalache" },
+		"old receipt":      func(r *quintReport) { r.BMC.Backend, r.GointVersion = "", "" },
+		"other goint":      func(r *quintReport) { r.GointVersion = "0.4.1" },
 		"wrong seed":       func(r *quintReport) { r.Seed, r.Simulation.Seed = "43", "43" },
 		"no samples":       func(r *quintReport) { r.Simulation.Samples = 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := quintReport{
 				Domain: "quint_specification", Mode: "both", Status: "checked_bounded", Invariant: "safe",
-				Seed: "42", QuintVersion: "0.35.0", SpecSHA256: "abc",
+				Seed: "42", QuintVersion: "0.35.0", GointVersion: "0.4.0", SpecSHA256: "abc",
 				Simulation: &quintSimulation{Status: "simulated", Samples: 30, MaxSteps: 10, Seed: "42"},
-				BMC:        &quintBMC{Status: "checked_bounded", MaxSteps: 4},
+				BMC:        &quintBMC{Status: "checked_bounded", Backend: "goint", MaxSteps: 4},
 			}
 			if edit != nil {
 				edit(&r)

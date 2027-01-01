@@ -1,5 +1,6 @@
-// Package incremental reuses untrusted proof artifacts across regenerated
-// scalar plans. No result is a production receipt or a source refutation.
+// Package incremental rechecks untrusted proof artifacts against current
+// scalar plans. An optional Session retains validated plans in memory.
+// No result is a production receipt or a source refutation.
 package incremental
 
 import (
@@ -22,9 +23,10 @@ type Selection struct {
 }
 
 type Options struct {
+	Session  *Session // optional process-local source analysis cache
 	Policy   engine.Policy
 	Budget   time.Duration       // total, including plan generation and validation
-	CacheDir string              // empty disables all cache I/O
+	CacheDir string              // empty disables artifact cache I/O
 	Lean     *leanengine.Adapter // current trusted adapter for Lean, both or replay
 }
 
@@ -39,11 +41,12 @@ const (
 // Report includes current source occurrences even when claims coincide.
 // Only a nil error and Checked together establish the experimental plan.
 type Report struct {
-	Decision Decision
-	Policy   engine.Policy
-	Manifest []condition.Source
-	Roots    []logic.Located
-	Claims   []Claim
+	AnalysisReused bool // a plan hit only. Every candidate is checked again.
+	Decision       Decision
+	Policy         engine.Policy
+	Manifest       []condition.Source
+	Roots          []logic.Located
+	Claims         []Claim
 }
 
 type Claim struct {
