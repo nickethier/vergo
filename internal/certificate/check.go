@@ -12,6 +12,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/certificate/format"
 	"github.com/nickethier/vergo/internal/logic"
+	"github.com/nickethier/vergo/internal/proofpath"
 )
 
 var ErrInvalid = errors.New("invalid native certificate")
@@ -31,6 +32,16 @@ func Check(ctx context.Context, expected *logic.Obligation, wire []byte) (Result
 	}
 	if len(wire) > format.MaxBytes {
 		return Result{}, logic.ErrLimit
+	}
+	if expected == nil || len(expected.Bytes()) == 0 {
+		return Result{}, ErrInvalid
+	}
+	v, payload, err := proofpath.Unpack(expected.ID(), wire)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if v != 0 {
+		return checkAdditional(ctx, expected, wire, v, payload)
 	}
 	body, ok := bytes.CutPrefix(wire, []byte(format.Domain))
 	if !ok || len(wire) < format.HeaderSize {

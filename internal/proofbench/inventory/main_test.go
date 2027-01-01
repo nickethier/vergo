@@ -26,7 +26,7 @@ func TestAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Rows) != 8 || c.Discovered != 8 || c.Ready != 6 || c.Lowered != 6 || c.Blockers["discovery"] != 2 || c.Outcomes["blocked"] != 2 || c.Outcomes["checked"] != 3 || c.Outcomes["unsupported"] != 2 || c.Outcomes["witness"] != 1 {
+	if len(c.Rows) != 8 || c.Discovered != 8 || c.Ready != 6 || c.Lowered != 6 || c.Blockers["discovery"] != 2 || c.Outcomes["blocked"] != 2 || c.Outcomes["checked"] != 5 || c.Outcomes["unsupported"] != 0 || c.Outcomes["witness"] != 1 {
 		t.Fatalf("%+v", c)
 	}
 	for _, x := range c.Rows {
