@@ -372,6 +372,12 @@ The [storage model](../../internal/structured/view.go) associates views with an 
 
 The shop controls compare 9 State and 81 Withdraw cases with compiled Go, the core interpreter and audited Lean. These are finite comparisons. Overlap and array copy tests exercise the view model directly. The implementation covers flat layouts and the reviewed receiver paths. Arbitrary heaps, pointer graphs and general source lowering stay outside the scalar receipt boundary.
 
+### N6 read-only range induction
+
+The [induction checker](../../internal/induction/plan.go) reconstructs two exact core programs. Sum preserves the accumulator plus the unread suffix sum modulo 2^64. Contains preserves membership across misses and proves a hit on early return, with Go string equality over bytes. Every continuing edge reduces the number of unread elements by one. Only a single read-only slice is admitted. Mutations, alias inputs, reordered phases, missing frame dependencies and alternate exits fail closed.
+
+A successful schema check leaves three range obligations and the matching pinned Lean theorem to discharge. No arbitrary invariant synthesis or scalar receipt is implied. Tests cover 32-bit and 64-bit patterns, plus 24 Sum and 120 Contains observations across compiled Go, interpreted IR and audited Lean.
+
 ### Coverage and costs
 
 Run on linux/amd64 with Lean 4.22.0. Setting the flag makes a missing Lean installation an error. With Lean on PATH the comparison also runs in the normal suite.
