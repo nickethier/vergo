@@ -210,6 +210,7 @@ type pageData struct {
 	CertBytes    string
 	Steps        []certStep
 	OtherGoal    bool
+	ResultDelay  string
 	Trace        traceView
 	Cur          step
 	CommitShort  string
@@ -262,7 +263,7 @@ func main() {
 	})
 	mux.HandleFunc("POST /checker", checker)
 	mux.HandleFunc("GET /checker", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/?cert="+url.QueryEscape(r.URL.Query().Get("cert"))+"#stop-5", http.StatusSeeOther)
+		http.Redirect(w, r, "/?cert="+url.QueryEscape(r.URL.Query().Get("cert"))+"#checker-result", http.StatusSeeOther)
 	})
 
 	port := os.Getenv("PORT")
@@ -323,6 +324,7 @@ func index(w http.ResponseWriter, r *http.Request) {
 	d.CertBytes = certBytes(d.Cert)
 	d.Steps = certSteps(d.Cert)
 	d.OtherGoal = otherGoal(d.Cert)
+	d.ResultDelay = fmt.Sprintf("%.1fs", 0.3*float64(len(d.Steps)+2))
 	if d.Res == "bug" {
 		d.Trace = tour.Messages.BuggyGo
 	} else {
@@ -376,7 +378,7 @@ func checker(w http.ResponseWriter, r *http.Request) {
 			cert = action
 		}
 	}
-	http.Redirect(w, r, "/?cert="+url.QueryEscape(cert)+"#stop-5", http.StatusSeeOther)
+	http.Redirect(w, r, "/?cert="+url.QueryEscape(cert)+"#checker-result", http.StatusSeeOther)
 }
 
 func liveCheck(which string) (bool, string) {
@@ -1152,14 +1154,17 @@ const pageHTML = `<!doctype html>
 <p class="small muted">The lease is the running example. First, a 60-second warm-up shows a bug that go test misses.</p>
 </div>
 <svg class="hero-flow" viewBox="0 0 280 220" role="img" aria-label="Go source, SSA/IR, Lean model, result">
-<rect x="16" y="16" width="248" height="40" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
-<text x="140" y="41" text-anchor="middle" fill="#fef5e4" font-size="14">Go source</text>
-<rect x="16" y="68" width="248" height="40" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
-<text x="140" y="93" text-anchor="middle" fill="#fef5e4" font-size="14">SSA/IR</text>
-<rect x="16" y="120" width="248" height="40" rx="10" fill="#0c1d55" stroke="#ffd59a"/>
-<text x="140" y="145" text-anchor="middle" fill="#fef5e4" font-size="14">Lean model</text>
-<rect x="16" y="172" width="248" height="40" rx="10" fill="#0c1d55" stroke="#ff7a66"/>
-<text x="140" y="197" text-anchor="middle" fill="#fef5e4" font-size="14">result</text>
+<rect x="16" y="8" width="248" height="36" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
+<text x="140" y="31" text-anchor="middle" fill="#fef5e4" font-size="14">Go source</text>
+<line x1="140" y1="44" x2="140" y2="58" stroke="#1de8e4" stroke-width="2"/>
+<rect x="16" y="58" width="248" height="36" rx="10" fill="#0c1d55" stroke="#1de8e4"/>
+<text x="140" y="81" text-anchor="middle" fill="#fef5e4" font-size="14">SSA/IR</text>
+<line x1="140" y1="94" x2="140" y2="108" stroke="#1de8e4" stroke-width="2"/>
+<rect x="16" y="108" width="248" height="36" rx="10" fill="#0c1d55" stroke="#ffd59a"/>
+<text x="140" y="131" text-anchor="middle" fill="#fef5e4" font-size="14">Lean model</text>
+<line x1="140" y1="144" x2="140" y2="158" stroke="#ff7a66" stroke-width="2"/>
+<rect x="16" y="158" width="248" height="36" rx="10" fill="#0c1d55" stroke="#ff7a66"/>
+<text x="140" y="181" text-anchor="middle" fill="#fef5e4" font-size="14">result</text>
 </svg>
 </div>
 </header>
@@ -1182,12 +1187,12 @@ const pageHTML = `<!doctype html>
 <p>Before the lease service, take 60 seconds on one Go function. Both versions of CanRefund below pass go test. Unit tests only check inputs someone thought to write down.</p>
 <p>A Go rule is an ordinary function named RuleXxx in a _test.go file that returns true whenever the property you want to always hold is true. It imports nothing from vergo and does not touch go.mod. vergo try searches for an input that makes the rule return false. vergo verify tries to prove that no such input exists. try does not prove anything.</p>
 <p>Stops 2 and 3 use the same kind of property, written as a Lean contract instead of a Go rule. You or your agent write the Go rule. The Lean contract is the reviewed statement for one function. Both say what must stay true. The rule is Go that a test can run. The contract is a Lean statement that the proof checks.</p>
-<div class="card split {{if eq .Refund "wrap"}}is-changed{{end}}">
+<div class="card split watch anchor {{if eq .Refund "wrap"}}is-changed{{end}}" id="refund-controls">
 <div>
 <p>Toggle the return. The rule and the unit tests stay unchanged.</p>
 <p class="row">
-<a class="btn {{if eq .Refund "wrap"}}{{else}}secondary{{end}}" href="/?refund=wrap#stop-1">Wrapping return (buggy)</a>
-<a class="btn {{if eq .Refund "fixed"}}{{else}}secondary{{end}}" href="/?refund=fixed#stop-1">Fixed return</a>
+<a class="btn {{if eq .Refund "wrap"}}{{else}}secondary{{end}}" {{if eq .Refund "wrap"}}aria-current="true"{{end}} href="/?refund=wrap#refund-controls">Wrapping return (buggy)</a>
+<a class="btn {{if eq .Refund "fixed"}}{{else}}secondary{{end}}" {{if eq .Refund "fixed"}}aria-current="true"{{end}} href="/?refund=fixed#refund-controls">Fixed return</a>
 </p>
 <figure class="code go {{if eq .Refund "wrap"}}is-changed{{end}}"><figcaption><span class="lang">Go</span> · pay.go</figcaption>
 {{if eq .Refund "wrap"}}
@@ -1265,14 +1270,14 @@ const pageHTML = `<!doctype html>
 <li><strong>resource</strong> keeps the highest token and rejects older writes.</li>
 </ol>
 <p>A contract is the reviewed statement the Go function must satisfy. Step through the four stages vergo runs on <span class="mono">kernel.Accept</span>. Here <span class="mono">kernel</span> is the package name.</p>
-<div class="pipe">
-<a class="pipe-step {{if eq .Stage "go"}}on{{end}}" href="/?stage=go#stop-2"><strong>1 Go</strong><span>kernel.go</span></a>
+<div class="pipe anchor" id="pipeline">
+<a class="pipe-step {{if eq .Stage "go"}}on{{end}}" {{if eq .Stage "go"}}aria-current="true"{{end}} href="/?stage=go#pipeline"><strong>1 Go</strong><span>kernel.go</span></a>
 <span class="arrow" aria-hidden="true">→</span>
-<a class="pipe-step {{if eq .Stage "ssa"}}on{{end}}" href="/?stage=ssa#stop-2"><strong>2 SSA/IR</strong><span>JSON</span></a>
+<a class="pipe-step {{if eq .Stage "ssa"}}on{{end}}" {{if eq .Stage "ssa"}}aria-current="true"{{end}} href="/?stage=ssa#pipeline"><strong>2 SSA/IR</strong><span>JSON</span></a>
 <span class="arrow" aria-hidden="true">→</span>
-<a class="pipe-step {{if eq .Stage "lean"}}on{{end}}" href="/?stage=lean#stop-2"><strong>3 Lean</strong><span>model</span></a>
+<a class="pipe-step {{if eq .Stage "lean"}}on{{end}}" {{if eq .Stage "lean"}}aria-current="true"{{end}} href="/?stage=lean#pipeline"><strong>3 Lean</strong><span>model</span></a>
 <span class="arrow" aria-hidden="true">→</span>
-<a class="pipe-step {{if eq .Stage "result"}}on{{end}}" href="/?stage=result#stop-2"><strong>4 Result</strong><span>two claims</span></a>
+<a class="pipe-step {{if eq .Stage "result"}}on{{end}}" {{if eq .Stage "result"}}aria-current="true"{{end}} href="/?stage=result#pipeline"><strong>4 Result</strong><span>two claims</span></a>
 </div>
 <div class="split">
 <div class="card">
@@ -1327,12 +1332,12 @@ const pageHTML = `<!doctype html>
 <p>What this stop shows is the fixed contract. The reviewed statement stays the same while the Go changes, and vergo checks it for every modeled input, not only the inputs a test names.</p>
 <p>Select <strong>Missed by tests</strong>. Those recorded edits were chosen to hit inputs the kernel tests do not name. They pass go test. Vergo still returns proof_error on linux/amd64 and linux/386. The tests check the inputs someone wrote down. The contract is checked for every modeled input. The other planted bug is also caught by those tests.</p>
 <p>Pick Accept or Next, then Original, Planted bug, or Missed by tests.</p>
-<p class="row">
-<a class="btn {{if eq .Fn "accept"}}{{else}}secondary{{end}}" href="/?fn=accept&amp;ver={{.Ver}}#stop-3">Accept</a>
-<a class="btn {{if eq .Fn "next"}}{{else}}secondary{{end}}" href="/?fn=next&amp;ver={{.Ver}}#stop-3">Next</a>
-<a class="btn {{if eq .Ver "orig"}}{{else}}secondary{{end}}" href="/?fn={{.Fn}}&amp;ver=orig#stop-3">Original</a>
-<a class="btn {{if eq .Ver "bug"}}{{else}}secondary{{end}}" href="/?fn={{.Fn}}&amp;ver=bug#stop-3">Planted bug</a>
-<a class="btn {{if eq .Ver "miss"}}{{else}}secondary{{end}}" href="/?fn={{.Fn}}&amp;ver=miss#stop-3">Missed by tests</a>
+<p class="row anchor" id="proof-controls">
+<a class="btn {{if eq .Fn "accept"}}{{else}}secondary{{end}}" {{if eq .Fn "accept"}}aria-current="true"{{end}} href="/?fn=accept&amp;ver={{.Ver}}#proof-controls">Accept</a>
+<a class="btn {{if eq .Fn "next"}}{{else}}secondary{{end}}" {{if eq .Fn "next"}}aria-current="true"{{end}} href="/?fn=next&amp;ver={{.Ver}}#proof-controls">Next</a>
+<a class="btn {{if eq .Ver "orig"}}{{else}}secondary{{end}}" {{if eq .Ver "orig"}}aria-current="true"{{end}} href="/?fn={{.Fn}}&amp;ver=orig#proof-controls">Original</a>
+<a class="btn {{if eq .Ver "bug"}}{{else}}secondary{{end}}" {{if eq .Ver "bug"}}aria-current="true"{{end}} href="/?fn={{.Fn}}&amp;ver=bug#proof-controls">Planted bug</a>
+<a class="btn {{if eq .Ver "miss"}}{{else}}secondary{{end}}" {{if eq .Ver "miss"}}aria-current="true"{{end}} href="/?fn={{.Fn}}&amp;ver=miss#proof-controls">Missed by tests</a>
 </p>
 {{if .Proof.Missed}}
 <p>Showing the {{.Proof.Func}} edit the kernel tests miss. The contract is unchanged. The recorded go test run passed. The recorded status is proof_error.</p>
@@ -1341,7 +1346,7 @@ const pageHTML = `<!doctype html>
 {{else}}
 <p>Showing the original {{.Proof.Func}}. The recorded status is model_proved on both platforms.</p>
 {{end}}
-<div class="split {{if ne .Ver "orig"}}is-changed{{end}}">
+<div class="split watch {{if ne .Ver "orig"}}is-changed{{end}}">
 <div>
 {{if .Proof.Missed}}<p class="note">Missed by tests: this edit was chosen to hit an input the kernel tests do not name. {{if eq .Fn "accept"}}Accept rejects the untested pair token 4, high 4.{{else}}Next returns the same epoch when the epoch is 5.{{end}} The tests check the inputs someone wrote down. The contract is checked for every modeled input.</p>
 {{else if .Proof.Mutant}}<p class="note">Planted bug: {{if eq .Fn "accept"}}the comparison became token &lt;= high, so a stale token can be accepted{{else}}the MaxUint64 guard now returns epoch + 1, so Next wraps to 0{{end}}</p>{{end}}
@@ -1421,9 +1426,9 @@ const pageHTML = `<!doctype html>
 <p class="small">Quint model rule (fencing.qnt) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
 <figure class="code quint"><figcaption><span class="lang">Quint</span> · fencing.qnt</figcaption><pre>{{tint (index .Excerpt "accepts").Text "quint"}}</pre></figure>
 <p>Keep the Quint model fixed. Swap the real Go resource between the original code and a buggy copy.</p>
-<p class="row">
-<a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" href="/?res=orig&amp;step={{.Step}}#stop-4">Original Go resource</a>
-<a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" href="/?res=bug&amp;step={{.Step}}#stop-4">Buggy Go (Accept always true)</a>
+<p class="row anchor" id="trace-controls">
+<a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" {{if eq .Res "orig"}}aria-current="true"{{end}} href="/?res=orig&amp;step={{.Step}}#trace-controls">Original Go resource</a>
+<a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" {{if eq .Res "bug"}}aria-current="true"{{end}} href="/?res=bug&amp;step={{.Step}}#trace-controls">Buggy Go (Accept always true)</a>
 </p>
 {{if eq .Res "bug"}}
 <p>Showing the buggy Go resource at step {{.Step}}. The diagram and the comparison below are that replay.</p>
@@ -1439,13 +1444,13 @@ const pageHTML = `<!doctype html>
 <p class="small muted">In both modes the Quint model is the unchanged specification. The same 12-step schedule is replayed against the real Go resource.</p>
 </div>
 <div>
-<p class="row">
-{{if gt .Step 0}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{sub .Step 1}}#stop-4">Previous</a>{{end}}
-{{if lt .Step (sub (len .Trace.Steps) 1)}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{add .Step 1}}#stop-4">Next</a>{{end}}
-<a class="btn secondary" href="/?res={{.Res}}&amp;step=12#stop-4">Jump to step 12 (delayed write arrives)</a>
+<p class="row anchor" id="timeline">
+{{if gt .Step 0}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{sub .Step 1}}#timeline">Previous</a>{{end}}
+{{if lt .Step (sub (len .Trace.Steps) 1)}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{add .Step 1}}#timeline">Next</a>{{end}}
+<a class="btn secondary" href="/?res={{.Res}}&amp;step=12#timeline">Jump to step 12 (delayed write arrives)</a>
 </p>
 {{.Diagram}}
-<ol class="phone-diagram">
+<ol class="phone-diagram {{if ge .Step 12}}arrive-step{{end}}">
 <li>Step {{.Step}}: {{stepLabel .Step}}.</li>
 {{if ge .Step 4}}<li>Packet 3 left client A at step 4{{if lt .Step 12}} and is still delayed{{end}}.</li>{{end}}
 {{if ge .Step 6}}<li>A's lease expired at step 6.</li>{{end}}
@@ -1487,16 +1492,16 @@ const pageHTML = `<!doctype html>
 {{end}}
 </div>
 </div>
-<details {{if .ShowRecovery}}open{{end}}><summary>Resource crash and restart</summary>
-<p>The recorded recovery schedule crashes and restarts the resource after token 2 is accepted. This model records the fence and each write decision. <a href="/?recovery=1&amp;step=12#stop-4">Show the 8-step recovery trace</a>.</p>
+<details class="anchor" id="recovery" {{if .ShowRecovery}}open{{end}}><summary>Resource crash and restart</summary>
+<p>The recorded recovery schedule crashes and restarts the resource after token 2 is accepted. This model records the fence and each write decision. <a class="anchor-link" href="/?recovery=1&amp;step=12#recovery">Show the 8-step recovery trace</a>.</p>
 {{if .ShowRecovery}}
 <p class="small"><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span> — Go matched the model in all 8 steps.</p>
 <ol class="small">{{range .Recovery}}<li><span class="mono">{{.Index}}</span> {{.Label}}. Fence {{.High}}. Decisions: {{.Decisions}}.</li>{{end}}</ol>
 {{end}}
 </details>
 {{if eq .B.WAL.Choice "wal"}}
-<details {{if .ShowWAL}}open{{end}}><summary>Optional: write-ahead log header</summary>
-<p>This side example is not part of the lease. It checks a binary header encoder and decoder. <a href="/?wal=1&amp;step=12#stop-4">Show the WAL trial</a>.</p>
+<details class="anchor" id="wal" {{if .ShowWAL}}open{{end}}><summary>Optional: write-ahead log header</summary>
+<p>This side example is not part of the lease. It checks a binary header encoder and decoder. <a class="anchor-link" href="/?wal=1&amp;step=12#wal">Show the WAL trial</a>.</p>
 {{if .ShowWAL}}
 <figure class="code go"><figcaption><span class="lang">Go</span> · WAL header</figcaption><pre>{{tint (index .Excerpt "wal-header").Text "go"}}</pre></figure>
 <div class="table-scroll"><table>
@@ -1549,17 +1554,19 @@ const pageHTML = `<!doctype html>
 {{else}}
 <p class="small">This click ran the checker on a changed or malformed certificate. The result is rejected.</p>
 {{end}}
-<form method="post" action="/checker" class="row">
+<form method="post" action="/checker" class="row anchor" id="checker-controls">
 <button class="btn" name="action" value="check">Check certificate</button>
 <button class="btn secondary" name="action" value="damage">Damage a step</button>
 <button class="btn secondary" name="action" value="restore">Restore certificate</button>
 </form>
 {{if .Checked}}
+<div class="check-result anchor" id="checker-result" style="--result-delay: {{.ResultDelay}}">
 <p>{{if .CheckOK}}<span class="status ok"><i class="ring"></i>accepted</span>{{else}}<span class="status bad"><i class="ring"></i>rejected</span>{{end}}
 <span class="prov"><i class="mark mark-live"></i>checked live in this page</span></p>
 <p class="mono small">{{.CheckMsg}}</p>
 <p>{{.CheckExplain}}</p>
 <p class="note small">A checked certificate shows the steps match the obligation, not that the obligation matches the Go source.</p>
+</div>
 {{end}}
 <details><summary>Malformed cases</summary>
 <p class="small">Each button sends a recorded bad certificate. The names are the test-case names. In those names, hypothesis means an assumption, and refl means a step that says something equals itself.</p>
@@ -1579,11 +1586,11 @@ const pageHTML = `<!doctype html>
 {{end}}
 <li>Conclusion: the checker {{if not .Checked}}has not run yet{{else if .CheckOK}}accepted the certificate{{else}}rejected the certificate{{end}}.</li>
 </ol>
-<p><a href="/?cert={{.Cert}}&amp;bytes=1#stop-5">Show certificate bytes</a></p>
-{{if .ShowBytes}}<p class="small">Certificate bytes</p><pre>{{.CertBytes}}</pre>{{end}}
+<p><a class="bytes-link" href="/?cert={{.Cert}}&amp;bytes=1#cert-bytes">Show certificate bytes</a></p>
+{{if .ShowBytes}}<p class="small anchor" id="cert-bytes">Certificate bytes</p><pre>{{.CertBytes}}</pre>{{end}}
 </div>
 </div>
-<div class="trust-box small">
+<div class="trust-box small {{if .Checked}}check-result{{end}}" {{if .Checked}}style="--result-delay: {{.ResultDelay}}"{{end}}>
 {{if not .Checked}}
 <p><strong>Not run yet.</strong> Click Check certificate to run the checker in this page.</p>
 {{else if .CheckOK}}
@@ -1676,15 +1683,28 @@ vergo verify</pre>
 </main>
 <script>
 (() => {
+  document.documentElement.classList.add('js');
   const links = new Map([...document.querySelectorAll('.stops a')]
     .map(a => [a.getAttribute('href').slice(1), a]));
-  const io = new IntersectionObserver(es => {
+  const nav = new IntersectionObserver(es => {
     for (const e of es) if (e.isIntersecting) {
       links.forEach(a => a.removeAttribute('aria-current'));
       links.get(e.target.id)?.setAttribute('aria-current', 'true');
     }
   }, { rootMargin: '-40% 0px -55% 0px' });
-  document.querySelectorAll('section[id]').forEach(s => io.observe(s));
+  document.querySelectorAll('section[id]').forEach(s => nav.observe(s));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (CSS.supports('animation-timeline: view()')) return;
+  const hit = location.hash && document.querySelector(location.hash);
+  const scope = hit ? hit.closest('section') : document;
+  if (hit) scope.classList.add('play');
+  const play = new IntersectionObserver(es => {
+    for (const e of es) if (e.isIntersecting) {
+      e.target.classList.add('seen');
+      play.unobserve(e.target);
+    }
+  }, { threshold: 0.15 });
+  scope.querySelectorAll('.watch, .seq, .cert-walk, .check-result, .phone-diagram.arrive-step').forEach(el => play.observe(el));
 })();
 </script>
 </body></html>`
