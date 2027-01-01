@@ -253,6 +253,19 @@ func (l *lowering) closedInterfaceCall(env bindings, c *ssa.Call) bool {
 	return false
 }
 
+// A request record can cross this frame by value in the read-only pointer
+// model. Its pointer fields already carry nilness and contents. The ordinary
+// call walker still resolves the method on each path and checks its body.
+// Exclude external effects and mutable collections from this specialization.
+func (l *lowering) interfaceOperand(t string) bool {
+	if scalarType(t) {
+		return true
+	}
+	r, ok := l.p.Records[t]
+	return l.pointers && l.unknown == nil && ok && !r.Pointer && !r.Linked &&
+		!l.p.holds(t, func(field string) bool { return !scalarType(field) && field != "string" })
+}
+
 // Reuse the ordinary walker for a read-only helper. The caller retains
 // ownership of live cells. Only the selected token crosses back, so a
 // later invocation reloads the caller's current state on that path.
@@ -292,7 +305,7 @@ func (l *lowering) interfaceCall(env bindings, c *ssa.Call, b *ssa.BasicBlock, j
 			return nil, l.fail(c, "unresolved helper operand")
 		}
 		box, boxed := l.interfaceValue(env, arg)
-		if !boxed && (!scalarType(x.Type) || x.Type != l.typ(param.Type())) {
+		if !boxed && (x.Type != l.typ(param.Type()) || !l.interfaceOperand(x.Type)) {
 			return nil, l.fail(c, "unsupported helper operand")
 		}
 		if key := box.receiver.key; key != nil {

@@ -22,6 +22,8 @@ Use `status --contracts --suggest` for advisory safety conditions. Discuss local
 
 Local range markers and versioned storage checks are experimental model interfaces only. The scalar CLI does not verify general loops, arbitrary mutation or recursive summaries.
 
+For a helper that forwards a request struct to an interface method, keep the concrete receiver visible at the call site. Read-only pointer fields can be modeled. Check nil and shared pointers, and report any blocked write or escape.
+
 ## Who owns what
 
 **The person owns what must be true. You own getting there, and saying honestly how far you got.**
