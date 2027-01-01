@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
 	"runtime/debug"
@@ -109,12 +108,7 @@ func (p *plannedCheck) recheck(root string) {
 		return
 	}
 	after, pkg, _, err := p.collectMulti(root, c.Inputs, c.Report)
-	if err != nil {
-		c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
-		return
-	}
-	if pkg != c.Package || !reflect.DeepEqual(c.Inputs, after) || c.Status == "inputs_changed" {
-		c.fail("inputs_changed", "verification inputs changed during the run", "stale")
+	if !c.matchInputs(root, after, pkg, err) {
 		return
 	}
 	c.Freshness = "fresh"
@@ -132,15 +126,7 @@ func (p *plannedCheck) markEvidence() {
 func (p *plannedCheck) statusMulti(root string, prior verificationCheck) {
 	c := &p.check
 	current, pkg, _, err := p.collectMulti(root, prior.Inputs, prior.Report)
-	if pkg != "" {
-		c.Package = pkg
-	}
-	if err != nil {
-		c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
-		return
-	}
-	if !reflect.DeepEqual(current, prior.Inputs) || pkg != prior.Package {
-		c.fail("stale_receipt", "recorded inputs differ from current inputs", "stale")
+	if !c.matchInputs(root, current, pkg, err) {
 		return
 	}
 	c.Freshness, c.Eligibility = "fresh", prior.Eligibility

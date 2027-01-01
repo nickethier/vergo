@@ -586,6 +586,29 @@ func leanIdentity() (string, string, error) {
 	return version, digest([]byte(launcher + selected)), nil
 }
 
+// matchInputs compares a new collection with the inputs saved before
+// verification or read from a receipt. A match alone establishes no claim.
+// Only status reports the newly resolved package on a mismatch.
+func (c *verificationCheck) matchInputs(root string, current *verificationInputs, pkg string, err error) bool {
+	samePackage := pkg == c.Package
+	if c.Recorded && pkg != "" {
+		c.Package = pkg
+	}
+	if err != nil {
+		c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
+		return false
+	}
+	if samePackage && current != nil && reflect.DeepEqual(current, c.Inputs) && (c.Recorded || c.Status != "inputs_changed") {
+		return true
+	}
+	if c.Recorded {
+		c.fail("stale_receipt", "recorded inputs differ from current inputs", "stale")
+	} else {
+		c.fail("inputs_changed", "verification inputs changed during the run", "stale")
+	}
+	return false
+}
+
 func (p *plannedCheck) recheckLean(root string) {
 	c := &p.check
 	if c.Inputs == nil {
@@ -593,12 +616,7 @@ func (p *plannedCheck) recheckLean(root string) {
 	}
 	err := withVerificationPlatform(c.Platform, func() {
 		after, pkg, _, err := p.collect(root)
-		if err != nil {
-			c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
-			return
-		}
-		if pkg != c.Package || !reflect.DeepEqual(c.Inputs, after) || c.Status == "inputs_changed" {
-			c.fail("inputs_changed", "verification inputs changed during the run", "stale")
+		if !c.matchInputs(root, after, pkg, err) {
 			return
 		}
 		if c.Status == "missing_results" {
@@ -656,15 +674,7 @@ func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
 	}
 	err = withVerificationPlatform(c.Platform, func() {
 		current, pkg, _, err := p.collect(root)
-		if pkg != "" {
-			c.Package = pkg
-		}
-		if err != nil {
-			c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
-			return
-		}
-		if !reflect.DeepEqual(current, prior.Inputs) || pkg != prior.Package {
-			c.fail("stale_receipt", "recorded inputs differ from current inputs", "stale")
+		if !c.matchInputs(root, current, pkg, err) {
 			return
 		}
 		c.Freshness, c.Eligibility = "fresh", prior.Eligibility
