@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"path"
@@ -156,10 +157,31 @@ func (d blockerDetail) probes(s DiscoveredSymbol) bool {
 	return s.Status == "" || d != firstBlocker && s.Status == discoveryBlocked
 }
 
-// DiscoverSelector probes one requested instantiation in the same two package
-// loads as discovery. Never reuse go/types arguments across package loads.
+// DiscoverSelector probes one requested instantiation.
 func DiscoverSelector(dir, pkg, selected string) (DiscoveryReport, error) {
 	return discover(dir, selected, firstBlocker, true, pkg)
+}
+
+// generatedOnly is a loading hint. Inspect just the headers of files selected
+// by Go, stopping at the first ordinary file. The typed load still decides
+// which declarations to report and which to probe.
+func generatedOnly(cfg packages.Config, patterns []string) bool {
+	cfg.Mode = packages.NeedName | packages.NeedFiles
+	ps, err := packages.Load(&cfg, patterns...)
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, p := range ps {
+		for _, name := range p.GoFiles {
+			f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.PackageClauseOnly|parser.ParseComments)
+			if err != nil || !ast.IsGenerated(f) {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
 
 func discover(dir, selected string, detail blockerDetail, generated bool, patterns ...string) (report DiscoveryReport, err error) {
@@ -191,7 +213,16 @@ func discover(dir, selected string, detail blockerDetail, generated bool, patter
 	}
 	defer cleanup()
 	patterns = workspacePatterns(cfg, patterns)
-	cfg.Mode = packages.LoadSyntax
+	// LoadSyntax asks go list to compile dependency exports. Ordinary scans
+	// need the dependency source for SSA anyway. Load it once and reuse the
+	// same types for signature checks and probing.
+	cfg.Mode = packages.LoadAllSyntax
+	if !generated && generatedOnly(cfg, patterns) {
+		cfg.Mode = packages.LoadSyntax
+	}
+	if detail != firstBlocker {
+		cfg.Mode |= packages.NeedModule
+	}
 	ps, err := loadPackages(&cfg, patterns...)
 	if err != nil {
 		report.Stats.DiscoveryMS = milliseconds(time.Since(start))
@@ -204,8 +235,17 @@ func discover(dir, selected string, detail blockerDetail, generated bool, patter
 		report.Errors = append(report.Errors, loadIssue(dir, "", "", err.Error()))
 		return report, err
 	}
+	// Only a full scan from the module root answers the same question
+	// as sourceTable.loadModule. Include packages with no probes too:
+	// their declarations can rule out an error comparison or a sealed call.
+	var module []*packages.Package
+	if cfg.Mode&packages.NeedDeps != 0 && len(patterns) == 1 && patterns[0] == "./..." {
+		if root, err := filepath.Abs(dir); err == nil && root == moduleRoot(dir) {
+			module = slices.Clone(ps)
+		}
+	}
 	slices.SortFunc(ps, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
-	var probePatterns []string
+	var probes []*packages.Package
 	for _, p := range ps {
 		pkg := DiscoveredPackage{Package: relativePath(dir, p.PkgPath), Status: discoveryLoaded}
 		if issues := packageIssues(dir, p); len(issues) != 0 {
@@ -218,15 +258,15 @@ func discover(dir, selected string, detail blockerDetail, generated bool, patter
 				pkg.Errors = []DiscoveryIssue{{Code: "symbol_not_found", Message: fmt.Sprintf("missing declaration %q", selected), NextAction: "Scan the package without a selector."}}
 			}
 			if slices.ContainsFunc(pkg.Symbols, detail.probes) {
-				probePatterns = append(probePatterns, p.PkgPath)
+				probes = append(probes, p)
 			}
 		}
 		report.Packages = append(report.Packages, pkg)
 	}
 	report.Stats.DiscoveryMS = milliseconds(time.Since(start))
-	if len(probePatterns) != 0 {
+	if len(probes) != 0 {
 		probeStart := time.Now()
-		report.probe(cfg, probePatterns, detail)
+		report.probe(cfg, probes, module, detail)
 		report.Stats.ProbeMS = milliseconds(time.Since(probeStart))
 	}
 	report.Stats.Packages = len(report.Packages)
@@ -554,20 +594,27 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 	}
 }
 
-func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, detail blockerDetail) {
+func (r *DiscoveryReport) probe(cfg packages.Config, ps, module []*packages.Package, detail blockerDetail) {
 	audit := detail != firstBlocker
 	dir := cfg.Dir
-	cfg.Mode = packages.LoadAllSyntax
-	if audit {
-		cfg.Mode |= packages.NeedModule
+	var err error
+	// The files may have changed since the header check. Never build SSA
+	// from a load that only has export data for dependencies.
+	if cfg.Mode&packages.NeedDeps == 0 {
+		cfg.Mode |= packages.LoadAllSyntax
+		var paths []string
+		for _, p := range ps {
+			paths = append(paths, p.PkgPath)
+		}
+		ps, err = loadPackages(&cfg, paths...)
 	}
-	ps, err := loadPackages(&cfg, patterns...)
 	byPath := make(map[string]int, len(ps))
 	for i, p := range ps {
 		byPath[relativePath(dir, p.PkgPath)] = i
 	}
 	prog, src := allPackages(ps)
 	known := sourcesOf(ps, cfg)
+	known.sources.module = module
 	for i := range r.Packages {
 		p := &r.Packages[i]
 		if !slices.ContainsFunc(p.Symbols, detail.probes) {

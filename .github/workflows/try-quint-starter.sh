@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs Quint with vergo setup and works through the deadline example:
+# Installs Quint and goint with vergo setup and works through the deadline example:
 # the check finds the bug, the fix passes, and the failing steps become a
 # regression test. Runs from the root of a checkout.
 set -eu
@@ -16,6 +16,9 @@ cd "$work/deadline"
 go mod edit -replace=github.com/nickethier/vergo/pkg="$VERGO_SRC/pkg"
 go mod tidy
 vergo doctor
+
+echo "== Every run of the model up to 4 steps"
+vergo model verify -spec deadline/deadline.qnt -module deadline -invariant timely -max-steps 4
 
 echo "== The example has a bug, so this check must fail"
 if vergo verify >result.txt 2>&1; then

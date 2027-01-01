@@ -398,9 +398,9 @@ vergo model sim -spec orders/verify/orders.qnt -invariant safe
 vergo model verify -spec orders/verify/orders.qnt -invariant safe -max-steps 5
 ```
 
-The first tries random runs. The second tries every run of up to five steps. It
-needs Java 21, and it gets slow quickly as the number of steps grows. Both show
-the steps to a state that breaks the invariant.
+The first tries random runs. The second tries every run of up to five steps, by
+visiting each state that the model can reach. It gets slow when a step has very
+many choices. Both show the steps to a state that breaks the invariant.
 
 To run the second kind in `vergo verify` as well, set `mode: both` and
 `bmc_max_steps: 5` on the model's target in `vergo.yaml`.
