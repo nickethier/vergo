@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/gotarget"
 	"github.com/nickethier/vergo/internal/lean"
 )
 
@@ -135,14 +136,14 @@ func executeLean(ctx context.Context, plan Plan, model, driver string, cases []C
 			return nil, err
 		}
 	}
-	data, err := runLeanBatch(ctx, model, driver, &in)
+	data, err := runLeanBatch(ctx, plan.Platform, model, driver, &in)
 	if err != nil {
 		return nil, err
 	}
 	return decodeLean(plan, cases, data)
 }
 
-func runLeanBatch(ctx context.Context, model, driver string, stdin io.Reader) ([]byte, error) {
+func runLeanBatch(ctx context.Context, platform, model, driver string, stdin io.Reader) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "vergo-conform-lean-*")
 	if err != nil {
 		return nil, err
@@ -150,7 +151,7 @@ func runLeanBatch(ctx context.Context, model, driver string, stdin io.Reader) ([
 	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	cmd, err := prepareLean(ctx, dir, model, driver)
+	cmd, err := prepareLean(ctx, platform, dir, model, driver)
 	if err != nil {
 		return nil, err
 	}
@@ -160,17 +161,17 @@ func runLeanBatch(ctx context.Context, model, driver string, stdin io.Reader) ([
 
 // prepareLean builds a model in the caller's temporary directory and
 // returns an unstarted driver. Callers own cancellation, I/O and cleanup.
-func prepareLean(ctx context.Context, dir, model, driver string) (*exec.Cmd, error) {
+func prepareLean(ctx context.Context, platform, dir, model, driver string) (*exec.Cmd, error) {
 	for file, src := range map[string]string{"Model.lean": model, "Driver.lean": driver} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(src), 0600); err != nil {
 			return nil, err
 		}
 	}
-	path, err := lean.Resolve(ctx)
+	path, err := lean.ResolveFor(ctx, gotarget.Platform(platform))
 	if err != nil {
 		return nil, err
 	}
-	env := lean.Environment()
+	env := lean.EnvironmentFor(gotarget.Platform(platform))
 	command := func(args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, path, args...)
 		cmd.Dir = dir

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/manifest"
@@ -132,5 +133,41 @@ func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
 				t.Fatal("accepted contradictory artifact")
 			}
 		})
+	}
+}
+
+func TestInputFreshness(t *testing.T) {
+	saved := &verificationInputs{Files: map[string]string{"source": "old"}}
+	restored := &verificationInputs{Files: map[string]string{"source": "old"}}
+	edited := &verificationInputs{Files: map[string]string{"source": "new"}}
+	for _, recorded := range []bool{false, true} {
+		stale, pkg := "inputs_changed", "original"
+		if recorded {
+			stale, pkg = "stale_receipt", "other"
+		}
+		original := verificationCheck{Recorded: recorded, Package: "original", Inputs: saved}
+		c := original
+		if c.matchInputs(".", saved, "other", nil) || c.Status != stale || c.Package != pkg {
+			t.Fatalf("package change: %+v", c)
+		}
+		c = original
+		if c.matchInputs(".", edited, c.Package, nil) || c.Status != stale || c.Freshness != "stale" {
+			t.Fatalf("edit: %+v", c)
+		}
+		if recorded {
+			// A new status read starts again from the unchanged receipt.
+			c = original
+		}
+		if c.matchInputs(".", restored, c.Package, nil) != recorded {
+			t.Fatalf("restored: %+v", c)
+		}
+		c = original
+		if c.matchInputs(".", saved, "other", errors.New("go list failed")) || c.Status != "freshness_unknown" || c.Freshness != "unknown" || c.Package != pkg {
+			t.Fatalf("collection failure: %+v", c)
+		}
+		c = original
+		if !c.matchInputs(".", restored, c.Package, nil) || c.Freshness == "fresh" || c.passes() {
+			t.Fatalf("input match bypassed evidence validation: %+v", c)
+		}
 	}
 }

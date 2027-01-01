@@ -26,6 +26,10 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 
 Merged in [#398](https://github.com/nickethier/vergo/pull/398). The [shared corpus and measurements](../internal/proofbench/README.md) cover the [production baseline](https://github.com/nickethier/vergo/issues/394), [persistent Lean process](https://github.com/nickethier/vergo/issues/395), [direct expressions](https://github.com/nickethier/vergo/issues/396) and [typed Go representation](https://github.com/nickethier/vergo/issues/397). CI now runs the scalar corpus through one persistent worker and fresh controls. The [shared launcher](https://github.com/nickethier/vergo/issues/388) pins the toolchain and isolates imports. Production proofs and audits still use fresh processes. The production adapter remains part of [L3](https://github.com/nickethier/vergo/issues/402).
 
+### Verification receipts
+
+[Receipt freshness](https://github.com/nickethier/vergo/issues/389) compares the current package and inputs with the recorded ones for Lean, Quint and Go conformance. Each engine still validates its own evidence. Checks run serially with a separate target environment for each platform. Experimental certificates remain outside production receipts.
+
 ### Rule assumptions
 
 [Rule contracts](https://github.com/nickethier/vergo/issues/387) record which input length bounds and time ordering premises each proof attempt uses. Only the successful attempt supplies the assumptions and time warning in a report.

@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/nickethier/vergo/internal/conform"
-	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/manifest"
 )
 
@@ -111,14 +110,10 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 	}
 	r := replayReport{Target: pc.target.Name, Platform: pc.check.Platform, Status: "incomplete"}
 	var runErr error
-	if err := withVerificationPlatform(pc.check.Platform, func() {
-		if heap != nil {
-			runErr = r.runHeap(root, pc, *heap)
-		} else {
-			runErr = r.run(root, pc, data, *allow, opts)
-		}
-	}); err != nil {
-		return nil, "", err
+	if heap != nil {
+		runErr = r.runHeap(root, pc, *heap)
+	} else {
+		runErr = r.run(root, pc, data, *allow, opts)
 	}
 	if runErr != nil {
 		return r, "", moduleError("incomplete", runErr)
@@ -203,7 +198,7 @@ func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool
 	if len(pc.target.Machine) > 0 {
 		return r.runMachine(root, pc, data, allow, opts, before)
 	}
-	p, err := core.Load(root, pc.target.Package, pc.target.Func)
+	p, err := pc.loadFunction(root)
 	if err != nil {
 		return err
 	}

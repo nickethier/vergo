@@ -22,6 +22,7 @@ import (
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/contracts"
 	"github.com/nickethier/vergo/internal/evidence"
+	"github.com/nickethier/vergo/internal/gotarget"
 	"github.com/nickethier/vergo/internal/lean"
 	"github.com/nickethier/vergo/internal/manifest"
 )
@@ -283,59 +284,59 @@ func (c *verificationCheck) fail(code, message, freshness string) {
 	c.Translation, c.Property, c.ClaimTier = "unknown", "unknown", ""
 }
 
+func (p plannedCheck) platform() gotarget.Platform { return gotarget.Platform(p.check.Platform) }
+
 func (p *plannedCheck) runLean(root string) {
 	c := &p.check
-	err := withVerificationPlatform(c.Platform, func() {
-		var code string
-		var err error
-		c.Inputs, c.Package, code, err = p.collect(root)
-		if err != nil {
-			c.fail(code, relativeDiagnostic(root, err.Error()), "unknown")
-			return
-		}
-		var output bytes.Buffer
-		err = run(p.checkArgs(), &output)
-		var engine engineResult
-		if json.Unmarshal(output.Bytes(), &engine) == nil && engine.Action == "check" && engine.Status != "" {
-			c.Report = append(json.RawMessage(nil), output.Bytes()...)
-			c.Completed = true
-			if engine.Status == "unsupported" {
-				c.Eligibility = "unsupported"
-			} else if engine.IR != "" {
-				c.Eligibility = "eligible"
-			}
-		}
-		if err != nil {
-			code := "check_error"
-			switch {
-			case errors.Is(err, context.DeadlineExceeded):
-				code = "timeout"
-			case engine.Status == "unsupported":
-				code = "unsupported"
-			case strings.Contains(err.Error(), "changed during verification"):
-				code = "inputs_changed"
-			case strings.HasPrefix(err.Error(), "Lean module Model "):
-				code = "translation_error"
-			case strings.HasPrefix(err.Error(), "Lean module Contract "):
-				code = "contract_error"
-			case engine.Lean != "" || strings.HasPrefix(err.Error(), "Lean module "):
-				code = "proof_error"
-			}
-			c.fail(code, relativeDiagnostic(root, err.Error()), "unknown")
-			return
-		}
-		if !c.hasProof() {
-			c.fail("missing_results", "checker returned an incomplete or mismatched proof report", "unknown")
-			return
-		}
-		c.Status = "model_proved"
-	})
+	var code string
+	var err error
+	c.Inputs, c.Package, code, err = p.collect(root)
 	if err != nil {
-		c.fail("platform_error", err.Error(), "unknown")
+		c.fail(code, relativeDiagnostic(root, err.Error()), "unknown")
+		return
 	}
+	var output bytes.Buffer
+	a, err := p.checkRequest()
+	if err == nil {
+		err = a.execute(&output, nil)
+	}
+	var engine engineResult
+	if json.Unmarshal(output.Bytes(), &engine) == nil && engine.Action == "check" && engine.Status != "" {
+		c.Report = append(json.RawMessage(nil), output.Bytes()...)
+		c.Completed = true
+		if engine.Status == "unsupported" {
+			c.Eligibility = "unsupported"
+		} else if engine.IR != "" {
+			c.Eligibility = "eligible"
+		}
+	}
+	if err != nil {
+		code := "check_error"
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			code = "timeout"
+		case engine.Status == "unsupported":
+			code = "unsupported"
+		case strings.Contains(err.Error(), "changed during verification"):
+			code = "inputs_changed"
+		case strings.HasPrefix(err.Error(), "Lean module Model "):
+			code = "translation_error"
+		case strings.HasPrefix(err.Error(), "Lean module Contract "):
+			code = "contract_error"
+		case engine.Lean != "" || strings.HasPrefix(err.Error(), "Lean module "):
+			code = "proof_error"
+		}
+		c.fail(code, relativeDiagnostic(root, err.Error()), "unknown")
+		return
+	}
+	if !c.hasProof() {
+		c.fail("missing_results", "checker returned an incomplete or mismatched proof report", "unknown")
+		return
+	}
+	c.Status = "model_proved"
 }
 
-func (p plannedCheck) checkArgs() []string {
+func (p plannedCheck) checkRequest() (request, error) {
 	t := p.target
 	args := []string{"check", "-pkg", t.Package, "-profile", t.Profile, "-proof", t.Proof}
 	if t.Func != "" {
@@ -352,7 +353,9 @@ func (p plannedCheck) checkArgs() []string {
 	for _, helper := range t.HelperProofs {
 		args = append(args, "-helper-proof", helper)
 	}
-	return args
+	a := request{platform: p.platform()}
+	err := a.parse(args)
+	return a, err
 }
 
 type engineResult struct {
@@ -456,7 +459,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 	if _, err := exec.LookPath("go"); err != nil {
 		return nil, "", "tool_missing", errors.New("Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
 	}
-	build, err := evidence.Collect(root, p.target.Package)
+	build, err := evidence.CollectFor(root, p.target.Package, p.platform())
 	if err != nil {
 		return nil, "", "build_error", err
 	}
@@ -507,7 +510,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 	if err != nil {
 		return nil, pkg, "verifier_unknown", fmt.Errorf("cannot fingerprint Vergo executable: %w", err)
 	}
-	in.LeanVersion, in.LeanSHA256, err = leanIdentity()
+	in.LeanVersion, in.LeanSHA256, err = leanIdentityFor(p.platform())
 	if err != nil {
 		code := "toolchain_error"
 		switch {
@@ -530,7 +533,11 @@ func (e leanMissing) Is(target error) bool { return target == exec.ErrNotFound }
 // Use the same pinned Lean selection and isolated cwd as the checker. These
 // invocations query tool metadata and do not load a contract or proof.
 func leanIdentity() (string, string, error) {
-	path, err := lean.Resolve(context.Background())
+	return leanIdentityFor("")
+}
+
+func leanIdentityFor(platform gotarget.Platform) (string, string, error) {
+	path, err := lean.ResolveFor(context.Background(), platform)
 	if errors.Is(err, lean.ErrMissingToolchain) {
 		return "", "", leanMissing(err.Error() + ". Run vergo setup, or elan toolchain install " + lean.Toolchain + ", to install it")
 	}
@@ -546,7 +553,7 @@ func leanIdentity() (string, string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	env := lean.Environment()
+	env := lean.EnvironmentFor(platform)
 	query := func(flag string) (string, error) {
 		cmd := exec.CommandContext(ctx, path, flag)
 		cmd.Dir, cmd.Env = os.TempDir(), env
@@ -586,32 +593,27 @@ func leanIdentity() (string, string, error) {
 	return version, digest([]byte(launcher + selected)), nil
 }
 
-func (p *plannedCheck) recheckLean(root string) {
-	c := &p.check
-	if c.Inputs == nil {
-		return
+// matchInputs compares a new collection with the inputs saved before
+// verification or read from a receipt. A match alone establishes no claim.
+// Only status reports the newly resolved package on a mismatch.
+func (c *verificationCheck) matchInputs(root string, current *verificationInputs, pkg string, err error) bool {
+	samePackage := pkg == c.Package
+	if c.Recorded && pkg != "" {
+		c.Package = pkg
 	}
-	err := withVerificationPlatform(c.Platform, func() {
-		after, pkg, _, err := p.collect(root)
-		if err != nil {
-			c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
-			return
-		}
-		if pkg != c.Package || !reflect.DeepEqual(c.Inputs, after) || c.Status == "inputs_changed" {
-			c.fail("inputs_changed", "verification inputs changed during the run", "stale")
-			return
-		}
-		if c.Status == "missing_results" {
-			return
-		}
-		c.Freshness = "fresh"
-		if c.Status == "model_proved" {
-			c.Translation, c.Property = "translation_validated", "model_proved"
-		}
-	})
 	if err != nil {
-		c.fail("platform_error", err.Error(), "unknown")
+		c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
+		return false
 	}
+	if samePackage && current != nil && reflect.DeepEqual(current, c.Inputs) && (c.Recorded || c.Status != "inputs_changed") {
+		return true
+	}
+	if c.Recorded {
+		c.fail("stale_receipt", "recorded inputs differ from current inputs", "stale")
+	} else {
+		c.fail("inputs_changed", "verification inputs changed during the run", "stale")
+	}
+	return false
 }
 
 func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
@@ -650,38 +652,24 @@ func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
 		c.fail("stale_receipt", "inputs changed during the recorded check", "stale")
 		return
 	}
+	if !p.recheckInputs(root) {
+		return
+	}
+	c.Freshness, c.Eligibility = "fresh", prior.Eligibility
 	if !p.target.IsPlatformSpecific() {
 		p.statusMulti(root, prior)
 		return
 	}
-	err = withVerificationPlatform(c.Platform, func() {
-		current, pkg, _, err := p.collect(root)
-		if pkg != "" {
-			c.Package = pkg
-		}
-		if err != nil {
-			c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
+	if prior.Status == "model_proved" {
+		if prior.Freshness != "fresh" || !c.hasProof() {
+			c.fail("invalid_receipt", "receipt lacks a complete proof report for these inputs", "unknown")
 			return
 		}
-		if !reflect.DeepEqual(current, prior.Inputs) || pkg != prior.Package {
-			c.fail("stale_receipt", "recorded inputs differ from current inputs", "stale")
+		if err := p.replayReport(); err != nil {
+			c.fail("invalid_receipt", relativeDiagnostic(root, err.Error()), "unknown")
 			return
 		}
-		c.Freshness, c.Eligibility = "fresh", prior.Eligibility
-		if prior.Status == "model_proved" {
-			if prior.Freshness != "fresh" || !c.hasProof() {
-				c.fail("invalid_receipt", "receipt lacks a complete proof report for these inputs", "unknown")
-				return
-			}
-			if err := p.replayReport(); err != nil {
-				c.fail("invalid_receipt", relativeDiagnostic(root, err.Error()), "unknown")
-				return
-			}
-			c.Translation, c.Property = "translation_validated", "model_proved"
-		}
-	})
-	if err != nil {
-		c.fail("platform_error", err.Error(), "unknown")
+		c.Translation, c.Property = "translation_validated", "model_proved"
 	}
 }
 
@@ -690,8 +678,8 @@ func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
 // every module (including helpers and Audit) even if someone recomputes the
 // receipt's internal digests. It cannot authenticate the original Lean run.
 func (p plannedCheck) replayReport() error {
-	var a request
-	if err := a.parse(p.checkArgs()); err != nil {
+	a, err := p.checkRequest()
+	if err != nil {
 		return err
 	}
 	var recorded map[string]json.RawMessage
@@ -750,25 +738,6 @@ func hashOpenedFile(open func(string) (*os.File, error), stat func(string) (os.F
 		return "", err
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
-}
-
-func withVerificationPlatform(platform string, fn func()) error {
-	goos, goarch, ok := strings.Cut(platform, "/")
-	if !ok || goos == "" || goarch == "" {
-		return fmt.Errorf("invalid platform %q", platform)
-	}
-	for _, env := range []struct{ key, value string }{{"GOOS", goos}, {"GOARCH", goarch}} {
-		if old, ok := os.LookupEnv(env.key); ok {
-			defer os.Setenv(env.key, old)
-		} else {
-			defer os.Unsetenv(env.key)
-		}
-		if err := os.Setenv(env.key, env.value); err != nil {
-			return err
-		}
-	}
-	fn()
-	return nil
 }
 
 func openReceipts(root string, create bool) (*os.Root, error) {
