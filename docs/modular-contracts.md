@@ -150,3 +150,12 @@ Run the fixture and declaration checks with
 [DiscoverCalls](../internal/modcontract/inventory.go) examines source and SSA in the selected caller packages, including functions without declarations. Exported targets have a boundary outside this scope. A test variant contributes additional callers only when requested. Lexical paths explain diagnostics. They never provide assumptions for proofs.
 
 [Reconcile](../internal/modcontract/reconcile.go) repeats discovery and maps physical call positions to ordered checks in freshly extracted scalar programs. It retains local site numbers and distinct expansion paths. The quota fixture has nine direct sites and a tenth occurrence through Guarded calling Left. Missing sites, unsupported signatures, changed selections and discovery gaps prevent a complete coverage result. This is a structural check. Verification still requires independent program regeneration and proof of each reached obligation.
+
+## Implementation checks
+
+[Implementations](../internal/condition/implementation.go) loads the selected build, validates both forms and removes only the reviewed specification guards from its private typed syntax before SSA. This matters because Go's SSA library can retain the constant-false branch. No production file is rewritten.
+
+The scalar pilot admits acyclic, single-result, total programs with no implicit model assumptions. It refuses unsupported operations. Totality comes from the checked fragment restriction. The explicit safety roots evaluate each admitted predicate against itself, without assuming its truth. Requires safety has no input premises. Ensures uses the actual returned expression and the original input slots. A precondition-only declaration still gets a completion root. The verifier refuses partial programs before generating these roots.
+
+[Domain checks](../internal/condition/domain.go) disclose witnesses, exhaustive emptiness or an inconclusive search. A proved implication with an empty domain gives no useful coverage. Run the [experimental Lean audit](../internal/modaudit/audit_modular.go) with
+`VERGO_L3=1 go test ./internal/modaudit`. It regenerates the plan, then checks distinct claims in dependency order. It cannot issue a production receipt.
