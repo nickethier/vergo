@@ -181,6 +181,9 @@ func copyExample(t *testing.T, src string) string {
 		if err != nil {
 			return err
 		}
+		if info.IsDir() && info.Name() == ".vergo" {
+			return filepath.SkipDir
+		}
 		target := filepath.Join(dst, rel)
 		if info.IsDir() {
 			return os.MkdirAll(target, 0o755)
