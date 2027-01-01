@@ -12,6 +12,7 @@ import (
 )
 
 func TestContractStatus(t *testing.T) {
+	t.Setenv("GOWORK", "") // Resolve pkg/contract through the repository workspace.
 	const pattern = "../../internal/condition/testdata/summary"
 	args := []string{"status", "--contracts", "--json", pattern, "--tests", "--tags", "demo,fast", "--platform", "linux/amd64"}
 	var out bytes.Buffer

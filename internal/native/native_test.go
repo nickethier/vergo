@@ -54,7 +54,7 @@ func TestCorpus(t *testing.T) {
 	if err := p.Validate(scalar, nil, nil, "."); err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]engine.Status{"RuleInverse": engine.Candidate, "RuleInverse64": engine.Candidate, "RuleFlip": engine.Candidate, "RuleGuarded": engine.Unsupported, "RuleMax": engine.Unsupported, "RuleOverflow": engine.Witness}
+	expected := map[string]engine.Status{"RuleInverse": engine.Candidate, "RuleInverse64": engine.Candidate, "RuleFlip": engine.Candidate, "RuleGuarded": engine.Candidate, "RuleMax": engine.Candidate, "RuleOverflow": engine.Witness}
 	for _, root := range p.Roots() {
 		id := root.Origin.Program
 		name := id[strings.LastIndexByte(id, '.')+1:]
@@ -163,7 +163,7 @@ func TestScope(t *testing.T) {
 	s.Nodes = append(s.Nodes, logic.Node{Op: logic.Const, Sort: logic.Bool, Value: 1}, logic.Node{Op: logic.Eq, Sort: logic.Bool, Args: []uint32{0, 2}})
 	s.Assumptions = []uint32{0}
 	s.Conclusion = 3
-	exercise(t, request("conditional", goal(t, s)), engine.Unknown)
+	exercise(t, request("conditional", goal(t, s)), engine.Candidate)
 }
 
 func TestLongChain(t *testing.T) {

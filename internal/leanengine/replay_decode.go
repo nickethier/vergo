@@ -22,8 +22,12 @@ func decodeReplay(ctx context.Context, o *logic.Obligation, wire []byte) ([]repl
 	const id = version + 4
 	const count = id + len(logic.ID{})
 	be := binary.BigEndian
-	if len(wire) < certfmt.HeaderSize || string(wire[:version]) != certfmt.Domain || be.Uint32(wire[version:]) != certfmt.Version {
+	if len(wire) < certfmt.HeaderSize || string(wire[:version]) != certfmt.Domain {
 		return nil, fmt.Errorf("%w: certificate header", ErrReplay)
+	}
+	v := be.Uint32(wire[version:])
+	if v != certfmt.Version && v != certfmt.ExtendedVersion {
+		return nil, fmt.Errorf("%w: certificate version", ErrReplay)
 	}
 	if o == nil || logic.ID(wire[id:count]) != o.ID() {
 		return nil, fmt.Errorf("%w: wrong obligation", ErrReplay)
@@ -40,6 +44,7 @@ func decodeReplay(ctx context.Context, o *logic.Obligation, wire []byte) ([]repl
 	if len(s.Nodes) == 0 {
 		return nil, fmt.Errorf("%w: missing goal", ErrReplay)
 	}
+	var extended bool
 	steps := make([]replayStep, n)
 	for i := range steps {
 		if err := ctx.Err(); err != nil {
@@ -51,7 +56,11 @@ func decodeReplay(ctx context.Context, o *logic.Obligation, wire []byte) ([]repl
 		p := &steps[i]
 		p.Tag, p.A = body[0], be.Uint32(body[1:])
 		body = body[5:]
-		if p.Tag == certfmt.Trans || p.Tag == certfmt.EqTrue {
+		if p.Tag >= certfmt.Identity {
+			extended = true
+		}
+		switch p.Tag {
+		case certfmt.Trans, certfmt.EqTrue, certfmt.Congr, certfmt.Fold:
 			if len(body) < 4 {
 				return nil, fmt.Errorf("%w: truncated operand at step %d", ErrReplay, i)
 			}
@@ -61,6 +70,9 @@ func decodeReplay(ctx context.Context, o *logic.Obligation, wire []byte) ([]repl
 		if !p.reconstruct(s, steps[:i]) {
 			return nil, fmt.Errorf("%w: rule %d at step %d", ErrReplay, p.Tag, i)
 		}
+	}
+	if extended != (v == certfmt.ExtendedVersion) {
+		return nil, fmt.Errorf("%w: inconsistent certificate version", ErrReplay)
 	}
 	if len(body) != 0 {
 		return nil, fmt.Errorf("%w: trailing bytes", ErrReplay)
@@ -82,6 +94,8 @@ func decodeReplay(ctx context.Context, o *logic.Obligation, wire []byte) ([]repl
 		}
 		p := steps[i]
 		switch p.Tag {
+		case certfmt.Congr:
+			live[i-1] = true
 		case certfmt.Symm:
 			live[p.A] = true
 		case certfmt.Trans:
@@ -140,6 +154,59 @@ func (p *replayStep) reconstruct(s logic.Spec, prior []replayStep) bool {
 			return false
 		}
 		p.Left, p.Right = a, sum.Args[0]
+	case certfmt.Identity:
+		if a >= uint32(len(nodes)) {
+			return false
+		}
+		n := nodes[a]
+		if n.Op != logic.Add && n.Op != logic.Sub {
+			return false
+		}
+		zero := func(i uint32) bool { return nodes[i].Op == logic.Const && nodes[i].Value == 0 }
+		switch {
+		case zero(n.Args[1]):
+			p.Left, p.Right = a, n.Args[0]
+		case n.Op == logic.Add && zero(n.Args[0]):
+			p.Left, p.Right = a, n.Args[1]
+		default:
+			return false
+		}
+	case certfmt.Fold:
+		if a >= uint32(len(nodes)) || b >= uint32(len(nodes)) || !literalFold(nodes, nodes[a], nodes[b]) {
+			return false
+		}
+		p.Left, p.Right = a, b
+	case certfmt.HypEq:
+		if a >= uint32(len(s.Assumptions)) {
+			return false
+		}
+		h := nodes[s.Assumptions[a]]
+		if h.Op != logic.Eq {
+			return false
+		}
+		p.Left, p.Right = h.Args[0], h.Args[1]
+	case certfmt.Congr:
+		if a >= uint32(len(nodes)) || b >= uint32(len(nodes)) || len(prior) == 0 {
+			return false
+		}
+		x, y := nodes[a], nodes[b]
+		h := prior[len(prior)-1]
+		if h.Holds || x.Op != y.Op || x.Sort != y.Sort || x.Value != y.Value || len(x.Args) != len(y.Args) {
+			return false
+		}
+		changed := 0
+		for i, u := range x.Args {
+			if u != y.Args[i] {
+				if u != h.Left || y.Args[i] != h.Right {
+					return false
+				}
+				changed++
+			}
+		}
+		if changed != 1 {
+			return false
+		}
+		p.Left, p.Right = a, b
 	case certfmt.EqTrue:
 		if a >= uint32(len(nodes)) || nodes[a].Op != logic.Eq || !eq(b) {
 			return false
@@ -153,4 +220,47 @@ func (p *replayStep) reconstruct(s logic.Spec, prior []replayStep) bool {
 		return false
 	}
 	return true
+}
+
+// Only a single v1 operation on immediate literals may reduce by
+// definitional equality. Check every child, including the unselected arm.
+func literalFold(nodes []logic.Node, n, result logic.Node) bool {
+	if result.Op != logic.Const || n.Sort != result.Sort {
+		return false
+	}
+	var args [3]uint64
+	for i, j := range n.Args {
+		child := nodes[j]
+		if child.Op != logic.Const || (child.Sort != logic.Bool && child.Sort != logic.BV8 && child.Sort != logic.BV64) {
+			return false
+		}
+		args[i] = child.Value
+	}
+	x, y := args[0], args[1]
+	v := result.Value
+	switch n.Op {
+	case logic.Add, logic.Sub:
+		sum := x + y
+		if n.Op == logic.Sub {
+			sum = x - y
+		}
+		if n.Sort == logic.BV8 {
+			sum = uint64(uint8(sum))
+		}
+		return v == sum
+	case logic.Eq:
+		return (v == 1) == (x == y)
+	case logic.Lt:
+		return (v == 1) == (x < y)
+	case logic.Le:
+		return (v == 1) == (x <= y)
+	case logic.Not:
+		return v != x
+	case logic.Ite:
+		if x == 1 {
+			return v == y
+		}
+		return v == args[2]
+	}
+	return false
 }

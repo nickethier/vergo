@@ -51,6 +51,7 @@ var agentFiles = []string{"AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md"}
 var (
 	leanRelease            = lean.ReleaseFor
 	quintRelease           = release.For
+	gointRelease           = release.GointFor
 	setupStdin   io.Reader = os.Stdin
 	setupStderr  io.Writer = os.Stderr
 	// setupLibraries are what most rules with loops need, and what the rules of
@@ -61,6 +62,8 @@ var (
 type setupReport struct {
 	Lean  *setupLean  `json:"lean,omitempty"`
 	Quint *setupQuint `json:"quint,omitempty"`
+	// Goint comes along with Quint.
+	Goint *setupGoint `json:"goint,omitempty"`
 	// Library is left out if Lean is, or if nobody wants the library.
 	Library *setupLibrary `json:"proof_library,omitempty"`
 	Files   []setupFile   `json:"files,omitempty"`
@@ -89,6 +92,11 @@ type setupQuint struct {
 	EvaluatorURL string `json:"evaluator_url,omitempty"`
 
 	release release.Release
+}
+
+type setupGoint struct {
+	setupTool
+	release release.Goint
 }
 
 // setupLibrary is Vergo's proof library, which Lean compiles once for each
@@ -143,6 +151,9 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 		if err := planQuint(&report); err != nil {
 			return nil, "", err
 		}
+		if err := planGoint(&report); err != nil {
+			return nil, "", err
+		}
 	}
 	var root *os.Root
 	if *withGuide {
@@ -173,11 +184,12 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 
 	installLean := report.Lean != nil && report.Lean.Status == "planned"
 	installQuint := report.Quint != nil && report.Quint.Status == "planned"
+	installGoint := report.Goint != nil && report.Goint.Status == "planned"
 	buildLibrary := report.Library != nil && report.Library.Status == "planned"
-	if !installLean && !installQuint && !buildLibrary && len(report.Files) == 0 {
+	if !installLean && !installQuint && !installGoint && !buildLibrary && len(report.Files) == 0 {
 		return report, report.summary(), nil
 	}
-	if !yes && !installLean && !installQuint && len(report.Files) == 0 && (asJSON || !isTerminal(setupStdin)) {
+	if !yes && !installLean && !installQuint && !installGoint && len(report.Files) == 0 && (asJSON || !isTerminal(setupStdin)) {
 		// Everything else is in place, and vergo verify builds the library too, so
 		// this is no reason to fail.
 		report.Library.Status = "missing"
@@ -216,6 +228,11 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	if installQuint {
 		if err := report.Quint.install(); err != nil {
 			return report, report.doneLines(), moduleError("quint_install_failed", err)
+		}
+	}
+	if installGoint {
+		if err := report.Goint.install(); err != nil {
+			return report, report.doneLines(), moduleError("goint_install_failed", err)
 		}
 	}
 	// The library is last, because everything works without it.
@@ -407,6 +424,52 @@ func (q *setupQuint) install() error {
 	})
 	if err == nil {
 		q.Status = "installed"
+	}
+	return err
+}
+
+// planGoint finds a goint that Vergo can already use, or the release to install.
+func planGoint(report *setupReport) error {
+	dir, err := quint.BundledGoint()
+	if err != nil {
+		return moduleError("setup_failed", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	g, err := quint.ResolveGoint()
+	if err == nil {
+		if _, err = g.Version(ctx); err == nil {
+			report.Goint = &setupGoint{setupTool: setupTool{Version: quint.GointVersion, Status: "present", Path: g.Bin}}
+			return nil
+		}
+	}
+	if override := os.Getenv("VERGO_GOINT_BIN"); override != "" {
+		return moduleError("goint_install_failed", fmt.Errorf("VERGO_GOINT_BIN selects %s, which does not work. Unset it and run vergo setup -quint again: %w", override, err))
+	}
+	if _, statErr := os.Lstat(dir); statErr == nil {
+		return moduleError("goint_install_failed", fmt.Errorf("Vergo's own goint in %s does not work. Remove that directory and run vergo setup -quint again: %w", dir, err))
+	} else if !os.IsNotExist(statErr) {
+		return moduleError("setup_failed", statErr)
+	}
+	// What is on PATH, if anything, is another version. Vergo prefers its own.
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	r, ok := gointRelease(platform)
+	if !ok {
+		return moduleError("unsupported_platform", fmt.Errorf("vergo setup cannot install goint on %s. Install it yourself with go install github.com/ymmt2005/goint/cmd/goint@v%s and put it on PATH", platform, quint.GointVersion))
+	}
+	report.Goint = &setupGoint{release: r, setupTool: setupTool{
+		Version: quint.GointVersion, Status: "planned", Path: quint.BundledGointRunner(dir).Bin,
+		URL: r.URL, DownloadBytes: r.Size, DiskBytes: r.Unpacked, dir: dir,
+	}}
+	return nil
+}
+
+func (g *setupGoint) install() error {
+	err := g.download("goint", func(ctx context.Context, progress func(int64)) error {
+		return g.release.Install(ctx, g.dir, progress)
+	})
+	if err == nil {
+		g.Status = "installed"
 	}
 	return err
 }
@@ -618,6 +681,12 @@ func (r *setupReport) plan() string {
 		fmt.Fprintln(&out, "    Vergo checks both files against a known SHA-256 before it runs them.")
 		fmt.Fprintln(&out, "    Only Vergo uses it. Your PATH and ~/.quint do not change.")
 	}
+	if g := r.Goint; g != nil && g.Status == "planned" {
+		fmt.Fprintf(&out, "\n  Install goint %s, which Vergo uses to try every run of a model up to a bound\n", g.Version)
+		fmt.Fprintf(&out, "    Download  %s from %s\n", megabytes(g.DownloadBytes), g.URL)
+		fmt.Fprintf(&out, "    Into      %s (%s on disk)\n", g.dir, megabytes(g.DiskBytes))
+		fmt.Fprintln(&out, "    Vergo checks it against a known SHA-256 before it unpacks it. Only Vergo uses it.")
+	}
 	if len(r.Files) != 0 {
 		fmt.Fprintln(&out, "\n  Tell coding agents how to work with your rules")
 	}
@@ -676,6 +745,9 @@ func (r *setupReport) doneLines() string {
 	}
 	if r.Quint != nil {
 		line("Quint", r.Quint.setupTool)
+	}
+	if r.Goint != nil {
+		line("goint", r.Goint.setupTool)
 	}
 	return out
 }

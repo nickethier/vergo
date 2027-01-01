@@ -11,7 +11,7 @@ import (
 
 const everydayHelp = `Vergo checks that your Go code follows a rule for every input.
 
-Rules written in Go. Only proofs need Lean.
+Rules written in Go. Standard proofs use Lean.
   vergo scan                       find functions worth a rule and suggest one for each
   vergo rules                      list the RuleXxx functions in your _test.go files
   vergo try                        look for inputs that break them, also in code that
@@ -55,7 +55,10 @@ Work on a Quint model and the test that connects it
   vergo hunt -target ID [-time 10m]            search longer for bugs that verify misses
   vergo shrink -target ID FILE                 find fewer steps that fail the same way
   vergo regress add|list|check -target ID      keep reviewed traces as regression tests
-  vergo temporal -spec FILE -property NAME     look into temporal properties with TLC
+  vergo temporal -spec FILE -property NAME     look into temporal properties
+
+Check scalar Go rules with an explicit policy
+  vergo prove -policy native                  check scalar certificates in Go
 
 Work on one function without vergo.yaml
   vergo extract                                write the intermediate form as JSON

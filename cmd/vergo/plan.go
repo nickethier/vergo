@@ -7,10 +7,11 @@ import (
 	"strings"
 
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // quintPlan is the resolved contract used by plan, execution and receipt
-// validation. MaxSteps applies to simulation and BMCMaxSteps to Apalache.
+// validation. MaxSteps applies to simulation and BMCMaxSteps to the bounded check.
 type quintPlan struct {
 	Spec            string   `json:"spec"`
 	Module          string   `json:"module,omitempty"`
@@ -20,6 +21,7 @@ type quintPlan struct {
 	Samples         int      `json:"samples,omitempty"`
 	MaxSteps        int      `json:"max_steps,omitempty"`
 	BMCMaxSteps     int      `json:"bmc_max_steps,omitempty"`
+	BMCBackend      string   `json:"bmc_backend,omitempty"`
 	BMCObservations []string `json:"bmc_observations,omitempty"`
 	Seed            string   `json:"seed,omitempty"`
 }
@@ -35,6 +37,7 @@ func (p *plannedCheck) quintPlan() quintPlan {
 		// Both modes accept a shared max_steps. In bmc mode the manifest
 		// rejects simultaneous bounds. In both mode the BMC override wins.
 		q.BMCMaxSteps = cmp.Or(t.BMCMaxSteps, t.MaxSteps, defaultBMCSteps)
+		q.BMCBackend = cmp.Or(t.BMCBackend, quint.BackendGoint)
 		q.BMCObservations = t.BMCObservations
 	}
 	return q
@@ -96,14 +99,18 @@ func renderPlan(checks []plannedCheck) (planReport, string) {
 				entry.Assumptions = append(entry.Assumptions, "Simulation samples executions. Each configured observation must be reached independently.")
 			}
 			if q.BMCMaxSteps > 0 {
-				entry.Assumptions = append(entry.Assumptions, "Apalache checks the invariant only through the configured depth.")
+				engine := "goint visits every state and"
+				if q.BMCBackend == quint.BackendApalache {
+					engine = "Apalache"
+				}
+				entry.Assumptions = append(entry.Assumptions, engine+" checks the invariant only through the configured depth.")
 			}
 			fmt.Fprintf(&out, " %s module=%s invariant=%s mode=%s", q.Spec, cmp.Or(q.Module, "<default>"), q.Invariant, q.Mode)
 			if q.Samples > 0 {
 				fmt.Fprintf(&out, " samples=%d max_steps=%d seed=%s observations=%v", q.Samples, q.MaxSteps, cmp.Or(q.Seed, "<random>"), q.Observations)
 			}
 			if q.BMCMaxSteps > 0 {
-				fmt.Fprintf(&out, " bmc_max_steps=%d", q.BMCMaxSteps)
+				fmt.Fprintf(&out, " bmc_max_steps=%d bmc_backend=%s", q.BMCMaxSteps, q.BMCBackend)
 				if len(q.BMCObservations) > 0 {
 					fmt.Fprintf(&out, " bmc_observations=%v", q.BMCObservations)
 					entry.Assumptions = append(entry.Assumptions, "Each BMC observation requires an independent reachability witness within the same safety bound.")

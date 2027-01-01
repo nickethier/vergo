@@ -17,8 +17,9 @@ import (
 const modelUsage = `vergo model <sim|verify> -spec FILE -invariant INV
 vergo model add [NAME...] [-dir DIR]
   sim    [-module M] -invariant INV [-observe a,b] [-samples N] [-max-steps K] [-seed S] [--json]
-  verify [-module M] -invariant INV [-max-steps K] [--json]
-Checks a model on its own, without vergo.yaml. sim tries random runs. verify tries every run of up to K steps and needs Java 21.
+  verify [-module M] -invariant INV [-max-steps K] [-backend goint|apalache] [--json]
+Checks a model on its own, without vergo.yaml. sim tries random runs. verify tries every run of up to K steps.
+verify uses goint, which visits each state. Apalache can also check a model that chooses from a set without an end, such as Int. It is slower and needs Java 21.
 If the invariant is false in some state, both print the steps that lead there and save them in .vergo/failures/.
 With --json, both print a report.
 add copies ready-made parts for a model, such as a network that loses messages. Without a name, it lists them.`
@@ -53,6 +54,7 @@ func runModel(args []string, w io.Writer) error {
 	var samples int
 	var seed string
 	var goals []string
+	var backend string
 	if sim {
 		steps = defaultSimSteps
 		f.IntVar(&samples, "samples", defaultSamples, "maximum number of samples")
@@ -67,6 +69,8 @@ func runModel(args []string, w io.Writer) error {
 			}
 			return nil
 		})
+	} else {
+		f.StringVar(&backend, "backend", quint.BackendGoint, "goint or apalache")
 	}
 	f.IntVar(&steps, "max-steps", steps, "maximum number of steps")
 	if err := f.Parse(args[1:]); err != nil {
@@ -84,6 +88,9 @@ func runModel(args []string, w io.Writer) error {
 	if strings.TrimSpace(*invariant) == "" {
 		return errors.New("-invariant INV is required")
 	}
+	if !sim && backend != quint.BackendGoint && backend != quint.BackendApalache {
+		return errors.New("-backend must be goint or apalache")
+	}
 	if steps <= 0 || (sim && samples <= 0) {
 		return errors.New("-max-steps and -samples (sim only) must be positive")
 	}
@@ -92,7 +99,7 @@ func runModel(args []string, w io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), multiEngineTimeout)
 	defer cancel()
 	tier := "checked_bounded"
-	trust := "Bounded symbolic check up to max_steps; not an unbounded proof or a Go conformance check."
+	trust := "Bounded check up to max_steps; not an unbounded proof or a Go conformance check."
 	domain := map[string]any{"max_steps": steps}
 	receipt := map[string]any{
 		"version": 1, "action": "model_" + args[0], "status": "error",
@@ -116,6 +123,14 @@ func runModel(args []string, w io.Writer) error {
 			return err
 		}
 		receipt["engine"] = "quint " + ver
+		var bounded quint.BoundedChecker
+		if !sim {
+			var gointVersion string
+			if bounded, gointVersion, _, err = resolveBounded(backend, runner); err != nil {
+				return err
+			}
+			receipt["backend"] = strings.TrimSpace(backend + " " + gointVersion)
+		}
 		before, beforeFiles, err := quint.SpecClosureSHA256(*spec)
 		if err != nil {
 			return fmt.Errorf("hash Quint spec: %w", err)
@@ -141,11 +156,14 @@ func runModel(args []string, w io.Writer) error {
 				}
 			}
 		} else {
-			result, err := runner.VerifyBMC(ctx, quint.BMCOpts{Spec: *spec, Main: *module, Invariant: *invariant, MaxSteps: steps})
+			result, err := bounded.VerifyBMC(ctx, quint.BMCOpts{Spec: *spec, Main: *module, Invariant: *invariant, MaxSteps: steps})
 			if err != nil {
 				checkErr = err
 			} else {
 				status, failure = result.Status, result.Failure
+				if status == "checked_bounded" && result.Stuck {
+					status, checkErr = "vacuous_spec", errors.New(quint.StuckModel)
+				}
 			}
 		}
 		after, _, err := quint.SpecClosureSHA256(*spec)

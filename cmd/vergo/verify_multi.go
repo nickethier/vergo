@@ -197,6 +197,25 @@ func resolveQuint() (*quint.Runner, string, string, error) {
 	return runner, version, "", nil
 }
 
+// resolveBounded finds the engine for bounded checks. The version is empty for
+// Apalache, which Quint brings along.
+func resolveBounded(backend string, r *quint.Runner) (quint.BoundedChecker, string, string, error) {
+	if backend == quint.BackendApalache {
+		return r, "", "", nil
+	}
+	g, err := quint.ResolveGoint()
+	if err != nil {
+		return nil, "", "tool_missing", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	version, err := g.Version(ctx)
+	if err != nil {
+		return nil, "", "toolchain_error", err
+	}
+	return g, version, "", nil
+}
+
 // outsideModule is the error for an import that other checkouts may not have.
 type outsideModule struct{ file string }
 
@@ -251,6 +270,7 @@ type quintReport struct {
 	Invariant       string                `json:"invariant"`
 	Seed            string                `json:"seed,omitempty"`
 	QuintVersion    string                `json:"quint_version"`
+	GointVersion    string                `json:"goint_version,omitempty"`
 	SpecSHA256      string                `json:"spec_sha256"`
 	Simulation      *quintSimulation      `json:"simulation,omitempty"`
 	Observations    []quintObservation    `json:"observations,omitempty"`
@@ -274,30 +294,45 @@ type quintObservation struct {
 
 type quintBMC struct {
 	Status     string `json:"status"`
+	Backend    string `json:"backend"`
 	MaxSteps   int    `json:"max_steps"`
 	DurationMS int64  `json:"duration_ms"`
 }
 
-func (p *plannedCheck) collectQuint(root string) (*verificationInputs, *quint.Runner, string, error) {
+// quintEngines has the programs for one target. Bounded is nil if it has no
+// bounded check.
+type quintEngines struct {
+	*quint.Runner
+	bounded quint.BoundedChecker
+}
+
+func (p *plannedCheck) collectQuint(root string) (*verificationInputs, *quintEngines, string, error) {
 	runner, version, code, err := resolveQuint()
 	if err != nil {
 		return nil, nil, code, err
+	}
+	engines, gointVersion := &quintEngines{Runner: runner}, ""
+	if t := p.quintPlan(); t.BMCMaxSteps > 0 {
+		engines.bounded, gointVersion, code, err = resolveBounded(t.BMCBackend, runner)
+		if err != nil {
+			return nil, nil, code, err
+		}
 	}
 	in, code, err := p.baseInputs()
 	if err != nil {
 		return nil, nil, code, err
 	}
-	in.QuintVersion = version
+	in.QuintVersion, in.GointVersion = version, gointVersion
 	in.SpecSHA256, in.Files, err = specClosureFiles(root, p.target.Spec)
 	if err != nil {
 		return nil, nil, "input_error", fmt.Errorf("read %s: %w", p.target.Spec, err)
 	}
-	return in, runner, "", nil
+	return in, engines, "", nil
 }
 
 func (p *plannedCheck) runQuint(root string) {
 	c := &p.check
-	in, runner, code, err := p.collectQuint(root)
+	in, engines, code, err := p.collectQuint(root)
 	if err != nil {
 		c.fail(code, relativeDiagnostic(root, err.Error()), "unknown")
 		return
@@ -308,9 +343,9 @@ func (p *plannedCheck) runQuint(root string) {
 	t := p.quintPlan()
 	rep := quintReport{
 		Domain: "quint_specification", Mode: t.Mode, Module: t.Module, Invariant: t.Invariant,
-		QuintVersion: in.QuintVersion, SpecSHA256: in.SpecSHA256,
+		QuintVersion: in.QuintVersion, GointVersion: in.GointVersion, SpecSHA256: in.SpecSHA256,
 	}
-	status, message := p.execQuint(ctx, runner, root, t, &rep)
+	status, message := p.execQuint(ctx, engines, root, t, &rep)
 	in.ArtifactsSHA256 = witnessDigest(rep.BMCObservations)
 	rep.Status = status
 	rep.TrustBoundary = quintTrustBoundary(t.Mode, &rep)
@@ -328,7 +363,7 @@ func (p *plannedCheck) runQuint(root string) {
 
 // execQuint runs the configured Quint checks and returns the outcome status:
 // simulated, checked_bounded, refuted, vacuous_spec, quint_error or timeout.
-func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root string, t quintPlan, rep *quintReport) (string, string) {
+func (p *plannedCheck) execQuint(ctx context.Context, r *quintEngines, root string, t quintPlan, rep *quintReport) (string, string) {
 	spec := filepath.Join(root, filepath.FromSlash(t.Spec))
 	refuted := func(msg string, failure *quint.ModelFailure) (string, string) {
 		var err error
@@ -390,15 +425,18 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 	if t.BMCMaxSteps > 0 {
 		steps := t.BMCMaxSteps
 		opts := quint.BMCOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, MaxSteps: steps, RequireSelectors: len(t.BMCObservations) > 0}
-		bmc, err := r.VerifyBMC(ctx, opts)
+		bmc, err := r.bounded.VerifyBMC(ctx, opts)
 		if err != nil {
 			return fail(err)
 		}
-		rep.BMC = &quintBMC{bmc.Status, steps, bmc.Duration.Milliseconds()}
+		rep.BMC = &quintBMC{bmc.Status, t.BMCBackend, steps, bmc.Duration.Milliseconds()}
 		if bmc.Status != "checked_bounded" {
 			return refuted(invariantAdvice(t.Invariant), bmc.Failure)
 		}
-		if err := p.searchWitnesses(ctx, r, root, opts, t.BMCObservations, rep); err != nil {
+		if bmc.Stuck {
+			return "vacuous_spec", quint.StuckModel
+		}
+		if err := p.searchWitnesses(ctx, r.bounded, t.BMCBackend, root, opts, t.BMCObservations, rep); err != nil {
 			return fail(err)
 		}
 		var missed []string
@@ -451,7 +489,7 @@ func (p *plannedCheck) validQuintReport() bool {
 	var rep quintReport
 	if c.Inputs == nil || !c.Completed || conformance.DecodeGenerated(c.Report, &rep) != nil ||
 		rep.Status != c.Status || rep.Mode != t.Mode || rep.Counterexample != nil || rep.Module != t.Module || rep.Invariant != t.Invariant ||
-		rep.QuintVersion != c.Inputs.QuintVersion || rep.SpecSHA256 == "" || rep.SpecSHA256 != c.Inputs.SpecSHA256 ||
+		rep.QuintVersion != c.Inputs.QuintVersion || rep.GointVersion != c.Inputs.GointVersion || rep.SpecSHA256 == "" || rep.SpecSHA256 != c.Inputs.SpecSHA256 ||
 		rep.Domain != "quint_specification" || rep.TrustBoundary != quintTrustBoundary(rep.Mode, &rep) {
 		return false
 	}
@@ -466,7 +504,10 @@ func (p *plannedCheck) validQuintReport() bool {
 			return false
 		}
 	}
-	if bmc := rep.BMC; bmc != nil && (bmc.Status != "checked_bounded" ||
+	if (rep.GointVersion != "") != (t.BMCBackend == quint.BackendGoint) {
+		return false
+	}
+	if bmc := rep.BMC; bmc != nil && (bmc.Status != "checked_bounded" || bmc.Backend != t.BMCBackend ||
 		bmc.MaxSteps != t.BMCMaxSteps) {
 		return false
 	}

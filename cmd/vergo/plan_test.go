@@ -45,10 +45,10 @@ targets:
 
 	// A receipt computed with the old default bound must not validate.
 	p := plannedCheck{target: manifest.Target{Mode: "bmc", BMCMaxSteps: 23, Invariant: "ok"}, check: verificationCheck{
-		Status: "checked_bounded", Completed: true, Inputs: &verificationInputs{QuintVersion: "0.35.0", SpecSHA256: "a"},
+		Status: "checked_bounded", Completed: true, Inputs: &verificationInputs{QuintVersion: "0.35.0", GointVersion: "0.4.0", SpecSHA256: "a"},
 	}}
 	for _, n := range []int{5, 23} {
-		rep := quintReport{Domain: "quint_specification", Status: "checked_bounded", Mode: "bmc", Invariant: "ok", SpecSHA256: "a", QuintVersion: "0.35.0", BMC: &quintBMC{Status: "checked_bounded", MaxSteps: n}}
+		rep := quintReport{Domain: "quint_specification", Status: "checked_bounded", Mode: "bmc", Invariant: "ok", SpecSHA256: "a", QuintVersion: "0.35.0", GointVersion: "0.4.0", BMC: &quintBMC{Status: "checked_bounded", Backend: "goint", MaxSteps: n}}
 		rep.TrustBoundary = quintTrustBoundary("bmc", &rep)
 		p.check.Report, _ = json.Marshal(rep)
 		if p.validQuintReport() != (n == 23) {
@@ -184,15 +184,15 @@ func TestPlanBMCObservations(t *testing.T) {
 platforms: [linux/amd64]
 targets:
   - {name: shared, engine: quint, spec: m.qnt, module: m, invariant: ok, mode: bmc, max_steps: 7, bmc_observations: [second]}
-  - {name: split, engine: quint, spec: m.qnt, module: m, invariant: ok, mode: both, max_steps: 64, observations: [first], bmc_max_steps: 9, bmc_observations: [first, second]}
+  - {name: split, engine: quint, spec: m.qnt, module: m, invariant: ok, mode: both, max_steps: 64, observations: [first], bmc_max_steps: 9, bmc_backend: apalache, bmc_observations: [first, second]}
   - {name: legacy, engine: quint, spec: m.qnt, module: m, invariant: ok, mode: both, observations: [first]}
 `)
 	result, human, err := planModule(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(human, "bmc_max_steps=7 bmc_observations=[second]") ||
-		!strings.Contains(human, "observations=[first] bmc_max_steps=9 bmc_observations=[first second]") ||
+	if !strings.Contains(human, "bmc_max_steps=7 bmc_backend=goint bmc_observations=[second]") ||
+		!strings.Contains(human, "observations=[first] bmc_max_steps=9 bmc_backend=apalache bmc_observations=[first second]") ||
 		strings.Count(human, "bmc_observations=") != 2 {
 		t.Fatal(human)
 	}
