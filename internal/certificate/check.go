@@ -33,9 +33,14 @@ func Check(ctx context.Context, expected *logic.Obligation, wire []byte) (Result
 		return Result{}, logic.ErrLimit
 	}
 	body, ok := bytes.CutPrefix(wire, []byte(format.Domain))
-	if !ok || len(wire) < format.HeaderSize || binary.BigEndian.Uint32(body) != format.Version {
+	if !ok || len(wire) < format.HeaderSize {
 		return Result{}, fmt.Errorf("%w: bad header", ErrInvalid)
 	}
+	version := binary.BigEndian.Uint32(body)
+	if version != format.Version && version != format.ExtendedVersion {
+		return Result{}, fmt.Errorf("%w: unknown version", ErrInvalid)
+	}
+	extended := false
 	id := logic.ID(body[4:36])
 	if expected == nil || id != expected.ID() {
 		return Result{}, fmt.Errorf("%w: obligation mismatch", ErrInvalid)
@@ -64,7 +69,13 @@ func Check(ctx context.Context, expected *logic.Obligation, wire []byte) (Result
 		tag, a := body[0], binary.BigEndian.Uint32(body[1:5])
 		body = body[5:]
 		var b uint32
-		if tag == format.Trans || tag == format.EqTrue {
+		if tag >= format.Identity {
+			if version != format.ExtendedVersion {
+				return Result{}, fmt.Errorf("%w: extension in v1", ErrInvalid)
+			}
+			extended = true
+		}
+		if tag == format.Trans || tag == format.EqTrue || tag == format.Fold || tag == format.Congr {
 			if len(body) < 4 {
 				return Result{}, fmt.Errorf("%w: missing operand at step %d", ErrInvalid, i)
 			}
@@ -76,6 +87,9 @@ func Check(ctx context.Context, expected *logic.Obligation, wire []byte) (Result
 			return Result{}, fmt.Errorf("%w: rule %d at step %d", ErrInvalid, tag, i)
 		}
 		facts[i] = f
+	}
+	if !extended && version == format.ExtendedVersion {
+		return Result{}, fmt.Errorf("%w: noncanonical version", ErrInvalid)
 	}
 	if len(body) != 0 {
 		return Result{}, fmt.Errorf("%w: trailing data", ErrInvalid)

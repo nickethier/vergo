@@ -97,6 +97,9 @@ func TestDifferential(t *testing.T) {
 			}
 			elapsed := time.Since(start)
 			examples := readFile(t, filepath.Join(run.Dir, "examples.lean"))
+			if f.module == "State" || f.module == "Withdraw" {
+				checkStorage(t, dir, f, examples)
+			}
 			n := bytes.Count(examples, []byte("example : "))
 			if n != f.observations {
 				t.Fatalf("%d observations, want %d", n, f.observations)
@@ -107,6 +110,7 @@ func TestDifferential(t *testing.T) {
 				t.Fatal("missing or repeated audit")
 			}
 			if f.module == "Sum" || f.module == "Contains" {
+				checkInduction(t, dir, f, src, examples)
 				examples = bytes.Join([][]byte{view, examples}, nil)
 			}
 			program := bytes.Replace(src, audit, append(examples, audit...), 1)

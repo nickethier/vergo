@@ -245,15 +245,26 @@ func RuleB(x uint8) bool {if x < 3 {return true}; _ = 1/x; return true}
 func RuleC(x uint8) bool {println(x);return true}
 func RuleD(x uint8) bool {if x == 0 {panic("bad")}; return true}
 func RuleE(x uint8) bool {return x*x == x}
+func RuleF(x uint8) bool {return x%3 == x}
 `)
 	all, err := core.Rules(dir, nil, ".")
-	if err != nil || len(all.Rules) != 5 {
+	if err != nil || len(all.Rules) != 6 {
 		t.Fatalf("%v %+v", err, all)
 	}
-	for _, bad := range all.Rules[1:] {
-		report := core.RuleReport{Rules: []core.Rule{all.Rules[0], bad}}
+	for _, rule := range all.Rules[1:] {
+		if rule.Name == "RuleE" {
+			o, _, err := InventoryGoal(rule)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := o.Eval([]uint64{2}); err != nil || ok {
+				t.Fatalf("multiplication: %v, %v", ok, err)
+			}
+			continue
+		}
+		report := core.RuleReport{Rules: []core.Rule{all.Rules[0], rule}}
 		if p, err := generate(report, nil); err == nil || p != nil || !strings.Contains(err.Error(), "p_test.go:") {
-			t.Errorf("%s yielded %v %v", bad.Name, p, err)
+			t.Errorf("%s yielded %v %v", rule.Name, p, err)
 		}
 	}
 	if p, err := generate(core.RuleReport{}, nil); p != nil || err == nil {

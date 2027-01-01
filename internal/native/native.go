@@ -13,7 +13,9 @@ import (
 	"github.com/nickethier/vergo/internal/logic"
 )
 
-const Format = "vergo.certificate/v1"
+// Format is the producer/cache namespace. The wire uses v1 for proofs
+// containing only the original rules and v2 when extensions are necessary.
+const Format = "vergo.certificate/v2"
 
 // Runner is stateless. Use engine.Execute to enforce the request deadline.
 type Runner struct{}
@@ -57,6 +59,15 @@ func search(ctx context.Context, r engine.Request) engine.Attempt {
 	if err != nil {
 		return failure(r, err)
 	}
+	if !ok && s.Nodes[s.Conclusion].Op == logic.Eq {
+		// Prefer existing v1 derivations byte for byte. Drop any unfinished
+		// reductions before searching the extended equality graph.
+		p = proof{}
+		ok, err = p.extended(ctx, s)
+		if err != nil {
+			return failure(r, err)
+		}
+	}
 	if ok {
 		a.Artifact = &engine.Artifact{Format: Format, Bytes: p.encode(a.ObligationID)}
 		return a
@@ -77,11 +88,8 @@ func search(ctx context.Context, r engine.Request) engine.Attempt {
 			default:
 				xs[i] = 1
 				if i%2 == pattern%2 {
-					switch t {
-					case logic.BV8:
-						xs[i] = 255
-					case logic.BV64:
-						xs[i] = ^uint64(0)
+					if bits := t.Bits(); bits != 0 {
+						xs[i] = uint64(1)<<bits - 1
 					}
 				}
 			}
@@ -103,20 +111,28 @@ func search(ctx context.Context, r engine.Request) engine.Attempt {
 }
 
 type proof struct {
-	steps []byte
-	count uint32
+	steps         []byte
+	count         uint32
+	usesExtension bool
 }
 
 func (p *proof) encode(id logic.ID) []byte {
 	b := make([]byte, 0, format.HeaderSize+len(p.steps))
 	b = append(b, format.Domain...)
-	b = binary.BigEndian.AppendUint32(b, format.Version)
+	version := uint32(format.Version)
+	if p.usesExtension {
+		version = format.ExtendedVersion
+	}
+	b = binary.BigEndian.AppendUint32(b, version)
 	b = append(b, id[:]...)
 	b = binary.BigEndian.AppendUint32(b, p.count)
 	return append(b, p.steps...)
 }
 
 func (p *proof) emit(tag byte, args ...uint32) uint32 {
+	if tag >= format.Identity {
+		p.usesExtension = true
+	}
 	i := p.count
 	p.count++
 	p.steps = append(p.steps, tag)
