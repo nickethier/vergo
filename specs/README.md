@@ -80,7 +80,7 @@ Run `VERGO_REQUIRE_QUINT=1 go test ./specs`. The small `kit.qnt` harness
 requires a witness where the duplicate goes first. Its invariant checks
 packet identity and payload, plus concrete partition, crash and fencing
 cases. Check it to depth three with
-`quint verify --backend=apalache --invariant=safe --max-steps=3 specs/kit.qnt`.
+`vergo model verify -spec specs/kit.qnt -invariant safe -max-steps 3`.
 These are bounded checks of the harness.
 
 ## Bounded response
@@ -113,12 +113,12 @@ recovery. Check corresponding Go coverage separately when adapting to MBT.
 
 Run `VERGO_REQUIRE_QUINT=1 go test -count=1 -run TestBoundedResponse ./specs`
 for seeded Rust simulations and those three observations. To explore all
-schedules through five steps with Apalache, run from the repository root
+schedules through five steps, run from the repository root
 
 ```sh
-quint verify --backend=apalache --main=service --invariant=timely --max-steps=5 specs/service.qnt
-quint verify --backend=apalache --main=starved --invariant=atMostOnce --max-steps=5 specs/service.qnt
-quint verify --backend=apalache --main=starved --invariant=timely --max-steps=5 specs/service.qnt
+vergo model verify -spec specs/service.qnt -module service -invariant timely -max-steps 5
+vergo model verify -spec specs/service.qnt -module starved -invariant atMostOnce -max-steps 5
+vergo model verify -spec specs/service.qnt -module starved -invariant timely -max-steps 5
 ```
 
 The first two commands should pass. The third should report a violation

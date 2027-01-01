@@ -9,15 +9,32 @@ import (
 
 const domain = "vergo.obligation\x00"
 
+// Choose the smallest language that represents the canonical DAG. Dead
+// operations cannot change identity, but even unused inputs are quantified.
+func versions(s Spec) (uint32, uint32) {
+	for _, t := range s.Inputs {
+		if t > BV64 {
+			return ExtendedVersion, ExtendedVersion
+		}
+	}
+	for _, n := range s.Nodes {
+		if n.Sort > BV64 || n.Op > Ite {
+			return ExtendedVersion, ExtendedVersion
+		}
+	}
+	return LogicVersion, SemanticsVersion
+}
+
 // encode takes a canonical spec. Even with every list at MaxItems, the
-// largest node (ite) uses 14 bytes and the entire v1 encoding fits MaxBytes.
+// largest node (ite) uses 14 bytes and the entire encoding fits MaxBytes.
 func encode(s Spec) []byte {
 	// Reserve at most fourteen bytes per node (ite).
 	b := make([]byte, 0, len(domain)+29+len(s.Inputs)+14*len(s.Nodes)+4*len(s.Assumptions)+len(ID{})*len(s.Dependencies))
 	b = append(b, domain...)
 	put := func(n uint32) { b = binary.BigEndian.AppendUint32(b, n) }
-	put(LogicVersion)
-	put(SemanticsVersion)
+	logic, semantics := versions(s)
+	put(logic)
+	put(semantics)
 	b = append(b, s.Width)
 	put(uint32(len(s.Inputs)))
 	for _, t := range s.Inputs {
@@ -30,10 +47,15 @@ func encode(s Spec) []byte {
 		case Arg:
 			put(uint32(n.Value))
 		case Const:
-			if n.Sort == BV64 {
+			switch n.Sort.Bits() {
+			case 64:
 				b = binary.BigEndian.AppendUint64(b, n.Value)
-			} else {
-				b = append(b, byte(n.Value))
+			case 32:
+				b = binary.BigEndian.AppendUint32(b, uint32(n.Value))
+			case 16:
+				b = binary.BigEndian.AppendUint16(b, uint16(n.Value))
+			default:
+				b = append(b, byte(n.Value)) // Bool or byte
 			}
 		default:
 			for _, a := range n.Args {
@@ -98,10 +120,18 @@ func (d *decoder) node() (Node, error) {
 		n.Value = uint64(d.uint32())
 	case Const:
 		switch n.Sort {
-		case Bool, BV8:
+		case Bool, BV8, I8:
 			n.Value = uint64(d.rest[0])
 			d.rest = d.rest[1:]
-		case BV64:
+		case BV16, I16:
+			if len(d.rest) < 2 {
+				return Node{}, io.ErrUnexpectedEOF
+			}
+			n.Value = uint64(binary.BigEndian.Uint16(d.rest))
+			d.rest = d.rest[2:]
+		case BV32, I32:
+			n.Value = uint64(d.uint32())
+		case BV64, I64:
 			if len(d.rest) < 8 {
 				return Node{}, io.ErrUnexpectedEOF
 			}
@@ -110,9 +140,9 @@ func (d *decoder) node() (Node, error) {
 		default:
 			return Node{}, fmt.Errorf("unknown literal sort %d", n.Sort)
 		}
-	case Not:
+	case Not, BitNot, Convert:
 		arity = 1
-	case Add, Sub, Lt, Le, Eq:
+	case Add, Sub, Lt, Le, Eq, Mul, BitAnd, BitOr, BitXor, BitClear, Shl, Shr, And, Or:
 		arity = 2
 	case Ite:
 		arity = 3
@@ -128,7 +158,7 @@ func (d *decoder) node() (Node, error) {
 	return n, d.err
 }
 
-// Decode accepts only the unique v1 representation of a valid obligation.
+// Decode accepts only the unique versioned representation of a valid obligation.
 // The returned obligation does not retain any reference to wire.
 func Decode(wire []byte) (*Obligation, error) {
 	if len(wire) > MaxBytes {
@@ -142,7 +172,9 @@ func Decode(wire []byte) (*Obligation, error) {
 		return nil, io.ErrUnexpectedEOF
 	}
 	d := decoder{rest: rest}
-	if d.uint32() != LogicVersion || d.uint32() != SemanticsVersion {
+	logic, semantics := d.uint32(), d.uint32()
+	if (logic != LogicVersion || semantics != SemanticsVersion) &&
+		(logic != ExtendedVersion || semantics != ExtendedVersion) {
 		return nil, fmt.Errorf("unsupported obligation version")
 	}
 	s := Spec{Width: d.rest[0]}

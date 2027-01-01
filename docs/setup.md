@@ -46,11 +46,11 @@ Running it again is safe. It does only what is still missing.
 
 On other platforms, install Lean 4.22.0 yourself and put it on `PATH`.
 
-**On a Mac.** Proofs work on Apple silicon and on Intel. [A weekly run](testing-and-ci.md#macos) checks setup, the refund example and the rules benchmark on both. One kind of rule works on Intel only: if code multiplies floating-point numbers and also adds or subtracts them, as in `price - price*rate`, the rule is `blocked` on Apple silicon and other ARM processors. Go can round such a result once instead of twice there, and Vergo does not model that. Intel Macs are slower: on GitHub's, setup takes four to five minutes in total, and a rule that needs most of its time limit on Linux can need a longer `-timeout`. The archives of the [releases](https://github.com/nickethier/vergo/releases) are not signed by Apple, so macOS can refuse to open a `vergo` that you downloaded with a browser. Install with `go install` instead, or check the archive against `checksums.txt` and then run `xattr -d com.apple.quarantine vergo`.
+**On a Mac.** Proofs work on Apple silicon and on Intel. [A nightly run](testing-and-ci.md#macos) checks setup, the refund example and the rules benchmark on both. A pull request that changes the macOS workflow or the Lean install runs a smoke test of setup, the refund example and `vergo verify`. One kind of rule works on Intel only: if code multiplies floating-point numbers and also adds or subtracts them, as in `price - price*rate`, the rule is `blocked` on Apple silicon and other ARM processors. Go can round such a result once instead of twice there, and Vergo does not model that. Intel Macs are slower: on GitHub's, setup takes four to five minutes in total, and a rule that needs most of its time limit on Linux can need a longer `-timeout`. The archives of the [releases](https://github.com/nickethier/vergo/releases) are not signed by Apple, so macOS can refuse to open a `vergo` that you downloaded with a browser. Install with `go install` instead, or check the archive against `checksums.txt` and then run `xattr -d com.apple.quarantine vergo`.
 
 ## The Quint install
 
-Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The option needs Vergo v0.3.0 or newer.
+Only `vergo setup -quint` installs Quint. With it comes goint, which adds 3 MB to the download and 7 MB on disk. They need neither Node nor Java. The option needs Vergo v0.3.0 or newer.
 
 | Platform | Download | On disk |
 | --- | --- | --- |
@@ -63,9 +63,10 @@ Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The opt
 - **Your own Quint stays as it is.** Setup does not touch `PATH`, `~/.quint` or `QUINT_HOME`. Vergo looks at `VERGO_QUINT_BIN` first, then for a `quint` on `PATH`, and then for its own copy. If one of the first two is Quint 0.35, setup uses it and downloads nothing.
 - **Another version on `PATH`.** Vergo does not silently skip it. It reports the version and stops. Setup still installs its own copy and prints the `VERGO_QUINT_BIN` setting that selects it.
 - **Integrity.** Both files come from the [official Quint releases](https://github.com/quint-co/quint/releases/tag/v0.35.0). Their sizes and SHA-256 are fixed in [Vergo's source](../internal/quint/release/release.go), and Vergo refuses anything else before running it. A failed or cancelled install leaves nothing behind.
-- **Java.** Simulation and tests of Go code do not need Java. The bounded check (`mode: bmc` or `both`) and `vergo temporal` need Java 21. The first bounded check also makes Quint download its model checker, Apalache. Vergo's own copy keeps it in the same directory.
+- **goint.** [goint](https://github.com/ymmt2005/goint) is a separate open-source checker for Quint models, written in Go. Vergo uses it for the bounded check (`mode: bmc` or `both`) and `vergo temporal`. It goes to `.vergo/goint-0.4.0`, and the same rules apply to its integrity. Vergo needs exactly this version. It looks at `VERGO_GOINT_BIN` first, then for its own copy, and then for a `goint` on `PATH`.
+- **Java.** You need Java 21 only if you choose Apalache for a bounded check, with [`bmc_backend: apalache`](quint-reference.md#choose-the-engine-for-the-bounded-check). Quint downloads Apalache at the first such check. Vergo's own copy of Quint keeps it in the same directory.
 
-On other platforms, install Node and run `npm install -g @informalsystems/quint@0.35.0`.
+On other platforms, install Node and run `npm install -g @informalsystems/quint@0.35.0`. For goint, run `go install github.com/ymmt2005/goint/cmd/goint@v0.4.0` with Go 1.27.
 
 ## The skill for coding agents
 

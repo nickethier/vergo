@@ -217,4 +217,4 @@ The [fenced lease](../examples/distributed/fenced/) shows when an expired writer
 
 The [external DNS pilot](../research/dns33d/) uses an unchanged Go DNS server and an independent wire codec. The [TURN pilot](../research/turn34c/) races replies against client deadlines and checks that retries reuse existing allocations. Each pilot has its own Go module and verification manifest.
 
-The repository's root manifest includes the five distributed examples in its own module. Full self-verification requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint` installs Lean, Quint and Quint's evaluator. Java is for the bounded checks and temporal checks, and you install it yourself. Quint downloads Apalache at the first bounded check.
+The repository's root manifest includes the five distributed examples in its own module. Full self-verification requires Quint 0.35.0 and goint 0.4.0 in addition to Go and Lean. `vergo setup -quint` installs them all. It needs no Java.

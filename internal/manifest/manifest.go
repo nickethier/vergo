@@ -52,6 +52,7 @@ type Target struct {
 	Samples         int      `yaml:"samples,omitempty" json:"samples,omitempty"`
 	MaxSteps        int      `yaml:"max_steps,omitempty" json:"max_steps,omitempty"`
 	BMCMaxSteps     int      `yaml:"bmc_max_steps,omitempty" json:"bmc_max_steps,omitempty"`
+	BMCBackend      string   `yaml:"bmc_backend,omitempty" json:"bmc_backend,omitempty"`
 	BMCObservations []string `yaml:"bmc_observations,omitempty" json:"bmc_observations,omitempty"`
 	Seed            string   `yaml:"seed,omitempty" json:"seed,omitempty"`
 
@@ -169,7 +170,7 @@ func (t Target) validateFields(has func(string) bool) error {
 		if t.Engine == "go-conformance" && has("spec") {
 			return reject("spec")
 		}
-		return reject("module", "invariant", "observations", "mode", "samples", "max_steps", "bmc_max_steps", "bmc_observations", "seed")
+		return reject("module", "invariant", "observations", "mode", "samples", "max_steps", "bmc_max_steps", "bmc_backend", "bmc_observations", "seed")
 	}
 	if err := reject("package"); err != nil {
 		return err
@@ -189,7 +190,7 @@ func (t Target) validateFields(has func(string) bool) error {
 		}
 		return reject("observations", "samples", "seed")
 	case "", "sim":
-		return reject("bmc_max_steps", "bmc_observations")
+		return reject("bmc_max_steps", "bmc_backend", "bmc_observations")
 	}
 	return nil
 }
@@ -204,7 +205,7 @@ func (t Target) validate() error {
 		"proof": t.Proof != "", "helper_proofs": t.HelperProofs != nil, "platforms": t.Platforms != nil,
 		"module": t.Module != "", "invariant": t.Invariant != "", "observations": t.Observations != nil,
 		"mode": t.Mode != "", "samples": t.Samples != 0, "max_steps": t.MaxSteps != 0,
-		"bmc_max_steps": t.BMCMaxSteps != 0, "bmc_observations": t.BMCObservations != nil, "seed": t.Seed != "",
+		"bmc_max_steps": t.BMCMaxSteps != 0, "bmc_backend": t.BMCBackend != "", "bmc_observations": t.BMCObservations != nil, "seed": t.Seed != "",
 		"tests": t.Tests != nil, "race": t.Race != nil, "require_quint": t.RequireQuint != nil, "links": t.Links != nil, "implements": t.Implements != nil, "uses_kernel": t.UsesKernel != nil,
 	}
 	if err := t.validateFields(func(field string) bool { return fields[field] }); err != nil {
@@ -246,6 +247,11 @@ func (t Target) validateQuint() error {
 	case "", "sim", "bmc", "both":
 	default:
 		return fmt.Errorf("unknown Quint mode %q", t.Mode)
+	}
+	switch t.BMCBackend {
+	case "", "goint", "apalache":
+	default:
+		return fmt.Errorf("unknown bmc_backend %q (expected goint or apalache)", t.BMCBackend)
 	}
 	if err := distinctIdentifiers(t.Observations, "Quint observation", quintIdentifier); err != nil {
 		return err

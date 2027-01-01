@@ -4,10 +4,12 @@ MC0 ([#423](https://github.com/nickethier/vergo/issues/423)) defines the
 [frontend records](../internal/modcontract/model.go), target resolution and
 [quota fixtures](../internal/modcontract/fixtures_test.go) for
 [discussion #384](https://github.com/nickethier/vergo/discussions/384).
-MC1 adds the [marker package](../contract/contract.go) and experimental
+MC1 adds the [marker package](../pkg/contract/contract.go) and experimental
 [external discovery](../internal/modcontract/external.go). There is no change
 to production verification. The markers do no runtime checking. Import
-`github.com/nickethier/vergo/contract` in a test file only for this form.
+`github.com/nickethier/vergo/pkg/contract` in a test file only for this form.
+It belongs to the small `pkg` module, so a project that writes contracts does
+not require the vergo command.
 
 Use Load to resolve the selected caller packages and load their module
 dependencies with tests. External with LowerPredicate checks clauses on
@@ -147,7 +149,7 @@ Run the fixture and declaration checks with
 
 ## Caller coverage
 
-[DiscoverCalls](../internal/modcontract/inventory.go) examines source and SSA in the selected caller packages, including functions without declarations. Exported targets have a boundary outside this scope. A test variant contributes additional callers only when requested. Lexical paths explain diagnostics. They never provide assumptions for proofs.
+[DiscoverCalls](../internal/modcontract/inventory.go) examines source and SSA in the selected caller packages, including functions without declarations. Exported targets have a boundary outside this scope. A test variant contributes additional callers only when requested. Passing or storing a target as a value is a gap, because code outside the selection can call it. Lexical paths explain diagnostics. They never provide assumptions for proofs.
 
 [Reconcile](../internal/modcontract/reconcile.go) repeats discovery and maps physical call positions to ordered checks in freshly extracted scalar programs. It retains local site numbers and distinct expansion paths. The quota fixture has nine direct sites and a tenth occurrence through Guarded calling Left. Missing sites, unsupported signatures, changed selections and discovery gaps prevent a complete coverage result. This is a structural check. Verification still requires independent program regeneration and proof of each reached obligation.
 

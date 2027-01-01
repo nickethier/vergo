@@ -1,6 +1,6 @@
 package gaps
 
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 func F(x uint8) (r uint8) {
 	if contract.Spec {

@@ -57,6 +57,7 @@ func TestModelQuint(t *testing.T) {
 		}
 		t.Skip(err)
 	}
+	requireBackend(t, quint.BackendGoint)
 	t.Setenv("VERGO_QUINT_BIN", runner.Bin)
 	t.Chdir(t.TempDir())
 	for _, tc := range []struct {
@@ -70,15 +71,28 @@ func TestModelQuint(t *testing.T) {
 		{"sim refutation", "sim", modelTestSpec, "bad", "", "refuted", "simulated", nil, nil},
 		{"verify", "verify", modelTestSpec, "good", "", "checked_bounded", "checked_bounded", nil, nil},
 		{"verify refutation", "verify", modelTestSpec, "bad", "", "refuted", "checked_bounded", nil, nil},
+		{"verify no steps", "verify", strings.Replace(modelTestSpec, "x' = x + 1", "all { x < 0, x' = x }", 1), "good", "", "vacuous_spec", "checked_bounded", nil, nil},
+		{"Apalache", "verify -backend apalache", modelTestSpec, "good", "", "checked_bounded", "checked_bounded", nil, nil},
+		{"Apalache refutation", "verify -backend apalache", modelTestSpec, "bad", "", "refuted", "checked_bounded", nil, nil},
 		{"typecheck failure", "sim", "module tiny { val bad = 1 + true }", "bad", "", "error", "simulated", nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const spec = "tiny.qnt"
+			command, backend, _ := strings.Cut(tc.command, " ")
+			wantBackend := ""
+			if command == "verify" {
+				wantBackend = "goint 0.4.0"
+			}
+			if backend != "" {
+				requireBackend(t, quint.BackendApalache)
+				wantBackend = quint.BackendApalache
+			}
 			if err := os.WriteFile(spec, []byte(tc.spec), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			args := []string{"model", tc.command, "-spec", spec, "-module", "tiny", "-invariant", tc.invariant, "-max-steps", "3", "--json"}
-			if tc.command == "sim" {
+			args := []string{"model", command, "-spec", spec, "-module", "tiny", "-invariant", tc.invariant, "-max-steps", "3", "--json"}
+			args = append(args, strings.Fields(backend)...)
+			if command == "sim" {
 				args = append(args, "-samples", "2", "-seed", "1")
 			}
 			if tc.observe != "" {
@@ -87,11 +101,11 @@ func TestModelQuint(t *testing.T) {
 			var out bytes.Buffer
 			err := run(args, &out)
 			var got struct {
-				Version                                                      int
-				Action, Status, Tier, Engine, Error, Module, Invariant, Spec string
-				SHA                                                          string `json:"spec_sha256"`
-				Domain                                                       map[string]any
-				Observations                                                 []struct {
+				Version                                                               int
+				Action, Status, Tier, Engine, Backend, Error, Module, Invariant, Spec string
+				SHA                                                                   string `json:"spec_sha256"`
+				Domain                                                                map[string]any
+				Observations                                                          []struct {
 					Name    string
 					Reached bool
 				}
@@ -106,11 +120,11 @@ func TestModelQuint(t *testing.T) {
 			if (err != nil) != wantFailure || (got.Error != "") != wantFailure || got.Status != tc.status || got.Tier != tc.tier {
 				t.Fatalf("want %s/%s, got %s (run error: %v)", tc.status, tc.tier, &out, err)
 			}
-			if got.Version != 1 || got.Action != "model_"+tc.command || !strings.HasPrefix(got.Engine, "quint ") || got.SHA != digest([]byte(tc.spec)) || got.Spec != spec || got.Module != "tiny" || got.Invariant != tc.invariant || !strings.Contains(got.TrustBoundary, "Go conformance") {
+			if got.Version != 1 || got.Action != "model_"+command || !strings.HasPrefix(got.Engine, "quint ") || got.Backend != wantBackend || got.SHA != digest([]byte(tc.spec)) || got.Spec != spec || got.Module != "tiny" || got.Invariant != tc.invariant || !strings.Contains(got.TrustBoundary, "Go conformance") {
 				t.Fatalf("incorrect receipt metadata: %s", &out)
 			}
 			wantDomain := map[string]any{"max_steps": float64(3)}
-			if tc.command == "sim" {
+			if command == "sim" {
 				wantDomain["samples"], wantDomain["seed"] = float64(2), "1"
 			}
 			if !reflect.DeepEqual(got.Domain, wantDomain) {
@@ -126,7 +140,7 @@ func TestModelQuint(t *testing.T) {
 			}
 			if tc.status == "refuted" {
 				c := got.Counterexample
-				if c == nil || c.Step != 1 || !strings.Contains(string(c.State), "#bigint") || !strings.Contains(c.Rerun, "vergo model "+tc.command) || !strings.Contains(got.Error, c.Path) {
+				if c == nil || c.Step != 1 || !strings.Contains(string(c.State), "#bigint") || !strings.Contains(c.Rerun, "vergo model "+command) || strings.Contains(c.Rerun, "-backend apalache") != (backend != "") || !strings.Contains(got.Error, c.Path) {
 					t.Fatalf("missing counterexample details: %s", &out)
 				}
 				data, err := os.ReadFile(c.Path)
@@ -137,7 +151,7 @@ func TestModelQuint(t *testing.T) {
 					Kind, Mode, Seed, Rerun string
 					ITF                     struct{ States []json.RawMessage }
 				}
-				if err := json.Unmarshal(data, &saved); err != nil || saved.Kind != "quint_model" || saved.Mode != tc.command || saved.Rerun != c.Rerun || (tc.command == "sim" && saved.Seed != "1") || len(saved.ITF.States) != 2 {
+				if err := json.Unmarshal(data, &saved); err != nil || saved.Kind != "quint_model" || saved.Mode != command || saved.Rerun != c.Rerun || (command == "sim" && saved.Seed != "1") || len(saved.ITF.States) != 2 {
 					t.Fatalf("saved counterexample %s: %v", data, err)
 				}
 			} else if got.Counterexample != nil {

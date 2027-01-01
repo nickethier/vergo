@@ -59,11 +59,11 @@ func Safe(x uint8) uint8 { if x<255 { return Inc(x) }; return x }
 func Unused() uint8 { return 2 }
 `
 	const external = `package edits
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 func ContractInc(c contract.C,x,r uint8) { c.Requires(x<255); c.Ensures(r==x+1) }
 `
 	const inline = `package edits
-import "github.com/nickethier/vergo/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 func Inc(x uint8)(r uint8) {
 	if contract.Spec { var c contract.C; c.Requires(x<255); c.Ensures(r==x+1) }
 	return x+1
