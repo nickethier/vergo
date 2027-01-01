@@ -24,6 +24,22 @@ The [proposed design](design/logical-verification.md) makes a validated plan the
 
 L6 added certificate replay. L7 rechecks cached scalar artifacts. The L8 experiment pairs reviewed Lean models with compiled Go observations. General loop and storage lowering remains open.
 
+### Native Go proofs
+
+Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-inventory) to measure changes against the full shop corpus and scalar controls. Share obligation identities and caller dependencies with [modular contracts #422](https://github.com/nickethier/vergo/issues/422). Production verification stays on Lean pending N7 review.
+
+| Stage | Deliverable | Requires |
+| --- | --- | --- |
+| [N0 #443](https://github.com/nickethier/vergo/issues/443) | Inventory native lowering, proof coverage and cost | L8 |
+| [N1 #444](https://github.com/nickethier/vergo/issues/444) | Expand integer and Boolean logical IR | N0 |
+| [N2 #445](https://github.com/nickethier/vergo/issues/445) | Add checked equational reasoning to native proofs | N0 |
+| [N3 #446](https://github.com/nickethier/vergo/issues/446) | Prove branches, guards and arithmetic bounds | N1, N2 |
+| [N4 #447](https://github.com/nickethier/vergo/issues/447) | Decide finite scalar goals with checked bit-vector proofs | N2 |
+| [N5 #448](https://github.com/nickethier/vergo/issues/448) | Lower structured values and storage with explicit frames | N1 |
+| [N6 #449](https://github.com/nickethier/vergo/issues/449) | Generate and check inductive loop obligations | N5 |
+| [N7 #450](https://github.com/nickethier/vergo/issues/450) | Integrate native verification policies and receipts | N3, N4, N6 |
+| [N8 #451](https://github.com/nickethier/vergo/issues/451) | Reuse source analysis and recheck affected dependencies | N7 |
+
 ### Proof performance experiments
 
 The [shared corpus and measurements](../internal/proofbench/README.md) cover the production baseline, a persistent Lean process, direct expressions and a typed Go representation. CI runs the scalar corpus through one persistent worker and fresh controls. Production proofs and audits still use fresh processes.

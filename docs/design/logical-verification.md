@@ -368,3 +368,17 @@ One Go 1.26.12 run on a shared host matched all 234 observations. The shared Go 
 | RuleContainsFirst | 120 | 3.5 | 2762 | A match can occur after the first element | Mutable aliases, string transformations and general early exits |
 
 These counterexamples leave all four original rules intact. Logic v1 still rejects effects outside its scalar fragment. General source lowering, versioned storage obligations and engine support require a separate review before admitting these features to incremental plans. No service observation, model theorem or timing creates a production receipt.
+
+## N0 native coverage inventory
+
+Run from the repository root. Supply one or more package directories to replace both defaults. Each directory selects its current package. Use a native target and the intended Go toolchain.
+
+```sh
+go run -buildvcs=false ./internal/proofbench/inventory > /tmp/vergo-inventory.json
+```
+
+The [inventory](../../internal/proofbench/inventory) loads each corpus once with workspace mode disabled for standalone modules. Each discovered rule gets its own pass through the condition generator with no supplied contracts. A blocked rule stays in the denominator. Package discovery errors, empty selections and invalid evidence fail the command. No partial report is written on those failures.
+
+In schema `vergo.native-inventory/v1`, compare rows by package, name and location. Status comes from Go discovery. A blocked outcome records the first failed gate and a diagnostic. Lowered rules carry a canonical goal ID. Checked counts an independently rechecked native certificate for that goal. Witness means a model assignment that still needs source replay. Unknown, unsupported, timeout and engine errors remain distinct. The inventory issues no receipts. DiscoverNS measures shared loading, LowerNS includes generation, EngineNS includes dispatch and producer checks, and RecheckNS measures the independent kernel call. Zero also denotes stages not reached. Compare counts separately from volatile costs.
+
+Baseline on 9628b3f, Go 1.26.12, linux/amd64. All 661 shop rules were ready in core. None reached search. First blockers were the total scalar or implicit assumption gate (638), inputs (14), control flow, effects or signature shape (7), signature matching (1) and operation (1). All six scalar controls lowered, yielding three checked goals, two unsupported attempts and one overflow witness. Counts describe this snapshot and may change as inputs evolve.
