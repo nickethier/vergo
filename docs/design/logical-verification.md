@@ -1,0 +1,278 @@
+# Logical verification design
+
+This page is the proposed L0–L8 design. It is not the production path. Production Lean verification remains authoritative. See [architecture](../architecture.md) for the current path.
+
+## Shared contracts
+
+Design v1 governs the logical IR track. These are internal responsibilities and invariants. The [production trust boundary](../contributor/obligations.md) remains in force. L0 adds no runtime API, receipt format, command or trusted inference rule.
+
+## Values shared across stages
+
+| Value | Owner | Required contents and invariant |
+|---|---|---|
+| Obligation | Condition generator | Logic version, semantics version, target word width, ordered typed inputs, typed expression DAG, ordered Boolean assumptions, one Boolean conclusion, dependency IDs. Denotes universal closure of the implication from all assumptions to the conclusion. |
+| ObligationID | Logic validator | Digest of the canonical, validated fields above. Names and source spans live in a separate provenance map. Equal IDs require a canonical content check at reuse. |
+| Plan | Condition generator | Nonempty required roots, complete dependency graph, provenance and the current source manifest. Reject cycles, missing nodes and incomplete lowering. A dependency records a required check. It grants no implicit premise. |
+| Request | Planner | Validated obligation, request ID, budget, allowed engines and required evidence policy. Execution choices never change the proposition. |
+| Attempt | Engine | Echo request and obligation IDs. Return exactly one of candidate, witness, unknown, unsupported, timeout, cancelled or error. Include typed payload for candidate or witness and a reason for all other outcomes. |
+| Certificate | Native producer | Versioned derivation bound to an ObligationID. The checker reconstructs every step against the expected obligation. |
+| Check | Trusted adapter | For an accepted artifact bind obligation, artifact digest, check kind, checker build, environment and policy including axiom audit where applicable. Kinds are native, lean and lean-replay. Replay also binds the native certificate digest. |
+| Decision | Policy evaluator | checked, refuted, unresolved or invalid. Record required checks, actual checks, diagnostics and source binding. Only checked satisfies a proof request. |
+
+## Composition
+
+The initial fragment uses total Bool, BV8 and BV64 expressions with arg, const, add, sub, lt, le, eq, not and ite. Arithmetic wraps and comparisons on words are unsigned. Keep the target word width separate from expression width. Reject unsupported effects and partial operations. Never drop a path or replace it with an unconstrained assumption.
+
+Native and Lean checkers receive the expected obligation independently of the producer. Policy native requires a native check. Policy lean requires an audited Lean check of the goal. Policy both requires native and audited Lean checks of the same obligation. Policy replay requires a native check and audited Lean reconstruction of that exact certificate. A lean-replay check also establishes the goal. Fresh and persistent are Lean process choices. An automatic planner may try permitted engines without relaxing the required policy.
+
+Only the policy evaluator can accept a complete plan. Require every root and transitive dependency to pass. Replay witnesses against the original Go rule and its preconditions before reporting a source refutation. An unconfirmed witness leaves the source unresolved. Malformed inputs, invalid certificates and conflicting evidence fail closed as invalid. A resource limit or unsupported fragment cannot prove or refute a claim. Keep experiment results outside production receipts.
+
+## Single-obligation dispatch
+
+The [internal engine package](../../internal/engine) implements the request and attempt boundary. A planner validates the source plan, supplies an independent goal and allocates a unique ID per attempt. Call engine.Execute with a live context, remaining time and one permitted engine. Implementations must observe the derived deadline and finish cleanup before returning. The dispatcher rejects malformed replies separately from operational failures and discards late results. It checks a witness against the implication on that assignment. Source replay remains mandatory.
+
+Allowed engines constrain dispatch. Required evidence constrains later acceptance. A candidate alone satisfies no policy, even when the producing engine also ran a checker. Keep any audited result separately bound to that exact artifact, goal and environment. Neither engine may report plan success.
+
+## Logical IR
+
+This design specifies L1 and L2 under the [L0 contracts](#shared-contracts). The [pilot translation](../../internal/proofbench/logic/lower.go) supplies examples. Its JSON messages and benchmark digests stay private to the experiment.
+
+## L1 expression validation
+
+An obligation means that for every assignment to the ordered inputs, if all assumptions hold then the conclusion holds. An empty assumption list means true. Both assumptions and conclusion reference Boolean nodes. Every input is universally quantified, including unused inputs.
+
+Validate every node before exposing an immutable graph. Number nodes and inputs from zero. Require exact arity, earlier child indices, in-range input indices, valid literals and an exact match between declared and inferred result sorts. In this table T is any one sort and W is either BV8 or BV64. Repeated letters require equal sorts.
+
+| Opcode | Operands | Result | Meaning |
+|---|---|---|---|
+| 1 arg | input index | declared input sort | Positional binding |
+| 2 const | literal | literal sort | Exact value |
+| 3 add, 4 sub | W, W | W | Arithmetic modulo two raised to the word's bit width |
+| 5 lt, 6 le | W, W | Bool | Unsigned comparison |
+| 7 eq | T, T | Bool | Value equality |
+| 8 not | Bool | Bool | Negation |
+| 9 ite | Bool, T, T | T | Choose second operand when true, third otherwise |
+
+Reject unknown versions, tags, unbound roots, malformed lengths and trailing bytes. Bound allocation, traversal and inlining before expansion. Budget exhaustion leaves verification unresolved.
+
+## Canonical bytes
+
+Traverse assumptions in order followed by the conclusion. Visit operands left to right, emitting each structurally distinct node once in postorder. Intern by opcode, sort and exact payload including canonical child indices. Memoize visited nodes to preserve sharing. Exclude unreachable nodes after validation. Reject noncanonical serialized input by comparing with re-encoded bytes. Preserve operand and assumption order. Logical simplification requires separate justification.
+
+Use unsigned big-endian integers. Counts, indices and versions are four bytes. Each list starts with its count. Concatenate these fields without padding.
+
+1. ASCII `vergo.obligation` and one zero byte.
+2. Logic version 1, semantics version 1 and one byte for target width (32 or 64).
+3. Input sort list. Sort codes are one byte each, Bool = 1, BV8 = 2, BV64 = 3.
+4. Node list. Each node has a one-byte opcode, one-byte result sort and payload. Encode arg as an input index, const as one byte for Bool (0 or 1) or BV8 and eight bytes for BV64. Other payloads contain exactly the child indices specified above.
+5. Assumption index list, conclusion index and list of distinct dependency IDs sorted by raw bytes.
+
+ObligationID is SHA-256 of these bytes. Encode each dependency as 32 raw bytes. Compute dependencies first. Reject mismatched IDs, cycles, missing checks and conflicting contents under one ID. Bind provenance to the current plan separately. Change the logic version for encoding or logical meaning changes and the semantics version for changes to Go interpretation.
+
+## L2 generation
+
+Rebuild and validate the selected [semantic program](../../internal/core) from current sources. Admit only total, pure, acyclic, single-result scalar functions and Boolean rules in this fragment. Check discarded computations too. Reject unknowns, erased behavior, unsupported effects, possible panics and incomplete paths. Inline calls by substituting typed arguments. Translate greater comparisons by reversing operands. Lower both sides of every branch into ite. Carry reviewed explicit preconditions as ordered assumptions and record their origin. Without an explicit contract start with no assumptions.
+
+A dependency edge requires independent discharge. Inlining grants no callee assumptions. For a reviewed callee precondition P and argument expression a, generate a separate Boolean conclusion P(a) under the caller assumptions and the path condition at each call site. For example, two calls on opposite sides of a branch require two checks, one assuming the test and the other its negation. Never assume P(a) in its own proof. Record the call site and path in provenance even when identical obligations share an ID. Require the callee contract proof as a dependency before using any modular summary. Until that composition is justified, inline or report unsupported. Regenerate all required roots from the selected rules before checking plan completeness.
+
+### Using a scalar plan
+
+[condition.Generate](../../internal/condition/plan.go) takes the directory, rule filter, reviewed clauses and package patterns. It uses the current Go build context and rejects the entire selection on discovery errors, unsupported rules or an empty result. Keep the selection and contracts under reviewer control. Pass them independently to `Plan.Validate` to regenerate the plan. Supplying a smaller selection changes the question.
+
+- Each `Requires` names a package-qualified function, a unique clause label for that function and an unconditional, dependency-free [logic obligation](../../internal/logic/README.md) whose conclusion is the predicate. The width and all input sorts must match. Unused clauses fail generation. This interface takes already reviewed predicates. It does not parse Lean contracts.
+- `Manifest` records each declaration, signature, digest of the validated semantic program including its callees and ordered premise labels. The plan retains the exact clauses. Validation compares the regenerated content and provenance, including locations. A source edit that preserves the semantic program and recorded metadata can preserve the plan. This binding does not replace production build evidence.
+- `Roots` lists every selected rule occurrence. Follow each claim’s dependency IDs with `Lookup` to obtain the claims and all their origins. The [lowerer](../../internal/condition/lower.go) inlines each call at its dominating check, even when the result is discarded. Uses of the result share the same expression. Nested callees inherit root assumptions and branch conditions. Each call clause becomes an independent dependency of the root. The implementation never consumes a callee summary.
+- The plan uses L1 list limits, a shared 4 MiB budget for canonical claims, origins and reviewed clauses, and a separate 1,048,576-unit work budget for traversal, path bytes, predicate substitution and repeated canonicalization. Exhaustion returns `logic.ErrLimit` without a partial plan. These limits apply after Go extraction and core validation.
+
+Run `go test ./internal/condition` for the [differential and rejection tests](../../internal/condition/plan_test.go). The scalar suite compares against the existing core evaluator over every byte pair, both Boolean inputs and 121 pairs at 64-bit boundaries. Neither successful generation nor one checked root establishes the plan.
+
+## Conformance examples
+
+For [RuleOverflow](../../internal/proofbench/testdata/scalar/scalar_test.go), use two BV8 inputs, empty assumptions and no dependencies. The nodes in order are `arg(0)`, `arg(1)`, `add(0,1)`, `le(0,2)`. The conclusion index is 3. On a 64-bit target the expected ID in hexadecimal is `8b77a30d70e0364f306fdfc521ed51b38938247fe6fae85b3abefa51adb9f913`. Inputs 1 and 255 produce zero after addition and falsify the rule.
+
+RuleGuarded instead concludes `ite(lt(sub(255,x),y),true,le(x,add(x,y)))`. The guard remains in the expression. The pair (1, 255) takes the true branch. At the boundary (1, 254) satisfies the comparison. Test all byte pairs against compiled Go. Require stable IDs under source renaming and alternative graph construction orders, and different IDs when the guard, assumptions, target width or dependencies change.
+
+## Native certificates
+
+This L0 design specifies the L4–L6 handoff under the [shared contracts](#shared-contracts). The first target is a small, auditable Go checker for equalities. A valid obligation can fall outside this calculus.
+
+## L4 · Check a derivation
+
+The checker receives an independently validated obligation and untrusted bytes. A v1 certificate contains the format version, expected ObligationID and a nonempty ordered list of steps. Each step contains a rule tag and exactly its listed operands. Expression references index the expected canonical DAG. Premise references index strictly earlier steps, starting at zero. No certificate can supply expressions, hypotheses, dependencies or executable code.
+
+Every step derives a fact under the same ordered assumptions. For every input satisfying those assumptions, `Equal(a,b)` says that the two same-sort expressions have equal values and `Holds(p)` says the Boolean expression evaluates to true. The kernel reconstructs the facts and checks all sorts, indices and side conditions. Matching expressions requires identical canonical nodes.
+
+| Rule and operands | Required match | Derived fact |
+|---|---|---|
+| `assume(i)` | Assumption at index i is p | Holds(p) |
+| `refl(a)` | a is any node | Equal(a,a) |
+| `symm(i)` | Step i derives Equal(a,b) | Equal(b,a) |
+| `trans(i,j)` | Steps derive Equal(a,b) and Equal(b,c) in order | Equal(a,c) |
+| `doubleNot(a)` | a is not(not(x)) | Equal(a,x) |
+| `cancel(a)` | a is sub(add(x,y),y) at one BV width | Equal(a,x) |
+| `eqTrue(p,i)` | p is eq(a,b) and i derives Equal(a,b) | Holds(p) |
+
+Double negation follows by the two Boolean cases. Cancellation follows from addition and subtraction modulo the same power of two, including overflow. Neither rule permits erasing a guard or changing a comparison.
+
+Require the last fact to be Holds of the exact expected conclusion. Reject unused steps, unknown fields or tags, duplicate fields, trailing bytes and malformed references. Bound bytes, allocations and step count before allocation. Traverse iteratively, polling cancellation. Budget exhaustion leaves the attempt unresolved. An invalid derivation is invalid evidence. Only a successful check yields a native Check for the exact artifact bytes and expected obligation.
+
+### Internal v1 encoding
+
+The [format package](../../internal/certificate/format) defines constants for the checker and future producers. All integers except tags are unsigned four-byte big-endian values. Concatenate the following without padding.
+
+1. ASCII `vergo.certificate` and one zero byte.
+2. Version 1, 32 raw bytes of the expected [obligation ID](#canonical-bytes), then the step count.
+3. For each step, a one-byte tag from 1 through 7 in the table order above and the operands in the order shown. Only `trans` and `eqTrue` take two operands. Every other step has one.
+
+The [checker](../../internal/certificate) trusts L1 validation for node arities, types, widths and operand bounds. Its remaining trusted dependencies are the v1 constants, decoder, rule kernel, Go implementation and standard library, including SHA-256. A certificate cannot declare a width or substitute its own context. The checker matches references against canonical nodes and their exact operands. A nonfinal step must be used by at least one later step. Since each premise precedes its user, every such chain ends at the final step.
+
+`Check(ctx, expected, wire)` returns the obligation ID and SHA-256 digest of the exact certificate bytes on success. A failure returns a zero result. Invalid evidence matches `certificate.ErrInvalid`. Budget exhaustion matches `logic.ErrLimit`, and cancellation or timeout returns the context error. The checker polls before work, at each step, during the use scan and after hashing. The caller supplies a stable obligation and byte slice for the duration of the call.
+
+The result covers one derivation. A future trusted adapter must additionally bind checker build, environment and policy. The plan evaluator still needs to require each dependency and root. Experimental results stay outside production receipts.
+
+### Worked example
+
+For [RuleInverse](../../internal/proofbench/testdata/scalar/scalar_test.go), let x and y be BV8 inputs, a be sub(add(x,y),y) and p be eq(a,x). There are no assumptions. Symbols below stand for canonical node indices.
+
+| Step | Instruction | Reconstructed fact |
+|---|---|---|
+| 0 | `cancel(a)` | Equal(a,x) |
+| 1 | `eqTrue(p,0)` | Holds(p) |
+
+The same two steps work at BV64 with that obligation's own ID and node references. Replacing the second y with x invalidates step 0 even when the producer recomputes the ID.
+
+For the 64-bit target with BV8 inputs, the canonical nodes are x, y, add(0,1), sub(2,1), eq(3,0). The obligation ID is `0a6462fdad838986deb17bb32cbca4573f61d2f298342ea2d1b4783e3faf0447`. Step bytes `0600000003070000000400000000` yield a 72-byte certificate with digest `61635ae0c8fe7f09a2cde4526750b90c5366650ced92c8fd104758f82c8ff696`.
+
+### Checking cost
+
+The checker limits certificates to 65,536 steps and 589,882 bytes. It verifies byte and count bounds and checks that the body can fit the declared steps before allocating the fact table. It reads the wire once for reconstruction and once for hashing. It copies the bounded expected spec once and stores one fixed-size fact per step. Runtime and space are linear in the size of the obligation and the number of steps, including when many steps share premises.
+
+The following medians use three runs on a shared AMD EPYC 9V74 Linux amd64 host with Go 1.26.12. Both benchmarks check the same small obligation, including digest computation. The longer derivation reuses one equality twice at each transitivity step.
+
+| Derivation | Steps | Time per check | Allocated bytes per check |
+|---|---:|---:|---:|
+| RuleInverse | 2 | 662 ns | 240 |
+| Shared premises | 65,536 | 2.00 ms | 786,680 |
+
+```sh
+go test -race ./internal/certificate/...
+go test ./internal/certificate -run '^$' -fuzz '^FuzzCheck$' -fuzztime 10s -parallel 3
+go test ./internal/certificate -run '^$' -bench BenchmarkCheck -benchmem -benchtime=300ms -count=3
+```
+
+## L5 · Produce candidates
+
+The [native runner](../../internal/native/native.go) handles one L1 obligation at a time through [engine.Execute](../../internal/engine). It uses only Go and returns an untrusted `vergo.certificate/v1` candidate after a separate [L4 check](../../internal/certificate/check.go) against the request's expected obligation. Callers must check the exact artifact independently before using it as evidence. A candidate cannot discharge dependencies, change a Lean requirement or establish a source verdict.
+
+Search takes the first exact matching hypothesis. Otherwise an equality starts two paths at its operands. At each step reduce the larger canonical node index by double negation or cancellation. There is at most one applicable reduction at a node, and the target always has a smaller index. Thus the larger index strictly decreases, no pair can repeat and no table of visited pairs is needed. Stop at the first common node. Use transitivity along each path, reverse the right path by symmetry and join them. Identical operands use reflexivity. Only reachable proof steps are emitted. The step budget is checked before expansion. Search is iterative and linear in the size of the validated obligation.
+
+If reduction fails, probe four model assignments in order. Use all zeros, all ones, then alternate maximum values and ones with each parity first. A witness must satisfy every premise and falsify the conclusion. Otherwise an unmatched equality returns unknown and other unsupported conclusions return unsupported. Neither result implies a counterexample. A [test overlay](../../internal/native/native_test.go) replays the overflow witness (255, 1) directly against the original unconditional Go rule. General witness replay still belongs to the source adapter.
+
+### Coverage and cost
+
+The [six scalar rules](../../internal/proofbench/testdata/scalar/scalar_test.go) come from a regenerated L2 plan. The extra control AddZero asks whether x + 0 equals x. This identity needs a rule outside the current calculus. Three scalar rules yielded checked candidates. The comparison and guarded branch have no matching inference rule.
+
+| Goal | Attempt | Search (ns) | Check (ns) | Wall (ns) | Certificate bytes |
+|---|---|---:|---:|---:|---:|
+| RuleInverse | candidate | 918 | 1752 | 10810 | 72 |
+| RuleMax | unsupported | 3061 | — | 7110 | — |
+| RuleGuarded | unsupported | 2500 | — | 4773 | — |
+| RuleOverflow | witness | 1023 | — | 3502 | — |
+| RuleInverse64 | candidate | 1280 | 938 | 5526 | 72 |
+| RuleFlip | candidate | 1474 | 896 | 4935 | 72 |
+| AddZero | unknown | 2250 | — | 8467 | — |
+
+Times are medians of three runs on a shared Linux amd64 AMD EPYC 9V74 host with Go 1.26.12. Search includes encoding or the model probes. Check runs the independent checker on the same bytes. Wall measures the full dispatcher call including deadline creation, validation and candidate checking. The columns use separate trials. They exclude plan generation and Go replay. Host contention can dominate differences between these small goals.
+
+```sh
+go test -count=1 ./internal/native
+go test -race ./internal/native
+go test ./internal/native -run '^$' -bench BenchmarkNative -benchtime=300ms -count=3
+```
+
+## L6 · Replay in Lean
+
+The replay adapter independently decodes the exact certificate and reconstructs the expected theorem from the obligation. Introduce the ordered inputs and assumptions. Translate each step in sequence into a typed Lean proof using the corresponding hypothesis, equality operation or reviewed Boolean or fixed-width lemma. Check each intermediate proposition, premise reference and the final theorem against the reconstructed obligation. Require kernel acceptance and the [axiom audit](../contributor/obligations.md). Bind the lean-replay Check to both the Lean artifact and original native certificate digests. Solving the theorem afresh qualifies only for a lean Check.
+
+Both paths rely on extraction, condition generation and policy enforcement. Native checking trusts the decoder, validator, kernel and Go execution. Replay additionally relies on faithful translation, Lean and the audited environment. Neither establishes the correctness of shared lowering.
+
+## Acceptance tests
+
+- L4 accepts hand-built derivations for every rule. Mutate widths, IDs, hypothesis indices, premise order, final nodes and lengths. Fuzz decoding under bounded resources.
+- L5 checks RuleFlip and both inverse widths without Lean. RuleOverflow must never yield accepted evidence. Confirm a witness such as (255,1) against Go before reporting refutation.
+- L6 replays every positive fixture. Reject a stale certificate digest, substituted theorem, unauthorized axiom or skipped step, even if the goal is independently provable.
+
+## Engines and evidence
+
+This L0 design applies the [shared contracts](#shared-contracts) to L3 and L7. The [experiment worker](../../internal/proofbench/README.md) measures costs. Its replies have no authority to certify a production claim.
+
+## L3 dispatch and isolation
+
+An engine advertises its protocol and logic versions, supported sorts and operations, artifact formats, resource limits and process modes. The planner intersects these capabilities with the request's allowed engines and required checks. Validate the entire plan first. A valid obligation outside one engine's capabilities may go to another permitted engine. An incomplete plan cannot enter dispatch.
+
+Assign each attempt a unique request ID and bind it to one worker generation and ObligationID. Charge startup, search, checking and retries against the remaining request budget. Track the time spent in each phase separately. Enforce size limits before decoding replies. Accept one response per live request. Reject mismatched IDs, duplicate replies and malformed payloads as invalid. Discard late replies to retired requests.
+
+Use fresh Lean execution as the reference. Enable persistent execution only for reviewed generated inputs in one trust domain. Pin the Lean build, imported module contents, options and environment at startup. Give each worker one request at a time. Start from the same base state and discard all request declarations, options, messages, temporary files and tasks before reuse. Retire a worker if a clean reset cannot be established. Keep authored Lean code in separate fresh processes under the [existing trust assumptions](../contributor/obligations.md). Process isolation alone cannot sandbox executable Lean code.
+
+On cancellation, stop dispatch, revoke outstanding IDs and terminate and reap affected workers. An attempt timeout or crash also retires that worker. A fresh retry needs remaining budget, a live parent request and the same required evidence. Record failures even when another attempt succeeds.
+
+### L3 implementation and comparison
+
+The [experimental adapter](../../internal/leanengine) accepts logic v1 Bool, BV8 and BV64 with all nine L1 operations. It bounds inputs and assumptions to 128 each, nodes to 4,096, cumulative node text and final proposition to 256 KiB each, and reply framing to 4 KiB. Larger goals return unsupported. Production verification still handles its original inputs independently, including authored Lean, loops and effects. This experiment adds no automatic fallback or production receipts.
+
+The planner calls engine.Execute with a validated goal and a deadline. Run generates a closed proposition with ordered Boolean premises and a fixed proof script using simplification and omega. The worker elaborates the goal and proof, adds the exact theorem to the kernel and collects its transitive axioms, including auxiliary declarations. Go applies [the production audit](../../internal/check/check.go). A successful attempt offers the exact proposition and script as a lean.scalar.v1 candidate. Pass Check the independently selected request, candidate and remaining deadline. It verifies the envelope, reconstructs the entire artifact byte for byte and repeats Lean execution before binding the result to the goal, artifact digest, Lean build, environment digest, evidence policy and audit. This covers a single Lean obligation. It supplies neither native certificate replay nor source evidence.
+
+Adapter creation resolves Lean 4.22.0 at its release commit, hashes the version, worker source and installed .olean paths and contents, and compiles the embedded [worker](../../internal/leanengine/Worker.lean) in a private directory. Both modes require an immutable, trusted installation. The fingerprint identifies the observed inputs and does not authenticate the installation. Only the pinned executable and private import path participate in worker execution. The generated vocabulary excludes caller names and arbitrary tactics. Fresh launches once per exchange. Persistent serializes exchanges and reconstructs a synchronous elaborator state from the same base environment each time. Worker startup counts against the request budget. The token covers the request ID, obligation ID and a monotonically increasing exchange number across worker restarts. Cancellation, crash, malformed replies, stale tokens and rejected audits retire the worker. The next live request starts another process. The adapter never retries a failed check.
+
+Run the [scalar tests](../../internal/leanengine/corpus_test.go) separately from the [production module and fallback comparison](../../internal/proofbench/modules/README.md). The latter includes the legacy baseline on ten rules and measures actual generated modules with fresh processes and reuse within a rule.
+
+```sh
+go test -race ./internal/leanengine
+VERGO_L3=1 go test -count=1 -timeout=20m -v ./internal/leanengine
+```
+
+#### Scalar measurements
+
+Go 1.26.12, Lean 4.22.0, Linux amd64 on a shared host. The table shows milliseconds per rule. First is the first search for each rule. Only the first persistent RuleFlip includes cold process startup. Warm is the median of the two later searches, reversing order between passes. Replay is the median separate Check over those same two passes. Fresh always starts another process. Times include launch and cleanup but exclude adapter preparation, L2 generation and plan validation. Each attempt and replay share a 90-second end-to-end deadline.
+
+Preparation took 2.47 s for fresh and 4.09 s for persistent. The environment digests matched. The opt-in test also logs launch, tactic and kernel plus audit intervals for every replay. Fresh warm replay included 2.82–3.45 s of launch time across rule medians. Persistent warm replay launched no processes.
+
+| Rule | Fresh first | Fresh warm | Fresh replay | Persistent first | Persistent warm | Persistent replay |
+|---|---:|---:|---:|---:|---:|---:|
+| RuleInverse | 5479 | 3929 | 3204 | 38 | 40 | 33 |
+| RuleMax | 4971 | 4593 | 3752 | 60 | 92 | 62 |
+| RuleGuarded | 3554 | 4183 | 3715 | 355 | 189 | 345 |
+| RuleOverflow | 3038 | 3152 | — | 184 | 19 | — |
+| RuleInverse64 | 3470 | 3433 | 2979 | 45 | 46 | 40 |
+| RuleFlip | 2725 | 3841 | 3173 | 3372 | 18 | 13 |
+
+Both modes checked five rules on every pass. Overflow was unknown on all six searches, so there was no artifact to replay. The legacy workflow proved the same five and confirmed a Go counterexample for overflow. Both modes rejected the prior theorem as a proof in a new request, failed without a needed assumption and rejected the compiler axiom of a test-only native decision. The benchmark is a small controlled comparison. Keep production verification authoritative.
+
+## Acceptance and fallback
+
+The trusted adapter reconstructs the expected goal from the validated obligation. For Lean it checks the exact declaration and applies Vergo's [axiom audit](../../internal/check/check.go). The current allowlist contains only `propext`, `Classical.choice` and `Quot.sound`. Reject any additional compiler or solver axiom, even if the benchmark worker accepts the declaration. An engine's success string cannot supply a Check.
+
+| Observation | Policy evaluator action |
+|---|---|
+| Candidate | Check its artifact. Reject a wrong proposition, invalid derivation or failed audit as invalid. |
+| Witness | Validate the assignment and replay it against the Go rule under its preconditions. Only confirmed source failure supports refuted. An unconfirmed witness leaves the result unresolved. |
+| Unsupported, unknown, timeout or operational error | Try an eligible alternative while permitted. Missing evidence leaves the result unresolved. |
+| Cancelled | Stop and leave unfinished work unresolved. |
+| Conflicting evidence or invalid input | Mark invalid and preserve the diagnostics. A retry cannot mask it. |
+
+Apply invalidity before accepting any verdict. A confirmed counterexample defeats the affected source claim. Otherwise require the requested checks for every root and dependency. For example, a native certificate and an independent Lean proof satisfy both. They leave replay unresolved until Lean checks the derivation bound to that certificate's digest.
+
+## L7 reuse and receipts
+
+Regenerate the plan from stable current sources and approved contracts. Index candidate artifacts by ObligationID and format version. Compare canonical content before reuse, including dependency IDs. A change to an assumption, semantics version, width or dependency invalidates the affected node and its ancestors. A rename may preserve the logical content. Rebind provenance and source evidence even on a hit.
+
+Treat stored artifacts as inputs to fresh checking. Recompute their digests and check them against the current obligation, checker build, policy and environment. Never accept a cached verdict alone. Pin Lean imports and audit configuration. The [compiled library cache](../../internal/check/cache.go) remains trusted because Lean loads compiled modules without rechecking them. Keep its writers under reviewer control.
+
+The [current receipt reader](../../cmd/vergo/verify.go) binds a model proof to build inputs, Lean version, rendering and module hashes including Audit. [Status](../modules.md) reconstructs deterministic fields without authenticating a past run. Preserve that distinction. A future versioned record must carry the plan, source binding, attempts, Checks and Decision. Keep native results separate from legacy `model_proved` and return-coverage claims. CI must perform fresh verification.
+
+## Release tests
+
+- Compare fresh and persistent execution on identical modules and policies, including failed proofs, fallback and forbidden axioms. Reverse request order and test a declaration that would only succeed if state leaked.
+- Interrupt one request and inject its delayed response during the next. Require a clean worker and no credit from the old response.
+- Mutate a dependency, target width, source manifest, certificate, checker build and audit policy separately. Verify invalidation or fresh checking and reject attempts to satisfy replay with an unrelated proof.
+

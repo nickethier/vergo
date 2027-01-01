@@ -68,5 +68,5 @@ No refinement proof connects the two models. The datagram campaign and
 [resource restart](../verify/recovery.qnt) check Go against their respective
 models.
 
-See [deeper schedules](../../../../docs/deeper-schedules.md) for the
+See [deeper schedules](../../../../docs/history/reports/deeper-schedules.md) for the
 same-depth Apalache witness checks and resource measurements.

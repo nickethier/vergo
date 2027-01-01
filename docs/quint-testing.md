@@ -412,6 +412,6 @@ To run the second kind in `vergo verify` as well, set `mode: both` and
   state.
 - [Test code that sends messages](quint-messages.md) is the next guide. It is
   about messages that get lost or arrive twice.
-- [Test distributed services](distributed.md) lists the examples and the tools
+- [Test distributed services](quint-messages.md) lists the examples and the tools
   for networks, clocks and recorded histories.
 - The [raft example](../examples/distributed/raft/) tests an existing library.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# docs/consolidation.md: hosts that cannot execute linux/386 binaries
+# docs/architecture.md: hosts that cannot execute linux/386 binaries
 # need a runner named go_linux_386_exec, such as QEMU i386.
 set -eu
 cat > /tmp/hello386.go <<'EOF'

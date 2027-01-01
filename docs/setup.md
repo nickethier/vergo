@@ -14,7 +14,7 @@ By default it does three things. It lists both first, with the size and location
 2. **Builds Vergo's proof library** with Lean, so that your first proof does not have to wait for it. This takes a minute or two, or longer if your module already has rules of many kinds.
 3. **Writes a skill for coding agents** into the module.
 
-With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](distributed.md). To install only Quint, in any directory, run:
+With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](quint-messages.md). To install only Quint, in any directory, run:
 
 ```sh
 vergo setup -quint -lean=false -guide=false

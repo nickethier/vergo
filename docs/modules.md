@@ -1,6 +1,6 @@
 # Verify code in your Go module
 
-Install Go 1.26.12. Run `go install github.com/nickethier/vergo/cmd/vergo@latest` and add the Go bin directory to PATH. Then run [`vergo setup`](setup.md) to install Lean 4.22.0 (new in v0.2.0), or put your own Lean 4.22.0 on PATH. With elan, use `elan toolchain install leanprover/lean4:v4.22.0`. `vergo version` shows what you installed and the Go release that built it. The consuming Go module needs no Vergo dependency. For a working example, run `vergo verify` from [testdata/module](../testdata/module).
+You need Go 1.26 or newer. Contributors pin the releases in [testing and CI](testing-and-ci.md#supported-go-releases). Run `go install github.com/nickethier/vergo/cmd/vergo@latest` and add the Go bin directory to PATH. Then run [`vergo setup`](setup.md) to install Lean 4.22.0 (new in v0.2.0), or put your own Lean 4.22.0 on PATH. With elan, use `elan toolchain install leanprover/lean4:v4.22.0`. `vergo version` shows what you installed and the Go release that built it. The consuming Go module needs no Vergo dependency. For a working example, run `vergo verify` from [testdata/module](../testdata/module).
 
 ## First property
 
@@ -59,15 +59,15 @@ Use normal helper lemmas. `vergo verify take` shows the first error at its posit
 
 To compare the compiled Go method with the generated Lean model on concrete inputs, run `vergo conform -target take`. The [native conformance guide](native-conformance.md) also covers independent specifications, bounded domains, stateful traces, replay and [exporting reviewed failures as Go tests](native-conformance.md#export-a-reviewed-counterexample).
 
-A failed proof does not show that the code is wrong. A warning that the rule is always true means the pass says nothing about your code. For more complex proofs, [inspect the steps that need justification](obligations.md) alongside their Go source locations.
+A failed proof does not show that the code is wrong. A warning that the rule is always true means the pass says nothing about your code. For more complex proofs, [inspect the steps that need justification](contributor/obligations.md) alongside their Go source locations.
 
 ## Review changes against the same contract
 
-For a refactor, rerun the existing proof first. If the proof depends on the old implementation, update it against the same contract. If the intended behavior changes, review the contract change explicitly. In the [quota experiment](milestones/milestone-5-results.md), changing `<` to `<=` broke both the method and machine proofs. Reversing the operands and the comparison together preserved both proofs.
+For a refactor, rerun the existing proof first. If the proof depends on the old implementation, update it against the same contract. If the intended behavior changes, review the contract change explicitly. In the [quota experiment](history/milestones/milestone-5-results.md), changing `<` to `<=` broke both the method and machine proofs. Reversing the operands and the comparison together preserved both proofs.
 
 ## Read-only pointer methods
 
-Select a declared method as `Type.Method`, including when Go declares it on `*Type`. For example, with the [bbolt benchmark](../research/m7/README.md) checked out, run these commands from its module root.
+Select a declared method as `Type.Method`, including when Go declares it on `*Type`. For example, with the [bbolt benchmark](../research/m7/) checked out, run these commands from its module root.
 
 ```sh
 vergo scan ./internal/common
@@ -77,7 +77,7 @@ vergo verify page-valid
 
 The model takes a snapshot of the record. **The caller must provide a non-nil receiver and keep its contents stable throughout the call.** The proof does not cover nil dereferences or concurrent changes. Review this assumption at call sites. Vergo shows it in the generated scaffold and verification report. The JSON report records `read_only_receiver` on the interface and the corresponding rule in `model_assumptions`. Changing from a pointer method to a value method invalidates evidence even when the field projections look identical.
 
-The method can take arguments, loop, return any results that a [value function](records.md) can return, and call other functions. Its struct must be named, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
+The method can take arguments, loop, return any results that a [value function](modules.md) can return, and call other functions. Its struct must be named, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
 
 Vergo rejects a method that lets its receiver out of sight: passing it to another function, capturing it in a closure or converting it to an interface. A method that returns its receiver, or passes it or another pointer on to be read, can still have the model for [pointers that may be nil](#pointers-that-may-be-nil). A method outside this subset can still be used by the application. Its behavior is outside the proof.
 
@@ -119,11 +119,11 @@ In a rule, pass `nil` for a pointer such as `*slog.Logger`, as in `NewCache(nil,
 - A call of a function that a local struct holds in a field, if the code changes the struct after it makes it. Vergo [follows other structs with functions](#pass-a-function), such as `Option{apply: f}`.
 - An option that keeps a function, as in `WithHook(f)`.
 
-`time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. Outside a rule, it rejects `==` on two times, because that compares their locations, and methods such as `Year`, which read it. [Rules about times](rules.md#rules-about-times) can use both. `Format` and `time.Parse` have no model. [Milestone 102](milestones/milestone-102.md) has examples.
+`time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. Outside a rule, it rejects `==` on two times, because that compares their locations, and methods such as `Year`, which read it. [Rules about times](rules.md#rules-about-times) can use both. `Format` and `time.Parse` have no model. [Milestone 102](history/milestones/milestone-102.md) has examples.
 
-A proof about sorted input times may need the assumption `time_order`. If a is not after b and b is not after c, Vergo then assumes that a is not after c. The report warns when the proof depends on this. Go can break this order when only some times have a monotonic reading, even if the clock never goes backwards. See [input times](milestones/milestone-136.md#input-times).
+A proof about sorted input times may need the assumption `time_order`. If a is not after b and b is not after c, Vergo then assumes that a is not after c. The report warns when the proof depends on this. Go can break this order when only some times have a monotonic reading, even if the clock never goes backwards. See [input times](history/milestones/milestone-136.md#input-times).
 
-The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](milestones/milestone-102.md) extends it to results, and [Milestone 115](milestones/milestone-115.md) to what code can store.
+The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](history/milestones/milestone-46.md) explains why this is sound, and [Milestone 51](history/milestones/milestone-51.md) and [Milestone 61](history/milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](history/milestones/milestone-102.md) extends it to results, and [Milestone 115](history/milestones/milestone-115.md) to what code can store.
 
 ## Generic functions and types
 
@@ -151,18 +151,18 @@ These have no model:
 - Functions that change the elements of a slice of strings or structs, unless they only [sort, reverse or compact it](#sort-a-slice). `slices.Concat` has no model for these types either.
 - A generic type that refers to itself, if the function reads that field.
 
-[Milestone 101](milestones/milestone-101.md) has examples and proofs.
+[Milestone 101](history/milestones/milestone-101.md) has examples and proofs.
 
 ## Strings, arrays and slices in a struct
 
 A method can use fields that are strings, or arrays and slices of integers. In Lean a string is a list of bytes, an array is a `Vector` and a slice is a list of its elements. Indexing out of range gives `.panic`, so the result type becomes a `Vergo.Outcome`.
 
 - A slice is a copy of its elements. The caller must keep them unchanged during the call, and nil and empty are the same unless the code [compares with nil](#nil-and-empty). Reports state this under `slice_fields`.
-- A method can replace a slice field and write an element of an array or a slice, as in `s.words[i>>6] |= bit` or `c.Items[i].Qty = n` ([Milestone 95](milestones/milestone-95.md)). The report then says that no other slice may use the same memory. In your own code, Vergo checks this for each caller that it models.
+- A method can replace a slice field and write an element of an array or a slice, as in `s.words[i>>6] |= bit` or `c.Items[i].Qty = n` ([Milestone 95](history/milestones/milestone-95.md)). The report then says that no other slice may use the same memory. In your own code, Vergo checks this for each caller that it models.
 - A slice may share memory with an array in the same struct, as after `b.data = b.small[:]`. Vergo therefore rejects a pointer method that writes an array when the struct or an argument also has a slice of that element type.
 - If a writing method panics, the model does not describe the fields it had already written. Reports state this under `receiver_panic`.
 
-[Milestone 47](milestones/milestone-47.md) has examples and proofs.
+[Milestone 47](history/milestones/milestone-47.md) has examples and proofs.
 
 ## Writable pointer methods
 
@@ -182,9 +182,9 @@ Here the sequence is a 64-bit word. Incrementing its maximum gives zero. The upd
 
 The arguments and results can be scalars, strings, arrays, slices or named records, and a result can also be an [error](#error-results). In Lean the Go results come first, in order, and the final receiver comes last. Fields that are not scalars, [strings, arrays, slices](#strings-arrays-and-slices-in-a-struct) or named records of them are [skipped](#fields-without-a-model), and the method must not use them.
 
-The method can [branch](milestones/milestone-12.md), loop, and call value functions and other methods on its own receiver, including ones that write. Each call gets the receiver as it is at that point, and the state that a writing method leaves is what the next statement sees. A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents.
+The method can [branch](history/milestones/milestone-12.md), loop, and call value functions and other methods on its own receiver, including ones that write. Each call gets the receiver as it is at that point, and the state that a writing method leaves is what the next statement sees. A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents.
 
-A loop in a writing method can only call functions that cannot panic. In a read-only method or an ordinary function, a loop [can call functions that panic](milestones/milestone-62.md). A function on values [can call several functions with loops](milestones/milestone-70.md), also from its own loop. A writing method cannot call a function that loops, or [call itself](#functions-that-call-themselves). `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
+A loop in a writing method can only call functions that cannot panic. In a read-only method or an ordinary function, a loop [can call functions that panic](history/milestones/milestone-62.md). A function on values [can call several functions with loops](history/milestones/milestone-70.md), also from its own loop. A writing method cannot call a function that loops, or [call itself](#functions-that-call-themselves). `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](history/milestones/milestone-48.md) has examples and proofs.
 
 A setter can replace a whole field with a record argument of the same named type. For example, bbolt’s `Meta.SetRootBucket(b InBucket)` stores a complete bucket header. The following property preserves every other field, including the freelist and checksum.
 
@@ -194,7 +194,7 @@ def Contract : Prop :=
     implementation h v = { h with f_root := v }
 ```
 
-Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported. The exceptions are a field that holds [a struct with pointer methods](#pointer-methods-on-a-struct-in-a-field), and [an element of a slice](#pointer-methods-on-an-element-of-a-slice).
+Methods may [read and update nested fields](history/milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported. The exceptions are a field that holds [a struct with pointer methods](#pointer-methods-on-a-struct-in-a-field), and [an element of a slice](#pointer-methods-on-an-element-of-a-slice).
 
 ## Pointer methods on a local struct
 
@@ -212,10 +212,10 @@ Each call takes the current value and gives back the new one, so the statements 
 
 - The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
 - The address can only be used to read or write fields, to copy the struct, to call its methods and to [lend it to a function](#lending-a-struct-to-a-function). Vergo rejects storing it or capturing it. A function can [return it](#constructors).
-- A loop can change the struct and call its methods, as in `for i := range len(s) { t.Mark(s[i]) }`. A panic in such a method ends the loop and the function. A method with a loop of its own can be called too, if no field of the struct is an array. [Milestone 80](milestones/milestone-80.md) has examples and proofs.
+- A loop can change the struct and call its methods, as in `for i := range len(s) { t.Mark(s[i]) }`. A panic in such a method ends the loop and the function. A method with a loop of its own can be called too, if no field of the struct is an array. [Milestone 80](history/milestones/milestone-80.md) has examples and proofs.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
 
-[Milestone 49](milestones/milestone-49.md) has examples and proofs.
+[Milestone 49](history/milestones/milestone-49.md) has examples and proofs.
 
 ## Lending a struct to a function
 
@@ -233,7 +233,7 @@ The parameter can also be an interface with methods, as in `readNumber(bytes.New
 - The called function has to follow the same rules as a method. It cannot store the pointer, compare it with another one or take the type out of the interface.
 - The pointer can be any argument if the called function is in the same module and the code around it only has the struct in a variable. In Go's own library it has to be the first one.
 
-`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
+`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. [Milestone 83](history/milestones/milestone-83.md) has examples and proofs.
 
 ## Pointer methods on a struct in a field
 
@@ -258,7 +258,7 @@ The field can be at any depth, such as `f.decoder.in`, or embedded. The outer st
 - The called function cannot store the pointer or set it to something else. The caller cannot keep it in a variable first, as in `c := &d.in`.
 - The methods of the types in `sync` are not followed this way. A `strings.Builder` has to be [a local variable](#build-a-text), not a field. Neither is a deferred call.
 
-[Milestone 97](milestones/milestone-97.md) has examples and proofs.
+[Milestone 97](history/milestones/milestone-97.md) has examples and proofs.
 
 ### Readers in a field
 
@@ -288,7 +288,7 @@ Vergo accepts `Pair` if it can show that nothing else has the pointer in the fie
 
 `io.ReadAll` works with a `bytes.Reader` or a `strings.Reader`. Vergo does not translate it. It assumes that `io.ReadAll` returns all bytes that the reader has left and no error, and the report says so. [A proof about Go's code](../stdlib/README.md#reading-everything) supports this.
 
-[Milestone 119](milestones/milestone-119.md) has examples and proofs.
+[Milestone 119](history/milestones/milestone-119.md) has examples and proofs.
 
 ## Parsers of binary messages
 
@@ -322,7 +322,7 @@ A reader of bytes in memory is a `*bytes.Reader`, a `*strings.Reader`, an `*io.L
 - `io.ReadAll` with a limit and `binary.Read` for a struct are assumptions that reports name.
 - Vergo accepts functions with many reads one after the other, but often cannot prove a rule about them in time. Write rules about the parts first.
 
-[Milestone 126](milestones/milestone-126.md) has examples and proofs.
+[Milestone 126](history/milestones/milestone-126.md) has examples and proofs.
 
 ## Pointer methods on an element of a slice
 
@@ -353,7 +353,7 @@ The slice can be a field at any depth of a struct, as above, or a local variable
 - After the call, another slice that may share the memory cannot be read.
 - Elements that are pointers, slices in elements of slices, and arrays are not followed this way.
 
-[Milestone 103](milestones/milestone-103.md) has examples and proofs.
+[Milestone 103](history/milestones/milestone-103.md) has examples and proofs.
 
 ## Lists that the code changes in place
 
@@ -399,7 +399,7 @@ out := make([]byte, len(section)+len(key))
 copy(out[copy(out, section):], key)
 ```
 
-The copies have to fill it completely and in order ([Milestone 140](milestones/milestone-140-results.md)).
+The copies have to fill it completely and in order ([Milestone 140](history/milestones/milestone-140-results.md)).
 
 Two lists can share memory in Go, and then a change to one shows in the other. A model has only the elements, so Vergo checks that no such change is visible. It rejects the function otherwise:
 
@@ -409,7 +409,7 @@ Two lists can share memory in Go, and then a change to one shows in the other. A
 
 Vergo does not follow writes to an element of an inner list, as in `rows[i].vals[j] = x` or `grid[i][j] = x`, or through a list of pointers.
 
-[Milestone 124](milestones/milestone-124.md) has examples and proofs.
+[Milestone 124](history/milestones/milestone-124.md) has examples and proofs.
 
 ## Constructors
 
@@ -450,7 +450,7 @@ The model returns a zero struct for the nil, so a contract should say what the s
 - A method with a pointer receiver cannot be a constructor.
 - The struct can have [fields without a model](#fields-without-a-model). The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
 
-[Milestone 57](milestones/milestone-57.md) and [Milestone 59](milestones/milestone-59.md) have examples and proofs.
+[Milestone 57](history/milestones/milestone-57.md) and [Milestone 59](history/milestones/milestone-59.md) have examples and proofs.
 
 ## Chained calls
 
@@ -465,7 +465,7 @@ func (q *Query) Limit(n int64) *Query {
 func RuleLimit(n int64) bool { return New().Limit(n).Name("all").limit == n }
 ```
 
-The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](milestones/milestone-69.md) has examples and proofs.
+The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](history/milestones/milestone-69.md) has examples and proofs.
 
 Calls can also pass on the pointer to a struct that a function just made, and get other such pointers:
 
@@ -474,7 +474,7 @@ req := NewMessage(7)
 resp := new(Message).ReplyTo(req).Note("late")
 ```
 
-Both names of one struct then see each change. Every step has to return the same pointer on all paths: its receiver, one parameter, or a struct that it made. Vergo rejects a step that returns its receiver on one path and nil or another struct on the next, and two structs that extend one list. [Milestone 138](milestones/milestone-138.md) has examples and proofs.
+Both names of one struct then see each change. Every step has to return the same pointer on all paths: its receiver, one parameter, or a struct that it made. Vergo rejects a step that returns its receiver on one path and nil or another struct on the next, and two structs that extend one list. [Milestone 138](history/milestones/milestone-138.md) has examples and proofs.
 
 ## Pointers that may be nil
 
@@ -499,7 +499,7 @@ In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, a
 - The function can return such a pointer, and can take slices of them.
 - A pointer field that leads back to its own struct type makes [a list or a tree](#lists-and-trees).
 
-Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs for structs, and [Milestone 84](milestones/milestone-84.md) for optional numbers and strings:
+Vergo uses this model only when no other model of pointers fits. [Milestone 73](history/milestones/milestone-73.md) has examples and proofs for structs, and [Milestone 84](history/milestones/milestone-84.md) for optional numbers and strings:
 
 ```go
 func (s *Settings) GetRetries() int64 {
@@ -512,7 +512,7 @@ func (s *Settings) GetRetries() int64 {
 
 Functions that make such pointers have a model too, such as `func Of(n int64) *int64 { return &n }` and generic helpers like `Or[T any](p *T, other T) T`. A pointer to a slice or to another pointer has none.
 
-A loop can keep and return a struct or a pointer ([Milestone 85](milestones/milestone-85.md)), such as the user with an ID or the cheapest item. It can also keep the address of its loop variable, if the module has `go 1.22` or later, or of an element of a slice, if the function and what it calls write to no slice of that type.
+A loop can keep and return a struct or a pointer ([Milestone 85](history/milestones/milestone-85.md)), such as the user with an ID or the cheapest item. It can also keep the address of its loop variable, if the module has `go 1.22` or later, or of an element of a slice, if the function and what it calls write to no slice of that type.
 
 ### Lists and trees
 
@@ -543,7 +543,7 @@ In Lean the pointer is a type with the cases `null` and `node`, so a proof can u
 - Code can walk through nodes and make new ones. It cannot change a node that a pointer already leads to, as in `last.Next = &Node{}` in a loop.
 - Besides its pointers a node can hold numbers, Booleans, strings and structs of those. Other fields, such as a slice of children, have [no model](#fields-without-a-model).
 
-[Milestone 109](milestones/milestone-109.md) has examples and proofs.
+[Milestone 109](history/milestones/milestone-109.md) has examples and proofs.
 
 ### Functions that call themselves
 
@@ -580,7 +580,7 @@ Vergo rejects these uses:
 - A comparison of two interfaces. A comparison with nil is fine.
 - A change to a struct or slice after an interface holds it.
 
-[Milestone 93](milestones/milestone-93.md) has examples and proofs.
+[Milestone 93](history/milestones/milestone-93.md) has examples and proofs.
 
 ### Calls to code that Vergo does not know
 
@@ -640,7 +640,7 @@ func RuleBest(s Supplier, sku string) bool { return Best(s, sku) >= 0 }
 - Code can ask for more methods, as in `if c, ok := s.(io.Closer); ok`. The answer can be yes or no. This works for a value that can have none of your own types.
 - A list can mix your own types with ones that Vergo does not know, as in `[]Supplier{stored{}, s}`. Vergo follows the methods of the types that it knows.
 
-[Milestone 117](milestones/milestone-117.md) has examples and proofs.
+[Milestone 117](history/milestones/milestone-117.md) has examples and proofs.
 
 #### Hand over a list, map or pointer
 
@@ -712,17 +712,17 @@ func RuleVisitorReadsBack(language, name, value string) bool {
 }
 ```
 
-This works because the rule makes the context, the struct and the store `oneVisitor`, so Vergo can follow each pointer to its struct. The proof covers this store with every input of the rule. It says nothing about other stores. [Milestone 137](milestones/milestone-137.md) has the details and limits.
+This works because the rule makes the context, the struct and the store `oneVisitor`, so Vergo can follow each pointer to its struct. The proof covers this store with every input of the rule. It says nothing about other stores. [Milestone 137](history/milestones/milestone-137.md) has the details and limits.
 
-The same step follows a value of type `any` whose type the rule shows, through generic functions, type switches, `reflect.TypeOf` and code of other modules. So `cast.ToString(n)` and `settings.SetLimit(any(n))` have a model for a whole number `n`, but not for a value of type `any` that the rule gets as an input ([Milestone 139](milestones/milestone-139-results.md)).
+The same step follows a value of type `any` whose type the rule shows, through generic functions, type switches, `reflect.TypeOf` and code of other modules. So `cast.ToString(n)` and `settings.SetLimit(any(n))` have a model for a whole number `n`, but not for a value of type `any` that the rule gets as an input ([Milestone 139](history/milestones/milestone-139-results.md)).
 
 #### Checksums
 
 `sha256.Sum256` and `sha256.New` with `Write`, `Sum` and `Reset` work, also with `io.WriteString` and `fmt.Fprintf` into the hash, and so does `hex.EncodeToString`. The method `EncodeToString` of `base64.StdEncoding`, `URLEncoding`, `RawStdEncoding` and `RawURLEncoding` works too, but not that of an encoding that your code makes. A proof can use that the same bytes have the same checksum, and that a checksum has 32 bytes. It cannot use that different bytes have different checksums, because that is not true for all of them. Go computes checksums in assembly on most processors, so Vergo assumes this. A [separate proof](../stdlib/README.md#sha-256) covers Go's own Go code. Other hashes are rejected.
 
-[Milestone 125](milestones/milestone-125.md) has examples and proofs for all four.
+[Milestone 125](history/milestones/milestone-125.md) has examples and proofs for all four.
 
-This works in rules only. `vergo add` and `vergo conform` refuse a function with such calls, because a Lean contract has no way to say what a call returned. `vergo try` [writes the missing code itself](rules.md#code-from-outside). [Milestone 105](milestones/milestone-105.md) has the details.
+This works in rules only. `vergo add` and `vergo conform` refuse a function with such calls, because a Lean contract has no way to say what a call returned. `vergo try` [writes the missing code itself](rules.md#code-from-outside). [Milestone 105](history/milestones/milestone-105.md) has the details.
 
 #### Change a struct from a store
 
@@ -747,7 +747,7 @@ The store can keep the pointer, change what it leads to, and return the same poi
 - After a write to a struct from outside, the code reads it only through the same variable. It cannot read another struct of that type that it had before.
 - After the code hands a pointer over, it reads nothing that the pointer leads to. Read what you need first, or load the struct again. A pointer that the code had before it made the new struct is another one, so it can still be read.
 
-A rule can check what the code returns. It cannot check what the store got, because the model does not record it. [Milestone 106](milestones/milestone-106.md) lists what is rejected.
+A rule can check what the code returns. It cannot check what the store got, because the model does not record it. [Milestone 106](history/milestones/milestone-106.md) lists what is rejected.
 
 ### Methods of a sealed interface
 
@@ -773,9 +773,9 @@ Go leaves one way around the seal. Another package can embed an exported type, o
 
 Vergo rejects a sealed interface if one of its types is generic, is declared inside a function, gets the called method from an embedded field, or holds a value of the same interface again.
 
-A struct can also get its methods from such an interface, as a `Job` that embeds a `schedule` does. Vergo follows `job.next(now)` if the code shows which value the field holds. A function that fills in the job can choose it on several paths. Vergo rejects a job whose schedule is another job, and code that changes the value behind the interface later. [Milestone 138](milestones/milestone-138.md) has examples and proofs.
+A struct can also get its methods from such an interface, as a `Job` that embeds a `schedule` does. Vergo follows `job.next(now)` if the code shows which value the field holds. A function that fills in the job can choose it on several paths. Vergo rejects a job whose schedule is another job, and code that changes the value behind the interface later. [Milestone 138](history/milestones/milestone-138.md) has examples and proofs.
 
-[Milestone 96](milestones/milestone-96.md) has examples and proofs.
+[Milestone 96](history/milestones/milestone-96.md) has examples and proofs.
 
 ## Pointer inputs
 
@@ -794,7 +794,7 @@ The proof covers nil and pointers to the same struct. A contract for an ordinary
 - The function cannot loop or divide. It cannot call a method that loops, that takes another pointer, or that both writes and can panic.
 - Do not read a field in the same statement as a call that may change it, also through another pointer.
 
-[Milestone 54](milestones/milestone-54.md) has examples and proofs.
+[Milestone 54](history/milestones/milestone-54.md) has examples and proofs.
 
 A rule can do more with a pointer that nothing else leads to. Its struct can hold lists, and the methods can loop and replace these lists:
 
@@ -826,7 +826,7 @@ Errors can come from `nil`, `errors.New` or the error result of a helper, includ
 - **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. It can also be set once in an `init` function, as in `func init() { Error = inner.Error }`. Vergo looks for code that changes it in every package that the checked code needs. The report says that a package outside of these could still do so.
 - **A value of your own type** with an `Error` method, such as `&RangeError{Value: n}`. The error is then non-nil, even around a nil pointer. The model has the fields only if the code [looks for them](#look-at-an-error).
 
-[Milestone 45](milestones/milestone-45.md), [Milestone 52](milestones/milestone-52.md) and [Milestone 82](milestones/milestone-82.md) have more about these.
+[Milestone 45](history/milestones/milestone-45.md), [Milestone 52](history/milestones/milestone-52.md) and [Milestone 82](history/milestones/milestone-82.md) have more about these.
 
 ### Look at an error
 
@@ -858,7 +858,7 @@ Vergo rejects:
 - `errors.As` with an interface, `errors.Join` and `errors.Unwrap`.
 - A read of an error inside a value that the code looks for, as in `step.Err` after `errors.As(err, &step)`.
 
-[Milestone 100](milestones/milestone-100.md) has examples and proofs.
+[Milestone 100](history/milestones/milestone-100.md) has examples and proofs.
 
 ### Read the message of an error
 
@@ -878,7 +878,7 @@ func RuleMissingLimitNamed(topic string) bool {
 
 Vergo rejects the message of an error that `strconv` or another package makes in a type of its own, `%w` with a value of your own type instead of an `error`, and formats that are not constant. In Lean the message is the last field of the structure.
 
-[Milestone 130](milestones/milestone-130.md) has examples.
+[Milestone 130](history/milestones/milestone-130.md) has examples.
 
 ## Nil and empty
 
@@ -892,7 +892,7 @@ Vergo rejects the comparison if it cannot tell, for example for:
 
 In all other code, nil and empty are the same in the model, because the code cannot see a difference. Write a rule in Go for code that compares with nil. A Lean contract does not support it yet.
 
-[Milestone 130](milestones/milestone-130.md) has examples.
+[Milestone 130](history/milestones/milestone-130.md) has examples.
 
 ## Package variables and calls into other packages
 
@@ -904,9 +904,9 @@ The functions of package unicode for one character, such as `unicode.IsLetter`, 
 
 Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
 
-With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte` and `ContainsRune` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. [Milestone 60](milestones/milestone-60.md) has the details.
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte` and `ContainsRune` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](history/milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. [Milestone 60](history/milestones/milestone-60.md) has the details.
 
-`strings.Contains`, `Index`, `Cut`, `Count` and `Split` also work for a longer constant, as in `strings.Contains(url, "://")`. For these, Vergo assumes that `strings.Index` returns the first position of the text, or -1. Reports state this as a separate assumption, and tests compare it with real Go. The text can also be an input, as in `strings.Split(line, sep)`, under the same assumption. [Milestone 90](milestones/milestone-90.md) has examples and proofs.
+`strings.Contains`, `Index`, `Cut`, `Count` and `Split` also work for a longer constant, as in `strings.Contains(url, "://")`. For these, Vergo assumes that `strings.Index` returns the first position of the text, or -1. Reports state this as a separate assumption, and tests compare it with real Go. The text can also be an input, as in `strings.Split(line, sep)`, under the same assumption. [Milestone 90](history/milestones/milestone-90.md) has examples and proofs.
 
 `strings.IndexAny`, `LastIndexAny` and `ContainsAny`, and those of package bytes, look for any character of a set, as in `strings.ContainsAny(name, " \t/")`. The set can be a constant or an input. Vergo does not translate their code, which uses assembly and a table of bits. It assumes that they return what a plain loop over the characters returns, and the report says so. Tests compare the loop with Go for all short texts, also with bytes that are not UTF-8. With a set of one ASCII character, `IndexAny` and `ContainsAny` for strings need only the assumption about searches for one byte.
 
@@ -916,27 +916,27 @@ A function can call `log.Printf`, `log.Println`, `slog.Info` and the like, or th
 
 The values can be numbers, Booleans, strings, errors, and other values without methods of their own that print them. These are still rejected: a list of values, as in `log.Printf(format, values...)`, attributes such as `slog.String("key", v)`, `logger.With`, `log.Fatal`, and a `defer` that writes to a log. A rule cannot say what the log contains.
 
-In a rule, the logger can also be one that the rule or the checked code makes with a handler of its own, as in `slog.New(&discard{})`. Vergo then runs the code of `log/slog` with this handler. That works if `Enabled` of the handler returns false for the calls that the rule reaches, so nothing is written ([Milestone 139](milestones/milestone-139-results.md)).
+In a rule, the logger can also be one that the rule or the checked code makes with a handler of its own, as in `slog.New(&discard{})`. Vergo then runs the code of `log/slog` with this handler. That works if `Enabled` of the handler returns false for the calls that the rule reaches, so nothing is written ([Milestone 139](history/milestones/milestone-139-results.md)).
 
 ### Parse a number
 
-`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [A proof and a test](../stdlib/README.md#errors-from-strconv) support this. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
+`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [A proof and a test](../stdlib/README.md#errors-from-strconv) support this. [Milestone 82](history/milestones/milestone-82.md) has a proof about a parser of port numbers.
 
 ### Write a number and trim a text
 
-`strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` proves rules [about trimmed texts](rules.md#rules-that-trim-strings) and [about `Itoa` and `FormatInt`](rules.md#rules-about-numbers-in-texts). [Milestone 91](milestones/milestone-91.md) has two proofs.
+`strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` proves rules [about trimmed texts](rules.md#rules-that-trim-strings) and [about `Itoa` and `FormatInt`](rules.md#rules-about-numbers-in-texts). [Milestone 91](history/milestones/milestone-91.md) has two proofs.
 
 `panic(fmt.Sprintf("bad name %q", name))` and `panic(err)` work as well. The model records that Go panics, not the message.
 
 ### Format a text
 
-`fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, and with strings and whole numbers as arguments. `%d` can have a width up to 100, as in `%04d`, `%4d` and `%-4d`. Other flags and widths are rejected. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number, filled up to the width. Reports state this assumption, and tests compare it with real Go. For whole numbers, [a proof about Go's code](../stdlib/README.md#numbers-in-fmt) supports it. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](milestones/milestone-92.md) has examples and proofs.
+`fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, and with strings and whole numbers as arguments. `%d` can have a width up to 100, as in `%04d`, `%4d` and `%-4d`. Other flags and widths are rejected. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number, filled up to the width. Reports state this assumption, and tests compare it with real Go. For whole numbers, [a proof about Go's code](../stdlib/README.md#numbers-in-fmt) supports it. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](history/milestones/milestone-92.md) has examples and proofs.
 
 ### Build a text
 
 A function can write to a local `strings.Builder`, also in a loop, with `WriteString`, `WriteByte`, `WriteRune`, `Write` and `fmt.Fprintf(&b, ...)`. It can use `String`, `Len`, `Grow` and `Reset`, and pass `&b` to another function that writes to it and has no results. Do not copy the builder, keep it in a struct or use it in a function literal.
 
-`strings.ToLower`, `ToUpper`, `Join`, `Repeat`, `Map`, `Fields`, and `Replace` and `ReplaceAll` with a constant old text work too, and so do `[]rune(s)`, `string(r)` and `string(runes)`. [Milestone 98](milestones/milestone-98.md) lists what does not work yet.
+`strings.ToLower`, `ToUpper`, `Join`, `Repeat`, `Map`, `Fields`, and `Replace` and `ReplaceAll` with a constant old text work too, and so do `[]rune(s)`, `string(r)` and `string(runes)`. [Milestone 98](history/milestones/milestone-98.md) lists what does not work yet.
 
 ### Pass a function
 
@@ -986,9 +986,9 @@ func InRange(key string, opts ...RangeOption) RangeQuery {
 }
 ```
 
-[Milestone 140](milestones/milestone-140-results.md) has an example.
+[Milestone 140](history/milestones/milestone-140-results.md) has an example.
 
-A function that takes any function, or that returns one or a list of them, cannot be modeled on its own. Write a rule about a call that says which function it is. A list or map of functions that grows in a loop is rejected, and so is a function that comes back beside another result. [Milestone 94](milestones/milestone-94.md), [Milestone 116](milestones/milestone-116.md) and [Milestone 138](milestones/milestone-138.md) have examples and proofs.
+A function that takes any function, or that returns one or a list of them, cannot be modeled on its own. Write a rule about a call that says which function it is. A list or map of functions that grows in a loop is rejected, and so is a function that comes back beside another result. [Milestone 94](history/milestones/milestone-94.md), [Milestone 116](history/milestones/milestone-116.md) and [Milestone 138](history/milestones/milestone-138.md) have examples and proofs.
 
 ### Loop over an iterator
 
@@ -1017,7 +1017,7 @@ func (o Order) TooHeavy(limit int) bool {
 
 The loop can use `break`, `continue`, labels and `return`, and an iterator can go over another one. `slices.Collect` and `slices.Sorted` work with these iterators as well.
 
-If the loop can stop early, the iterator has to return as soon as `yield` returns false, as in `if !yield(x) { return }`. One that does more work after that is rejected. So is an iterator that the function gets from an unknown caller. The separator of `strings.SplitSeq` must be a constant, as for `strings.Split`. [Milestone 116](milestones/milestone-116.md) has the details.
+If the loop can stop early, the iterator has to return as soon as `yield` returns false, as in `if !yield(x) { return }`. One that does more work after that is rejected. So is an iterator that the function gets from an unknown caller. The separator of `strings.SplitSeq` must be a constant, as for `strings.Split`. [Milestone 116](history/milestones/milestone-116.md) has the details.
 
 ### Sort a slice
 
@@ -1033,7 +1033,7 @@ func ByPrice(items []Item) []Item {
 
 It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. A test shows that `sort.Slice` and `sort.SliceStable` run the same code. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
-The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. It can use `cmp.Compare` or `strings.Compare` for strings. Vergo does not translate the second one, which is assembly on most platforms. It assumes that the result is -1, 0 or 1 in the order of `<`, and the report says so. It can sort a part of the slice, as in `slices.Sort(xs[1:])`, if the comparison uses no variable around it. `sort.Sort` has no model. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
+The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. It can use `cmp.Compare` or `strings.Compare` for strings. Vergo does not translate the second one, which is assembly on most platforms. It assumes that the result is -1, 0 or 1 in the order of `<`, and the report says so. It can sort a part of the slice, as in `slices.Sort(xs[1:])`, if the comparison uses no variable around it. `sort.Sort` has no model. [Milestone 104](history/milestones/milestone-104.md) has examples and proofs.
 
 Floating-point numbers sort in the order of `cmp.Less`, so every NaN comes first. The numbers 0 and -0 compare as equal, and so do any two NaNs, so the model says nothing about their order.
 
@@ -1053,7 +1053,7 @@ Vergo models `slices.Insert`, `slices.Compact` and `slices.CompactFunc` for elem
 
 These functions can change the list that they get. Vergo rejects code that reads the old list after the call, such as `b := slices.Insert(a, i, x)` followed by `a[i]`. Pass `slices.Clone(a)` if you still need `a`.
 
-[Milestone 132](milestones/milestone-132.md) has examples and proofs.
+[Milestone 132](history/milestones/milestone-132.md) has examples and proofs.
 
 ### Helpers that change a list
 
@@ -1079,11 +1079,11 @@ Vergo rejects code if it cannot tell which list a name stands for:
 - A helper that keeps the list in a struct or in a function value.
 - A rule that lets a helper change one of two inputs of the same type. The two could share memory.
 
-[Milestone 138](milestones/milestone-138.md) has examples and proofs.
+[Milestone 138](history/milestones/milestone-138.md) has examples and proofs.
 
 ### Read a table
 
-A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 1,024 elements or 128 keys. It can go to functions that only read it, [including a pointer to a table](milestones/milestone-81.md) such as the ones in the unicode package. A missing key gives the zero value, and an index outside a slice panics, as in Go.
+A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 1,024 elements or 128 keys. It can go to functions that only read it, [including a pointer to a table](history/milestones/milestone-81.md) such as the ones in the unicode package. A missing key gives the zero value, and an index outside a slice panics, as in Go.
 
 A table can also hold slices, more tables and structs with slices, and its keys can be structs:
 
@@ -1093,25 +1093,25 @@ var grants = map[Role][]string{"admin": {"read", "write"}, "viewer": {"read"}}
 func Can(role Role, action string) bool { return slices.Contains(grants[role], action) }
 ```
 
-The slices of one table can have up to 1,024 elements together. The code can read them, copy them and pass them to functions that only read them. [Milestone 107](milestones/milestone-107.md) has examples and proofs.
+The slices of one table can have up to 1,024 elements together. The code can read them, copy them and pass them to functions that only read them. [Milestone 107](history/milestones/milestone-107.md) has examples and proofs.
 
-Nothing else in the package can write the variable, take its address, or return or pass on a map from it. A slice of numbers, strings or Booleans can be returned, kept in a struct and passed on, if the code of the package never writes its elements ([Milestone 140](milestones/milestone-140-results.md)). If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
+Nothing else in the package can write the variable, take its address, or return or pass on a map from it. A slice of numbers, strings or Booleans can be returned, kept in a struct and passed on, if the code of the package never writes its elements ([Milestone 140](history/milestones/milestone-140-results.md)). If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
 
-The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, for a slice that other packages get from a function or a struct, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
+The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, for a slice that other packages get from a function or a struct, and for a string that your build sets with `-ldflags -X`. [Milestone 64](history/milestones/milestone-64.md) lists what is rejected, and [Milestone 56](history/milestones/milestone-56.md) covers tables of bytes.
 
 ## Maps from the caller
 
 A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
 
-In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, unless the code [compares a map with nil](#nil-and-empty). Vergo rejects a write to a map from the caller. The function can fill and return [a map of its own](milestones/milestone-99.md).
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, unless the code [compares a map with nil](#nil-and-empty). Vergo rejects a write to a map from the caller. The function can fill and return [a map of its own](history/milestones/milestone-99.md).
 
-A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. A pointer method [can write to the map](#maps-that-a-method-changes) if nothing else uses it. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
+A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. A pointer method [can write to the map](#maps-that-a-method-changes) if nothing else uses it. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](history/milestones/milestone-79.md) has the details.
 
 An element can also be a list, an interface, a pointer, or another map, as in `map[string][]string`, `map[string]any` and `map[string]map[string]int`. An element that is a map or a list has to be read or replaced, not changed, unless the function or the struct [owns the map](#maps-that-a-method-changes). A pointer in a map can only be read through.
 
 The elements can also be of a type that has no model, such as `*big.Int`, a function, a channel or an interface. The function can then ask for `len(m)`, loop over the keys and look for one with `_, ok := m[k]`. Every use of an element is rejected, and the report says that the elements are not modeled.
 
-A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. [Milestone 78](milestones/milestone-78.md) has the details.
+A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. [Milestone 78](history/milestones/milestone-78.md) has the details.
 
 A map that the function made, or that a call returned, has a list in the order of its writes, which Go does not follow. A loop over such a map works in two cases: it goes over [the sorted keys](#copy-a-map-and-sort-its-keys), or the order makes no difference. Vergo sees the second in loops like these:
 
@@ -1124,7 +1124,7 @@ for name, n := range Count(words) {
 }
 ```
 
-Every early exit has to do the same, such as `return false` or `found = true; break`. Apart from that, the loop can only set a variable to one constant, count, or add up whole numbers, in variables that it does not read. Its expressions must not panic or call your functions, because the order would decide which call comes first. [Milestone 116](milestones/milestone-116.md#loops-over-a-map-of-the-function) has the details.
+Every early exit has to do the same, such as `return false` or `found = true; break`. Apart from that, the loop can only set a variable to one constant, count, or add up whole numbers, in variables that it does not read. Its expressions must not panic or call your functions, because the order would decide which call comes first. [Milestone 116](history/milestones/milestone-116.md#loops-over-a-map-of-the-function) has the details.
 
 Such a loop can also fill another map of the function, or a list that the next statement sorts:
 
@@ -1146,7 +1146,7 @@ A pass can read and write the other map at its own key, or at any key if every p
 
 In a rule, the same holds for a loop over a parameter. A rule can therefore call `Total(m)` twice, or with a map that it made, if the order makes no difference in `Total`.
 
-A loop can also look for the least or the greatest number, as in `if n < least { least = n }` or `most = max(most, n)`. It cannot keep the key of that number too, because two keys can have the same one. The elements can be pointers to structs that the function made, as in `all[key] = &Item{Price: price}`. [Milestone 140](milestones/milestone-140-results.md) has examples.
+A loop can also look for the least or the greatest number, as in `if n < least { least = n }` or `most = max(most, n)`. It cannot keep the key of that number too, because two keys can have the same one. The elements can be pointers to structs that the function made, as in `all[key] = &Item{Price: price}`. [Milestone 140](history/milestones/milestone-140-results.md) has examples.
 
 ### Copy a map and sort its keys
 
@@ -1168,9 +1168,9 @@ The code of `maps.Clone` is part of Go's runtime. Vergo does not translate it. I
 
 `maps.Clone` returns nil for a nil map, and a write to a nil map panics. The model does not follow whether the copy is nil, so Vergo rejects such a write. Add the check that the code needs anyway, `if out == nil { out = map[string]string{} }`, or fill a new map with `maps.Copy`. `maps.DeleteFunc`, `maps.Insert` and `maps.Collect` have no model.
 
-[Milestone 107](milestones/milestone-107.md) has examples and proofs.
+[Milestone 107](history/milestones/milestone-107.md) has examples and proofs.
 
-The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
+The report states the assumption that nothing changes the map during the call. [Milestone 66](history/milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](history/milestones/milestone-18.md), which allows writes.
 
 ### Maps that a method changes
 
@@ -1221,7 +1221,7 @@ The report states the assumption that each lock is free when the code starts. A 
 
 ## Variadic parameters
 
-A function can end in a parameter such as `size ...int`. In Lean it is a list, like any other slice parameter, and a call without extra arguments passes `[]`. The extra arguments can be numbers, strings, Booleans, structs and [interfaces](#interfaces-and-type-switches), as in `...any`. A function with functional options such as `...Option` has no model on its own, but Vergo follows a call that names its options. [Milestone 68](milestones/milestone-68.md) has the details.
+A function can end in a parameter such as `size ...int`. In Lean it is a list, like any other slice parameter, and a call without extra arguments passes `[]`. The extra arguments can be numbers, strings, Booleans, structs and [interfaces](#interfaces-and-type-switches), as in `...any`. A function with functional options such as `...Option` has no model on its own, but Vergo follows a call that names its options. [Milestone 68](history/milestones/milestone-68.md) has the details.
 
 ## Signed inputs and rendering evidence
 
@@ -1267,7 +1267,7 @@ Lean source can execute code. Use a disposable environment without secrets or wr
 {"version":1,"command":"verify","status":"ok","result":{"required":2,"completed":2,"passed":2,"failed":0}}
 ```
 
-Review result.checks for the selector, platform, contract, proof, fingerprints, translation and property status. Require the full expected matrix. An edited manifest can remove a target. Review the manifest and propositions independently. A model_proved result covers the stated Lean proposition on the generated model. Translation agreement shares infrastructure with the generator. See [trust boundaries](consolidation.md). Other Go behavior, callers, package-wide correctness and compiler correctness remain outside that claim.
+Review result.checks for the selector, platform, contract, proof, fingerprints, translation and property status. Require the full expected matrix. An edited manifest can remove a target. Review the manifest and propositions independently. A model_proved result covers the stated Lean proposition on the generated model. Translation agreement shares infrastructure with the generator. See [what a result means](guarantees.md). Other Go behavior, callers, package-wide correctness and compiler correctness remain outside that claim.
 
 Use `vergo status` for local receipt freshness. For a recorded success whose inputs still match, status reloads the selected Go sources, regenerates the IR, interfaces, assumptions and Lean modules, and compares the generated evidence including helper and Audit hashes. This requires the build environment but skips proof execution. Stale or inconsistent records cannot count as current proofs. Inspect the recorded report under `checks[].report` with `--json --full` and rerun `vergo verify` to refresh older records.
 
@@ -1297,7 +1297,7 @@ type State int
 func (s State) CanEdit() bool { return s == Draft || s == Open }
 ```
 
-The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
+The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Method expressions such as `State.CanEdit` are rejected. [Milestone 50](history/milestones/milestone-50.md) has examples and proofs.
 
 A method can also change the number through a pointer receiver, as in `func (s *State) Close() { *s = Closed }`. The next section describes the model.
 
@@ -1311,7 +1311,7 @@ type Tags []string
 func (t *Tags) Add(tag string) { *t = append(*t, tag) }
 ```
 
-The model is a struct with the one field `Value`, as if `Tags` were a struct with a slice in it. The caller must meet the same conditions as for [other methods that write](#writable-pointer-methods). A rule or a function can call such methods on its own variables. This also works for numbers, bools and strings. [Milestone 67](milestones/milestone-67.md) has examples and proofs.
+The model is a struct with the one field `Value`, as if `Tags` were a struct with a slice in it. The caller must meet the same conditions as for [other methods that write](#writable-pointer-methods). A rule or a function can call such methods on its own variables. This also works for numbers, bools and strings. [Milestone 67](history/milestones/milestone-67.md) has examples and proofs.
 
 A value receiver on a slice copies the header. Writing an element still changes the caller's backing array. Methods such as these use the same model as free functions taking the slice first.
 
@@ -1328,4 +1328,174 @@ Select a concrete method with `vergo add .:IDs.Swap --name swap`. The visible el
 
 Keep contents stable for reads and lend the window exclusively for writes. The direct paths record `slice_read` or `slice_write` in the report. A successful update returns the final list. Specify every element, including those untouched by the method.
 
-A failed bounds check returns `none`, which carries no memory. The [validator](../internal/core/direct_stores.go) checks straight-line stores separately. After the first write each access must reuse a checked index on the same window. This excludes a partial write before a later bounds panic. See the [Pgids replay](../research/m10/README.md) for examples and limitations.
+A failed bounds check returns `none`, which carries no memory. The [validator](../internal/core/direct_stores.go) checks straight-line stores separately. After the first write each access must reuse a checked index on the same window. This excludes a partial write before a later bounds panic. See the [Pgids replay](history/research/m10/README.md) for examples and limitations.
+
+## Value structs and value methods
+
+Use `-profile auto` and select a declared method by its Go type and name. From the repository root, inspect the generated interface first.
+
+```sh
+go run ./cmd/vergo emit -profile auto -pkg ./examples/records -func State.Step
+go run ./cmd/vergo check -profile auto -pkg ./examples/records -func State.Step \
+  -contract examples/records/Step.lean -proof examples/records/StepProof.lean
+```
+
+[State.Step](../examples/records/state.go) calls `Policy.Allows` and updates a copy of the receiver. The [contract](../examples/records/Step.lean) specifies both branches. A rejected request returns the original state, including its counter. On acceptance the remaining quota drops by exactly the cost, the counter increments modulo the target word size and the frozen flag stays unchanged. The [proof](../examples/records/StepProof.lean) splits on the two flags and the cost bounds. Changing the policy's inclusive limit to an exclusive one breaks the proof.
+
+The same contract also [checks arbitrary sequences of calls](modules.md) against an independent ledger.
+
+## Writing a contract
+
+Import `Model` and open `GoRecords`. The receiver comes first, so `implementation s p cost` models `s.Step(p, cost)`. The model also contains the called method under `Callee0`. Multiple results use Lean products. For this example the generated interface is equivalent to
+
+```lean
+-- linux/amd64
+structure GoRecords.State where
+  f_Remaining : BitVec 64
+  f_Accepted : BitVec 64
+  f_Frozen : Bool
+```
+
+The extractor records fields in declaration order, including unexported fields. Each package-level named struct has a package-qualified identity in the IR. The renderer shares declarations across the call graph and numbers name collisions in sorted identity order. Anonymous types start at `Anonymous`. Inspect `emit` for the exact suffixes. Field projections use `f_` and the original spelling, with `blank0`, `blank1`, etc. for blank fields at those positions.
+
+| Go field or argument | Lean representation in a record graph |
+| --- | --- |
+| bool | Bool |
+| uint8, byte | BitVec 8 |
+| uint32 | BitVec 32 |
+| uint64 | BitVec 64 |
+| uint | BitVec 32 or BitVec 64 according to GOARCH |
+| int | Int with target-width wrapping for addition, subtraction and multiplication |
+| string | List (BitVec 8) |
+| [N]uint8 | Vector (BitVec 8) N |
+| []uint64 | List (BitVec 64) |
+
+When writing a contract over Go inputs, restrict signed inputs to the target's signed range, list lengths to the maximum Go int and blank fields to their zero values. Lean permits additional values. Defined scalar types use their underlying representation. The list model forgets nil versus empty and backing storage identity.
+
+## Nested records and partial calls
+
+A nested field is another generated structure. Lean declarations follow dependency order. Assigning `s.Inner.N` rebuilds each enclosing record while preserving all other fields. Struct equality descends into comparable fields. Strings and arrays are compared by content. A slice anywhere in a record rules out equality, and a conversion that changes nested struct tags remains unsupported.
+
+Unsigned complement and variable shifts are available in auto record graphs. A possibly negative shift count introduces a `Vergo.Outcome` result in the function and its callers. Match `.done` or `.panic` explicitly in the contract. The [standard-library examples](history/early/stdlib-records.md) also document the narrow zone-identity and error abstractions.
+
+## Supported boundary
+
+A method's receiver may have fields of unsupported types while no reachable code uses them. So may the structs that a function takes by value or keeps in a variable. The fields are [left out of the structure and reported](modules.md#fields-without-a-model). Every other struct needs a model for all of its fields.
+
+This section describes value methods. See [read-only](modules.md#read-only-pointer-methods) and [writable](modules.md#writable-pointer-methods) pointer methods for the separate snapshot model, which allows loops. A function can also [call pointer methods on a struct in its own variable](modules.md#pointer-methods-on-a-local-struct).
+
+- Named and anonymous structs, including nested value structs, can have zero or more fields of the supported types. Literals, zero values, projections, local field assignments, swaps, comparable struct equality, direct calls and tuple returns use the same IR. Each assignment builds a fresh value, so earlier copies and other branches retain their old fields.
+- Use concrete, non-generic struct value receivers and acyclic control flow. Pointer receivers, escaping addresses, dynamic method dispatch, bound method values, recursion and loops are outside this interface.
+- Arrays and slices can hold any integer type. A slice field can be passed through, replaced, indexed or measured with `len`. `cap` is rejected. A function that compares a slice with nil works [only in rules](modules.md#nil-and-empty). A pointer method can also [write its elements](history/milestones/milestone-95.md). An element of an array field can be read and written, which changes only the copy. Existing operator restrictions still apply.
+- The historical `move` and `sequence` contracts retain their two-field `Pool` interface and natural-number bounds. Use `auto` for new records. The two historical Move IR hashes changed with the schema format. The [replay](history/research/m3/README.md#method-and-limits) checks those hashes and the Milestone 4 Model digests separately while preserving the original pilot freeze.
+
+## Mutable record references
+
+Use `-profile auto` for a function whose first arguments are pointers to the same nonzero-sized named record. Its fields can be machine integers, booleans and nested named value records. Remaining arguments and ordinary results are scalars. A pointer receiver counts as a root when a method takes additional pointer arguments. A method with only a receiver pointer keeps its existing [receiver contract](modules.md#read-only-pointer-methods).
+
+The model takes one target-width identity per pointer, followed by one initial record per pointer, then the scalar arguments. Zero denotes nil. Matching nonzero identities name a single live cell initialized by the **first** matching record. For example, with identities `7 0 7 9` and records `a b c d`, writing through the third pointer changes the first and third projections. The second projection keeps the nil placeholder `b`. The unused initial value `c` has no effect. Return values precede the final snapshots in pointer order.
+
+Loads freeze their value when the instruction executes. Copying a local link copies the reference to its cell. Subsequent writes through the link remain visible through every alias. Direct stores and straight-line writer helpers preserve completed writes when a later dereference panics. See the [pair contract](../testdata/conformance/m16_memory/verify/Late.lean) and [third-root alias contract](../testdata/conformance/m36_pointers/verify/Fault.lean). Earlier panic-only models with no preceding write retain their output shape. A loop with one natural header carries the live cells across transitions and takes explicit fuel.
+
+The compiler specializes each possible identity partition into the existing typed value IR. Historical pair, map and triple formats retain their wire tags and receipts. The general record schema uses version 44, with the number of roots inferred from the leading identity inputs and recorded under `memory_roots`. Validation checks the ordered partition tests, active cells, alias projections, loop slots and nil placeholders. The same target-dependent IDs flow through the existing evaluator and both Lean translations. The agreement theorem does not prove the Go frontend's choice of cells or addresses. Native differential tests check that choice separately.
+
+Partition count grows quickly. Two, three and four roots give five, fifteen and fifty-two cases. Existing IR depth and work limits bound extraction. Escaping addresses, pointer arithmetic, heterogeneous root types, caller records containing pointers, loop-carried pointer identities, allocation across loop iterations and arbitrary heap graphs remain outside the model. Fresh cells require successful allocation and callers must exclude concurrent access.
+
+## Multi-transition verification
+
+## Feature plan and acceptance criteria
+
+1. **Extraction.** Select methods from one SSA package snapshot. Require a common named value receiver, consistent field schemas and the same state type on return. Reject duplicate or incompatible methods.
+2. **Events and observations.** Generate a typed Lean event per method, preserving each payload signature. Carry a returned Boolean as an observation. A state-only return has no observation.
+3. **Agreement.** Compare dispatch through executable methods with dispatch through their quoted IR. Include all selected methods in the audit.
+4. **Proof workflow.** Generate a preservation lemma with one premise per method. Export the machine, per-method IR hashes and source-linked obligations for proof authors.
+5. **Lifecycle proof.** Prove capacity conservation and bounds across arbitrary sequences of Reserve, Commit, Release and Cancel, with a concrete initial state and explicit rejection behavior.
+6. **Regression gates.** Compare Go, IR and Lean on mixed histories. Replay on both word sizes. Check malformed selections, standalone export, payload order and a mutation that violates conservation.
+
+## Run the reservation proof
+
+The [Go example](../examples/reservation/state.go) divides a fixed amount of capacity into free, held and used units. Run these commands at the repository root.
+
+```sh
+go build -o vergo ./cmd/vergo
+methods=State.Reserve,State.Commit,State.Release,State.Cancel
+pkg=./examples/reservation
+./vergo validate -pkg "$pkg" -machine "$methods"
+./vergo obligations -pkg "$pkg" -machine "$methods" -contract "$pkg/Contract.lean"
+./vergo check -pkg "$pkg" -machine "$methods" \
+  -contract "$pkg/Contract.lean" -proof "$pkg/Proof.lean"
+```
+
+Set `GOARCH=386` or `GOARCH=amd64` on the Vergo invocation to select a word width. Build the CLI for the host first. Replace `check` with `emit` to export the entire Lean project as one file. Use `extract` with just the package and machine to inspect the ordered array of IR roots.
+
+| Method | Successful effect | Rejection |
+| --- | --- | --- |
+| Reserve(n) | Move n free units to held | n exceeds free |
+| Commit(n) | Move n held units to used | n exceeds held |
+| Release(n) | Move n used units to free | n exceeds used |
+| Cancel() | Return all held units to free | Always succeeds, no flag |
+
+The [contract](../examples/reservation/Contract.lean) states exact effects in natural numbers. Each rejected request must return the entire input state unchanged and report false. Zero-sized moves succeed. After **every finite history**, capacity is unchanged and the sum of the three bucket sizes equals it without modular wraparound. Each bucket is therefore bounded by capacity.
+
+The [proof](../examples/reservation/Proof.lean) starts from any valid state. It separately covers an initially empty allocation where all capacity is free. The invariant supplies the upper bounds needed to prove that successful additions fit in a Go word. Checking the sum alone could miss a method that moves units to the wrong bucket. The separate effect theorem checks the direction, amount and return flag for every event at its actual position in the trace.
+
+## Write a machine contract
+
+1. Transitions must be total. Use a single-function contract for a method that can panic. Use `-machine Type.Method,Type.Other` instead of `-func`. This selects the auto profile. Declare each method once, in the order you want the proof premises. Each receives the same supported struct by value and returns that type or a pair of that type and bool. Arguments may differ across methods.
+2. Import `Model` and `Trace` in the contract. Open `Machine` for the shared `State` type and the target-width `Word`. Define an invariant on the state. Give it an explicit fixed parameter for any initial quantity that must stay constant.
+3. Use `Machine.Event` constructors such as `.on_Reserve n`. The fields follow Go parameter order after the receiver. `Machine.dispatch s e` returns the new state paired with `some true`, `some false` or `none` for a method without a flag. `Machine.step` projects the state. A Boolean return has no built-in success semantics. The contract assigns its meaning.
+4. Apply `Machine.preserve` to get one goal per selected method, including each rejection path. The method models live under namespaces such as `Machine.T_Reserve`. Use `Vergo.Trace.invariant` for the final state and `Vergo.Trace.allSteps` for properties of every event. The [trace guide](modules.md) covers the induction pattern.
+5. Inspect `obligations` for the generated Lean modules, a preservation site per method and the qualified source sites. These are proof guidance. The audited proposition comes from the supplied contract. Review it for missing properties before accepting a proof.
+
+## Evidence and limits
+
+The package is loaded once per invocation. All methods share the same target, Go type identities and Lean structure declarations. The ordered list determines the combined IR hash. Per-method hashes include transitive callees and allow a reviewer to identify which implementation changed. The source manifest and module digests bind the result to the extracted build and checked Lean code.
+
+The audit checks dispatch agreement for each event, including the optional observation. It combines each method's executable-versus-quoted certificate with case analysis over events. Both dispatchers use the same event mapping. Go extraction, method selection and that mapping remain trusted. Differential tests exercise ordering, observations, mixed payloads and target widths.
+
+The event set is exactly the selected list. Other methods, Go driver logic, initialization code outside the model, concurrent calls, liveness and compiled binaries are outside the theorem. [Record restrictions](modules.md) still apply. A user's Lean contract can be weaker than the example, so a successful check alone gives no universal conservation guarantee.
+
+## Invariants over finite traces
+
+A Go transition can have acyclic control flow even when callers execute it millions of times. Import `Trace` in the Lean contract to reason about repeated calls. Vergo embeds [Trace.lean](../internal/contracts/Trace.lean), hashes it with the other proof inputs and includes it in standalone exports. The generated Go model stays unchanged.
+
+## Check the quota example
+
+```sh
+go build -o vergo ./cmd/vergo
+./vergo obligations -profile auto -pkg ./examples/records -func State.Step \
+  -contract examples/records/Step.lean
+./vergo check -profile auto -pkg ./examples/records -func State.Step \
+  -contract examples/records/Step.lean -proof examples/records/StepProof.lean
+```
+
+The [contract](../examples/records/Step.lean) requires both the exact one-call behavior and a theorem for every initial state and list of requests. Each request carries its own policy and cost. The [proof](../examples/records/StepProof.lean) uses the one-call theorem to prove that a Go state and a reference ledger stay in agreement.
+
+The ledger starts with zero spending and zero accepted requests. It decides eligibility using the initial quota and cumulative spending in unbounded natural numbers. It never looks at the Go implementation's intermediate states. After any finite sequence, including any prefix,
+
+- Remaining quota plus cumulative accepted cost equals the starting quota in natural numbers. This rules out underflow and overspending.
+- The counter equals its starting value plus the ledger's accepted count modulo the Go word size. Accepting a zero-cost request at the maximum counter value legitimately wraps it to zero.
+- The frozen flag equals its starting value.
+
+For example, start with five units and the largest possible counter. An enabled request for five at a limit of five spends the balance and wraps the counter. A request for one fails, then an enabled zero-cost request succeeds. The final balance is zero and the counter is one.
+
+## Reuse the induction lemmas
+
+Import `Model` and `Trace` at the top of the contract. Define a transition of type `S → E → S` that applies `implementation`. Bundle multiple Go arguments into an event, as in the quota example. `Vergo.Trace.run step s events` folds left in list order. The empty list returns the supplied state. `run_append` splits execution at any checkpoint.
+
+For a single-state invariant, a contract can quantify over valid starting states and events. Given a predicate `Valid` and a transition `step`, the proof has this shape.
+
+```lean
+-- Contract module
+def Contract : Prop :=
+  ∀ s, Valid s → ∀ events, Valid (Vergo.Trace.run step s events)
+
+-- Proof module, after proving preserve : ∀ s e, Valid s → Valid (step s e)
+theorem proved : Contract := by
+  intro s initial events
+  exact Vergo.Trace.invariant (I := Valid) initial preserve events
+```
+
+For an independent reference model, use `Vergo.Trace.related`. Prove the initial relation, then prove one event preserves the relation for any pair of related states. The two states can have different types. In the quota example this lets Lean keep exact totals beyond Go's machine range.
+
+The theorem concerns finite sequential calls to the extracted model. A Go driver must actually thread the returned state into the next call for the result to apply. Concurrency, the caller's loop implementation and eventual progress require separate arguments.

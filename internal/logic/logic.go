@@ -1,5 +1,5 @@
 // Package logic represents immutable scalar proof obligations. See
-// docs/logical-ir.md for the v1 wire format and semantics.
+// docs/design/logical-verification.md for the v1 wire format and semantics.
 package logic
 
 import (

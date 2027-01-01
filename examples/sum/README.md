@@ -23,5 +23,5 @@ go run ./cmd/vergo check -pkg ./examples/sum -func Sum8 \
 
 ## Expected outcome
 
-The check reports `model_proved`. [Phase 2](../../docs/phase-2.md) records this
+The check reports `model_proved`. [Phase 2](../../docs/history/phases/phase-2.md) records this
 as the first loop proof.
