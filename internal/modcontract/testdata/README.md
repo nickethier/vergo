@@ -1,6 +1,6 @@
 # MC0 quota expectations
 
-Select the production packages quota and client with their test declarations. Add mutants for negative controls. The contract package here stands in for the future marker package. Its empty methods do no verification.
+Select the production packages quota and client with their test declarations. Add mutants for negative controls. The test file imports the public contract marker package. Its empty methods do no verification.
 
 | Declaration | Target | Input domain | Guarantee |
 |---|---|---|---|

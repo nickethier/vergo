@@ -1,6 +1,6 @@
 package quota
 
-import "github.com/nickethier/vergo/internal/modcontract/testdata/contract"
+import "github.com/nickethier/vergo/pkg/contract"
 
 func ContractRemaining(c contract.C, limit, used, result uint64) {
 	c.Requires(used <= limit)
