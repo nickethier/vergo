@@ -144,7 +144,11 @@ func (h *handed) rewrite(sizes types.Sizes) (fn *ssa.Function, pkg *types.Packag
 		forms[i] = plain(sig.Params().At(i).Type())
 	}
 	h.instance(h.root, forms, nil, 0, h.root.Pos())
-	if len(h.stands) == 0 && !h.wrote && !slices.ContainsFunc(slices.Collect(maps.Values(h.funcs)), func(f *handedFunc) bool { return len(f.back) != 0 }) {
+	// A failed comma-ok assertion can eliminate the only call that would
+	// have changed the reader. Keep that specialization even without a write.
+	if len(h.stands) == 0 && !h.wrote && !slices.ContainsFunc(slices.Collect(maps.Values(h.funcs)), func(f *handedFunc) bool {
+		return len(f.back) != 0 || f.problem == nil && f.resolvedAssertion
+	}) {
 		return nil, nil, nil // The code is as before.
 	}
 	pkg = types.NewPackage(h.root.Pkg().Path(), h.root.Pkg().Name())

@@ -12,6 +12,8 @@ import (
 
 // handedFunc is a function in the new form.
 type handedFunc struct {
+	resolvedAssertion bool // A concrete layout resolved an interface assertion.
+
 	name    string
 	forms   []form // of the receiver, if any, and the parameters
 	results []heldResult

@@ -314,6 +314,8 @@ func readSize(r io.Reader) (uint32, error) {
 | A method that appends to a slice in its struct | Yes |
 | `binary.Write`, `bufio.Reader` | No |
 
+When helpers share a `*bytes.Reader`, check the remaining length as well as the decoded value. For example, after a tag byte and a two-byte big-endian field, a four-byte message should have one byte left. A short field can consume the rest of the message even when `binary.Read` leaves its destination unchanged. In contrast, `io.ReadFull` writes the available prefix into the destination on a short read.
+
 A reader of bytes in memory is a `*bytes.Reader`, a `*strings.Reader`, an `*io.LimitedReader` of one, or a struct of yours whose `Read` method only calls one of these.
 
 - The rule has to call a function that takes the bytes, such as `Parse(data []byte)`. Vergo does not know the reader of `readSize` on its own.
