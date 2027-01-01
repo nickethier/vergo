@@ -324,7 +324,7 @@ func index(w http.ResponseWriter, r *http.Request) {
 	d.CertBytes = certBytes(d.Cert)
 	d.Steps = certSteps(d.Cert)
 	d.OtherGoal = otherGoal(d.Cert)
-	d.ResultDelay = fmt.Sprintf("%.1fs", 0.3*float64(len(d.Steps)+2))
+	d.ResultDelay = fmt.Sprintf("%.1fs", 0.3*float64(len(d.Steps)+3))
 	if d.Res == "bug" {
 		d.Trace = tour.Messages.BuggyGo
 	} else {
@@ -1350,6 +1350,7 @@ const pageHTML = `<!doctype html>
 <div>
 {{if .Proof.Missed}}<p class="note">Missed by tests: this edit was chosen to hit an input the kernel tests do not name. {{if eq .Fn "accept"}}Accept rejects the untested pair token 4, high 4.{{else}}Next returns the same epoch when the epoch is 5.{{end}} The tests check the inputs someone wrote down. The contract is checked for every modeled input.</p>
 {{else if .Proof.Mutant}}<p class="note">Planted bug: {{if eq .Fn "accept"}}the comparison became token &lt;= high, so a stale token can be accepted{{else}}the MaxUint64 guard now returns epoch + 1, so Next wraps to 0{{end}}</p>{{end}}
+<p class="phone-verdict">{{range .Proof.Checks}}{{if eq .Status "model_proved"}}<span class="status ok"><i class="ring"></i>model_proved</span>{{else}}<span class="status warn"><i class="ring"></i>{{.Status}}</span>{{end}}{{end}}</p>
 <figure class="code go {{if ne .Ver "orig"}}is-changed{{end}}"><figcaption><span class="lang">Go</span> · kernel.go</figcaption><pre>{{.SourceHTML}}</pre></figure>
 </div>
 <div class="card stack">
@@ -1427,8 +1428,8 @@ const pageHTML = `<!doctype html>
 <figure class="code quint"><figcaption><span class="lang">Quint</span> · fencing.qnt</figcaption><pre>{{tint (index .Excerpt "accepts").Text "quint"}}</pre></figure>
 <p>Keep the Quint model fixed. Swap the real Go resource between the original code and a buggy copy.</p>
 <p class="row anchor" id="trace-controls">
-<a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" {{if eq .Res "orig"}}aria-current="true"{{end}} href="/?res=orig&amp;step={{.Step}}#trace-controls">Original Go resource</a>
-<a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" {{if eq .Res "bug"}}aria-current="true"{{end}} href="/?res=bug&amp;step={{.Step}}#trace-controls">Buggy Go (Accept always true)</a>
+<a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" {{if eq .Res "orig"}}aria-current="true"{{end}} href="/?res=orig&amp;step={{.Step}}#timeline">Original Go resource</a>
+<a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" {{if eq .Res "bug"}}aria-current="true"{{end}} href="/?res=bug&amp;step={{.Step}}#timeline">Buggy Go (Accept always true)</a>
 </p>
 {{if eq .Res "bug"}}
 <p>Showing the buggy Go resource at step {{.Step}}. The diagram and the comparison below are that replay.</p>
@@ -1449,6 +1450,7 @@ const pageHTML = `<!doctype html>
 {{if lt .Step (sub (len .Trace.Steps) 1)}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{add .Step 1}}#timeline">Next</a>{{end}}
 <a class="btn secondary" href="/?res={{.Res}}&amp;step=12#timeline">Jump to step 12 (delayed write arrives)</a>
 </p>
+<button class="btn secondary replay" type="button" data-replay="timeline">Replay</button>
 {{.Diagram}}
 <ol class="phone-diagram {{if ge .Step 12}}arrive-step{{end}}">
 <li>Step {{.Step}}: {{stepLabel .Step}}.</li>
@@ -1578,6 +1580,7 @@ const pageHTML = `<!doctype html>
 <div class="card">
 <p class="small">A step is one checked inference. Node numbers name expressions in the recorded obligation below. The names x and y are the two inputs of the Add64 example.</p>
 {{if .Obligation}}<figure class="code json"><figcaption><span class="lang">Obligation</span> · numbered expressions</figcaption><pre>{{tint .Obligation "out"}}</pre></figure>{{end}}
+{{if .Checked}}<button class="btn secondary replay" type="button" data-replay="checker">Replay</button>{{end}}
 <ol class="cert-flow {{if .Checked}}cert-walk{{end}}">
 <li>Obligation: the statement to be proved.</li>
 {{if .OtherGoal}}<li>This case uses a different recorded statement from the default certificate.</li>{{end}}
@@ -1608,7 +1611,7 @@ const pageHTML = `<!doctype html>
 {{range .B.NTrack.Stages}}
 <li class="card dash" style="display:block;margin:.5rem 0">
 <p><strong>{{.Stage}}</strong> {{.Summary}}</p>
-<p><span class="prov"><i class="mark mark-pr"></i>{{.State}}</span> <a href="{{.URL}}">#{{.Number}}</a></p>
+<p><span class="prov"><i class="mark mark-pr"></i>{{.State}}</span> <a class="tap" href="{{.URL}}">#{{.Number}}</a></p>
 </li>
 {{end}}
 </ul>
@@ -1663,7 +1666,7 @@ vergo verify</pre>
 <li>An Assumes: line in a verify report names a library call or model limit that vergo did not prove and instead assumed. The WAL panel lists the recorded assumptions for that example.</li>
 <li>Outside a rule proof: concurrency, databases, package initialization with side effects, reflection, unsafe, and the compiled binary.</li>
 </ul>
-<p><a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/guarantees.md">Full guarantees at the pinned commit</a></p>
+<p><a class="tap" href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/guarantees.md">Full guarantees at the pinned commit</a></p>
 <details>
 <summary>Roadmap: modular contracts, 12 open PRs</summary>
 <p>Modular contracts would check a function and the callers it reaches, without a separate rule for every caller. In the list below, a binding attaches a contract to a function. A scalar predicate is a yes-or-no condition on plain values. Lowering it means turning that condition into a statement to be proved. An obligation is that statement. Reconciles lowered occurrences means matching each translated call with the contract that should cover it.</p>
@@ -1683,28 +1686,47 @@ vergo verify</pre>
 </main>
 <script>
 (() => {
-  document.documentElement.classList.add('js');
-  const links = new Map([...document.querySelectorAll('.stops a')]
-    .map(a => [a.getAttribute('href').slice(1), a]));
+  const root = document.documentElement;
+  root.classList.add('js');
+  const bar = document.querySelector('.stops .wrap');
+  const links = new Map([...document.querySelectorAll('.stops a')].map(a => [a.getAttribute('href').slice(1), a]));
+  const show = a => {
+    if (!a || !bar) return;
+    const left = a.offsetLeft, right = left + a.offsetWidth;
+    if (left < bar.scrollLeft) bar.scrollLeft = left - 8;
+    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth + 8;
+  };
   const nav = new IntersectionObserver(es => {
     for (const e of es) if (e.isIntersecting) {
       links.forEach(a => a.removeAttribute('aria-current'));
-      links.get(e.target.id)?.setAttribute('aria-current', 'true');
+      const a = links.get(e.target.id);
+      a?.setAttribute('aria-current', 'true');
+      show(a);
     }
   }, { rootMargin: '-40% 0px -55% 0px' });
   document.querySelectorAll('section[id]').forEach(s => nav.observe(s));
+  document.querySelectorAll('.stops a').forEach(a => a.addEventListener('click', () => root.classList.add('smooth')));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (CSS.supports('animation-timeline: view()')) return;
-  const hit = location.hash && document.querySelector(location.hash);
-  const scope = hit ? hit.closest('section') : document;
-  if (hit) scope.classList.add('play');
+  const start = el => { el.classList.remove('seen'); void el.offsetWidth; el.classList.add('seen'); };
+  const groups = [...document.querySelectorAll('.watch, .seq, .cert-walk, .phone-diagram.arrive-step')];
   const play = new IntersectionObserver(es => {
-    for (const e of es) if (e.isIntersecting) {
-      e.target.classList.add('seen');
+    for (const e of es) if (e.isIntersecting && e.intersectionRatio >= 0.33) {
+      start(e.target);
+      if (e.target.classList.contains('cert-walk')) document.querySelectorAll('.check-result').forEach(start);
       play.unobserve(e.target);
     }
-  }, { threshold: 0.15 });
-  scope.querySelectorAll('.watch, .seq, .cert-walk, .check-result, .phone-diagram.arrive-step').forEach(el => play.observe(el));
+  }, { threshold: 0.33 });
+  groups.forEach(el => play.observe(el));
+  document.querySelectorAll('[data-replay]').forEach(btn => btn.addEventListener('click', () => {
+    if (btn.dataset.replay === 'timeline') document.querySelectorAll('.seq, .phone-diagram.arrive-step').forEach(start);
+    else {
+      const walk = document.querySelector('.cert-walk');
+      if (walk) start(walk);
+      document.querySelectorAll('.check-result').forEach(el => { el.classList.remove('seen'); });
+      const wait = walk ? walk.querySelectorAll('li').length * 300 : 0;
+      setTimeout(() => document.querySelectorAll('.check-result').forEach(start), wait);
+    }
+  }));
 })();
 </script>
 </body></html>`

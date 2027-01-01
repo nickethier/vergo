@@ -105,7 +105,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: auto; }
+html.smooth { scroll-behavior: smooth; }
 body {
   margin: 0;
   background: var(--bg);
@@ -135,7 +136,8 @@ pre {
   padding: 16px 18px;
   font-size: 14px;
   line-height: 1.6;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow-x: auto;
   max-width: 100%;
 }
@@ -303,10 +305,39 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
   background: var(--bg);
   border-top: 4px solid var(--stop);
 }
-.stop-6 {
+.stop-2, .stop-5 { background: var(--band); }
+.stop-4, .stop-6 {
   background: var(--navy);
   color: var(--on-navy);
   border-top-color: var(--cyan);
+}
+.stop-4 h2, .stop-4 h3, .stop-4 .eyebrow { color: var(--on-navy); }
+.stop-4 .eyebrow { color: var(--cyan); }
+.stop-4 p, .stop-4 li, .stop-4 td, .stop-4 summary { color: var(--on-navy); }
+.stop-4 a { color: var(--cyan); }
+.stop-4 .muted, .stop-4 .small, .stop-4 .prov { color: var(--on-navy-muted); }
+.stop-4 .card, .stop-4 .event, .stop-4 .trust-box, .stop-4 .note { background: var(--navy-2); border-color: #24367a; color: var(--on-navy); }
+.stop-4 .card p, .stop-4 .note { color: var(--on-navy); }
+.stop-4 code { background: rgba(254, 245, 228, .1); color: var(--on-navy); }
+.stop-4 pre { background: #010a28; }
+.stop-4 table { color: var(--on-navy); }
+.stop-4 th { background: #010a28; color: var(--on-navy); }
+.stop-4 .btn.secondary { color: var(--on-navy); border-color: var(--on-navy); }
+.stop-4 .stop-head { background: #0c1d55; }
+.stop-4 .stop-head h2 { color: #fef5e4; }
+.stop-4 .roles text, .stop-4 .seq text { fill: #fef5e4; }
+.stop-4 .roles line, .stop-4 .seq .msg { stroke: #fef5e4; }
+.stop-4 .roles line.delay, .stop-4 .seq .delay { stroke: #ff7a66; }
+.stop-4 .roles rect { fill: #0c1d55; stroke: #2a3d7a; }
+.stop-4 figcaption, .stop-4 .code figcaption { color: #fef5e4; }
+@media (prefers-color-scheme: light) {
+  .arrow { color: #1b2550; }
+}
+.stop-4 .btn { color: #fef5e4; background: #0c1d55; }
+.stop-4 .btn.secondary { color: #fef5e4; background: transparent; }
+@media (prefers-color-scheme: dark) {
+  .stop-4 .btn { color: #020e38; background: #1de8e4; }
+  .stop-4 .btn.secondary { color: #fef5e4; background: transparent; }
 }
 .stop-6 h2, .stop-6 h3, .stop-6 .eyebrow { color: var(--on-navy); }
 .stop-6 .eyebrow { color: var(--cyan); }
@@ -334,6 +365,9 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
 .stop-3 .stop-head { background: #020e38; }
 .stop-3 .stop-head h2 { color: #fef5e4; }
 .stop-3 .stop-head .eyebrow { color: #1de8e4; }
+.stop-6 .stop-head { background: #0c1d55; }
+.stop-6 .stop-head h2 { color: #fef5e4; }
+.stop-6 .stop-head .eyebrow { color: #1de8e4; }
 @media (prefers-color-scheme: dark) {
   .stop-3 .stop-head { background: #010a28; }
 }
@@ -360,7 +394,11 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
   .stop-num, .stop-2 .stop-num, .stop-3 .stop-num, .stop-4 .stop-num, .stop-5 .stop-num, .stop-6 .stop-num { color: #020e38; }
 }
 .stop .eyebrow { color: var(--stop); }
-.stop-6 .eyebrow { color: var(--cyan); }
+.stop-1 .eyebrow { color: #0a6b66; }
+.stop-4 .eyebrow, .stop-6 .eyebrow { color: var(--cyan); }
+@media (prefers-color-scheme: dark) {
+  .stop-1 .eyebrow { color: var(--stop-1); }
+}
 
 .card {
   background: var(--card);
@@ -590,6 +628,7 @@ summary {
   display: flex;
   align-items: center;
 }
+.tap { display: inline-flex; align-items: center; min-height: 44px; }
 .bytes-link, .anchor-link {
   display: inline-flex;
   align-items: center;
@@ -694,7 +733,10 @@ details[open] > summary::before { transform: rotate(45deg); }
 .pipe-step span { font-size: 12px; color: var(--muted); }
 .arrow { color: var(--muted); }
 .pipe-step.on + .arrow, .arrow:has(+ .pipe-step.on) {
-  color: var(--now);
+  color: #0a6b66;
+}
+@media (prefers-color-scheme: dark) {
+  .pipe-step.on + .arrow, .arrow:has(+ .pipe-step.on) { color: #1de8e4; }
 }
 .roles, .seq { display: block; width: 100%; max-width: 100%; height: auto; color: var(--ink); margin: .4rem 0 1rem; }
 .phone-diagram { display: none; margin: .4rem 0 1rem; padding-left: 1.2rem; font-size: 15px; line-height: 1.45; }
@@ -716,61 +758,34 @@ details, .bullets, .bullets li { min-width: 0; max-width: 100%; }
 .seq .ok { stroke: var(--proved); fill: var(--proved); }
 .seq .bad { stroke: var(--counterexample); fill: var(--counterexample); }
 .seq .lbl { font-size: 11px; }
-/* Animations stay off until the stop is in view. Default paint is the final state. */
-.play .is-changed .changed-line, .watch.seen .changed-line { animation: wipe .35s ease both; }
-.play .is-changed .status, .watch.seen .status { animation: pop .2s ease .25s both; }
-.play .seq .msg:not(.delay), .seq.seen .msg:not(.delay) { animation: draw .45s ease both; }
-.play .seq .msg.delay, .seq.seen .msg.delay { animation: fade .8s ease both; }
-.play .seq .now, .play .seq .lbl, .seq.seen .now, .seq.seen .lbl { animation: fade .3s ease both; }
-.play .seq .msg.arrive, .seq.seen .msg.arrive { animation: pop .25s ease 1.1s both; }
-.play .seq .msg.m1, .seq.seen .msg.m1 { animation-delay: 0s; }
-.play .seq .msg.m2, .seq.seen .msg.m2 { animation-delay: .12s; }
-.play .seq .msg.m3, .seq.seen .msg.m3 { animation-delay: .24s; }
-.play .seq .msg.m4, .seq.seen .msg.m4 { animation-delay: .36s; }
-.play .seq .msg.m5, .seq.seen .msg.m5 { animation-delay: .48s; }
-.play .seq .msg.packet, .seq.seen .msg.packet { animation-delay: .6s; animation-duration: .9s; }
-.play .cert-walk li, .cert-walk.seen li { animation: stepin .3s ease both; }
-.play .cert-walk li:nth-child(1), .cert-walk.seen li:nth-child(1) { animation-delay: 0s; }
-.play .cert-walk li:nth-child(2), .cert-walk.seen li:nth-child(2) { animation-delay: .3s; }
-.play .cert-walk li:nth-child(3), .cert-walk.seen li:nth-child(3) { animation-delay: .6s; }
-.play .cert-walk li:nth-child(4), .cert-walk.seen li:nth-child(4) { animation-delay: .9s; }
-.play .cert-walk li:nth-child(5), .cert-walk.seen li:nth-child(5) { animation-delay: 1.2s; }
-.play .cert-walk li:nth-child(6), .cert-walk.seen li:nth-child(6) { animation-delay: 1.5s; }
-.play .cert-walk li:nth-child(7), .cert-walk.seen li:nth-child(7) { animation-delay: 1.8s; }
-.play .cert-walk li:nth-child(8), .cert-walk.seen li:nth-child(8) { animation-delay: 2.1s; }
-.play .cert-walk li:nth-child(n+9), .cert-walk.seen li:nth-child(n+9) { animation-delay: 2.4s; }
-.play .check-result, .check-result.seen { animation: fade .3s ease var(--result-delay, 1.2s) both; }
-.play .phone-diagram.arrive-step li:last-child, .phone-diagram.arrive-step.seen li:last-child { animation: fade .4s ease .2s both; }
-
-@supports (animation-timeline: view()) {
-  html.js .is-changed .changed-line { animation: wipe .35s linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
-  html.js .is-changed .status { animation: pop .2s linear both; animation-timeline: view(); animation-range: entry 10% entry 50%; }
-  html.js .seq .msg:not(.delay) { animation: draw .45s linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; }
-  html.js .seq .msg.delay { animation: fade .8s linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; }
-  html.js .seq .now, html.js .seq .lbl { animation: fade .3s linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; }
-  html.js .seq .msg.arrive { animation: pop .25s linear 1.1s both; animation-timeline: view(); animation-range: entry 20% entry 70%; }
-  html.js .seq .msg.m1 { animation-delay: 0s; }
-  html.js .seq .msg.m2 { animation-delay: .12s; }
-  html.js .seq .msg.m3 { animation-delay: .24s; }
-  html.js .seq .msg.m4 { animation-delay: .36s; }
-  html.js .seq .msg.m5 { animation-delay: .48s; }
-  html.js .seq .msg.packet { animation-delay: .6s; }
-  html.js .cert-walk li { animation: stepin .3s linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
-  html.js .check-result { animation: fade .3s linear both; animation-timeline: view(); animation-range: entry 15% entry 60%; }
-  html.js .phone-diagram.arrive-step li:last-child { animation: fade .4s linear both; animation-timeline: view(); animation-range: entry 0% entry 50%; }
-  /* A toggle lands on one stop. Leave the other stops in their final state. */
-  body:has(:target) .stop:not(:has(:target)) .changed-line,
-  body:has(:target) .stop:not(:has(:target)) .status,
-  body:has(:target) .stop:not(:has(:target)) .seq .msg,
-  body:has(:target) .stop:not(:has(:target)) .seq .now,
-  body:has(:target) .stop:not(:has(:target)) .seq .lbl,
-  body:has(:target) .stop:not(:has(:target)) .seq .arrive,
-  body:has(:target) .stop:not(:has(:target)) .cert-walk li,
-  body:has(:target) .stop:not(:has(:target)) .check-result,
-  body:has(:target) .stop:not(:has(:target)) .phone-diagram li {
-    animation: none;
-  }
-}
+/* Animations stay off until script marks the group. Default paint is the final state. */
+.seen .changed-line, .seen.is-changed .changed-line { animation: wipe .35s ease both; }
+.seen .status { animation: pop .2s ease .25s both; }
+.seen .msg:not(.delay) { animation: draw .45s ease both; }
+.seen .msg.delay { animation: fade .8s ease both; }
+.seen .now, .seen .lbl { animation: fade .3s ease both; }
+.seen .msg.arrive, .seen .lbl.arrive { animation: pop .25s ease 1.1s both; }
+.seen .msg.m1 { animation-delay: 0s; }
+.seen .msg.m2 { animation-delay: .12s; }
+.seen .msg.m3 { animation-delay: .24s; }
+.seen .msg.m4 { animation-delay: .36s; }
+.seen .msg.m5 { animation-delay: .48s; }
+.seen .msg.packet { animation-delay: .6s; animation-duration: .9s; }
+.seen li { animation: stepin .3s ease both; }
+.seen li:nth-child(1) { animation-delay: 0s; }
+.seen li:nth-child(2) { animation-delay: .3s; }
+.seen li:nth-child(3) { animation-delay: .6s; }
+.seen li:nth-child(4) { animation-delay: .9s; }
+.seen li:nth-child(5) { animation-delay: 1.2s; }
+.seen li:nth-child(6) { animation-delay: 1.5s; }
+.seen li:nth-child(7) { animation-delay: 1.8s; }
+.seen li:nth-child(8) { animation-delay: 2.1s; }
+.seen li:nth-child(n+9) { animation-delay: 2.4s; }
+.check-result.seen { animation: fade .3s ease var(--result-delay, 1.5s) both; }
+.phone-diagram.arrive-step.seen li:last-child { animation: fade .4s ease .2s both; }
+.replay { display: none; }
+html.js .replay { display: inline-flex; margin: .4rem 0 .2rem; }
+.phone-verdict { display: none; }
 @keyframes draw {
   from { stroke-dashoffset: 480; }
   to { stroke-dashoffset: 0; }
@@ -816,6 +831,11 @@ details, .bullets, .bullets li { min-width: 0; max-width: 100%; }
   .roles, .seq { display: none; }
   .phone-diagram { display: grid; }
   .btn { white-space: normal; }
+  .phone-verdict { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .stop-5 .split, .stop-6 .list a, .stop-6 p > a { min-height: 44px; }
+  .stop-6 .list a, .stop-6 p > a, .bytes-link { display: inline-flex; align-items: center; min-height: 44px; }
+  #stop-5 .split { display: flex; flex-direction: column; }
+  #stop-5 .split > .card { order: -1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
