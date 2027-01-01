@@ -82,9 +82,10 @@ type Gap struct {
 	Reason string
 }
 type Inventory struct {
-	Scope Selection
-	Sites []Site
-	Gaps  []Gap
+	Boundaries []Target
+	Scope      Selection
+	Sites      []Site
+	Gaps       []Gap
 }
 
 // Replay describes an observed violation, using L1 scalar encodings.
