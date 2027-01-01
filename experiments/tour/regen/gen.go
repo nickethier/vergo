@@ -96,6 +96,10 @@ func (g *gen) run() error {
 		return err
 	}
 	fmt.Printf("wrote %s at commit %s\n", filepath.Join(g.out, "bundle.json"), g.commit)
+	if err := writeGuideCorpus(g.root, g.commit, g.out); err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s\n", filepath.Join(g.out, "guide-corpus.json"))
 	return nil
 }
 

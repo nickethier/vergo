@@ -168,7 +168,7 @@ pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
 
 .wrap { width: min(1240px, 100%); margin: 0 auto; padding: 0 max(4vw, 20px); }
 .stack > * + * { margin-top: 1rem; }
-section[id], details, h2, .anchor { scroll-margin-top: 7.5rem; }
+section[id], details, h2, .anchor { scroll-margin-top: 4.5rem; }
 .row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 
@@ -232,7 +232,7 @@ section[id], details, h2, .anchor { scroll-margin-top: 7.5rem; }
 
 .stops {
   position: sticky;
-  top: 32px;
+  top: 0;
   z-index: 3;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
@@ -770,6 +770,9 @@ p.phone-diagram { padding-left: 0; }
 .verdict-panel { margin-top: 1rem; padding: 1rem; border: 2px solid #1de8e4; border-radius: 12px; }
 .verdict-panel.corrupt { border-color: #ff7a66; }
 .lease-now { margin: .6rem 0 0; }
+.guide { margin-top: 1rem; padding: .8rem 1rem; border: 1px dashed var(--line); border-radius: 12px; }
+.guide-label { font-weight: 700; }
+.guide-answer { margin-top: .6rem; white-space: pre-wrap; }
 .lease-switches .btn { padding-left: 10px; padding-right: 10px; }
 .verdict-panel p { color: #fef5e4; }
 .prompt a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
@@ -874,7 +877,7 @@ html.js .replay { display: inline-flex; margin: .4rem 0 .2rem; }
   h3 { font-size: 19px; }
   .hero .lede, .lede { font-size: 18px; }
   pre { font-size: 13px; }
-  section[id], details, h2, .anchor { scroll-margin-top: 6.5rem; }
+  section[id], details, h2, .anchor { scroll-margin-top: 4.5rem; }
   .stops .wrap { flex-wrap: nowrap; overflow-x: auto; }
   .stops a { font-size: 13px; }
   .stop-3 .split { grid-template-columns: 1fr; }

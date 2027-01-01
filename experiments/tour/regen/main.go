@@ -18,7 +18,33 @@ func main() {
 	vergoBin := flag.String("vergo", "", "vergo binary (default: build from the pinned tree)")
 	out := flag.String("out", "", "bundle output directory (default: artifact/data)")
 	missedOnly := flag.Bool("missed", false, "record only the test-passing mutants into an existing bundle")
+	corpusOnly := flag.Bool("corpus", false, "rebuild only data/guide-corpus.json")
 	flag.Parse()
+	if *corpusOnly {
+		root, err := repoRoot()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "regen: %v\n", err)
+			os.Exit(1)
+		}
+		commit := *commit
+		if commit == "" {
+			pin, err := readPin(filepath.Join(root, "experiments/tour/pin.json"))
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "regen: %v\n", err)
+				os.Exit(1)
+			}
+			commit = pin.Commit
+		}
+		out := *out
+		if out == "" {
+			out = filepath.Join(root, "experiments/tour/artifact/data")
+		}
+		if err := writeGuideCorpus(root, commit, out); err != nil {
+			fmt.Fprintf(os.Stderr, "regen: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *missedOnly {
 		if err := runMissed(*commit, *vergoBin, *out); err != nil {
 			fmt.Fprintf(os.Stderr, "regen: %v\n", err)
