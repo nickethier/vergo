@@ -27,9 +27,13 @@ const build = "ba2cbbf09d4978f416e0ebd1fceeebc2c4138c05"
 // trusted, immutable toolchain directory throughout the adapter's life.
 func prepare(ctx context.Context, dir string) (string, [32]byte, error) {
 	var zero [32]byte
-	cmd := exec.CommandContext(ctx, lean.Command(), "--print-prefix")
+	launcher, err := lean.Resolve(ctx)
+	if err != nil {
+		return "", zero, err
+	}
+	cmd := exec.CommandContext(ctx, launcher, "--print-prefix")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "ELAN_TOOLCHAIN="+lean.Toolchain)
+	cmd.Env = lean.Environment()
 	output, err := cmd.Output()
 	if err != nil {
 		return "", zero, err
@@ -46,7 +50,7 @@ func prepare(ctx context.Context, dir string) (string, [32]byte, error) {
 		return c
 	}
 	version, err := command("--version").Output()
-	if err != nil || !strings.Contains(string(version), "version "+lean.Version+",") || !strings.Contains(string(version), "commit "+build+",") {
+	if err != nil || !lean.MatchesVersion(string(version)) || !strings.Contains(string(version), "commit "+build+",") {
 		return "", zero, fmt.Errorf("unexpected Lean build %q", version)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "Worker.lean"), source, 0600); err != nil {
