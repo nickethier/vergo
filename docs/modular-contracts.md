@@ -64,7 +64,28 @@ importing quota. The suffix is a description when a target is supplied.
    A resolved name alone supplies no evidence about an external dependency.
    Keep unavailable bodies and unsupported signatures visible as gaps.
 
-MC2 binds inline clauses to their enclosing function. Use a constant-false
+## Inline declarations
+
+MC2 binds [inline clauses](../internal/modcontract/inline.go) to their enclosing function.
+For example, a production function may have this form.
+
+```go
+func Remaining(limit, used uint64) (result uint64) {
+    if contract.Spec {
+        var c contract.C
+        c.Requires(used <= limit)
+        c.Ensures(result == limit-used)
+    }
+    return limit - used
+}
+```
+
+Use one form per target. The block must come first and all results must
+be named. The [compiler experiment](../internal/modcontract/testdata/compiler/README.md)
+found unchanged ordinary code generation and changed coverage instrumentation
+for the measured functions and callers on Go 1.26.12 and 1.27.5.
+
+Use a constant-false
 guard and a zero-sized context. Reject c.For there. Reuse MC1 validation
 before SSA construction. Reject mutation, go, defer, branches, aliases of
 markers, context escape and unsupported calls. Preserve source positions.
