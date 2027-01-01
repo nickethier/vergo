@@ -55,7 +55,7 @@ In test files, `ContractF` defaults to the package function `F`. A leading `c.Fo
 | [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support [guarded inline declarations](modular-contracts.md#inline-declarations) and measure compiler impact | MC1 |
 | [MC3 #426](https://github.com/nickethier/vergo/issues/426) | [Inventory direct callers](modular-contracts.md#caller-coverage) and preserve call-site coverage | MC0 |
 | [MC4 #427](https://github.com/nickethier/vergo/issues/427) | [Generate scalar implementation roots](modular-contracts.md#implementation-checks) and check predicate safety | MC1 |
-| [MC5 #428](https://github.com/nickethier/vergo/issues/428) | Check ordinary caller roots and replay violations | MC3, MC4 |
+| [MC5 #428](https://github.com/nickethier/vergo/issues/428) | [Check ordinary caller roots and replay violations](modular-contracts.md#caller-checks-and-replay) | MC3, MC4 |
 | [MC6 #429](https://github.com/nickethier/vergo/issues/429) | Reuse checked postconditions across call boundaries | MC5 |
 | [MC7 #430](https://github.com/nickethier/vergo/issues/430) | Expose coverage, diagnostics and the scalar pilot in CI | MC2, MC6 |
 | [MC8 #431](https://github.com/nickethier/vergo/issues/431) | Bind incremental evidence and review production readiness | MC7, L7 |
