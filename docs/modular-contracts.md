@@ -198,3 +198,11 @@ The last command deliberately exits unsuccessfully. It should report four confir
 - Status regenerates the inventory. Try probes direct caller implications and executes trusted Go only to confirm failing candidates. A miss means sampled. A failed replay means unproved. Neither command certifies an implementation.
 - Verify checks implementations and reached requirements using Lean. Summaries opt into the separate composition audit. Invalid declarations, blocked translation, incomplete inventory, unproved claims, violations and empty or unknown domains cannot yield a successful verification. The JSON result separates discovery, implementation and caller status.
 - This scalar experiment does not write production receipts. Omit the flag to return to ordinary Rule and Model workflows.
+
+## Incremental evidence and production review
+
+[VerifyModular](../internal/incremental/modular.go) uses L7 to cache candidate artifacts for unfolded plans under the Lean policy. Select a private cache directory or leave CacheDir empty to disable reuse. Hold the build and sources stable throughout. The checker regenerates implementations and callers, checks the current closure and revalidates the selected plans. A change to a selected callee invalidates the whole cache namespace. Every hit still requires a fresh Lean check. An independent check does not replay a native certificate.
+
+Run `VERGO_MC8=1 go test -count=1 -v ./internal/incremental -run '^TestModular'` for the edit comparison. On Linux amd64 with Go 1.27.5 and Lean 4.22.0, the warm paired sample took 488 ms without the cache and 323 ms with it. An unrelated edit took 510 ms and 316 ms. Both reused all four candidates and audited all four again. The external-to-inline change took 631 ms and 1,095 ms, with no candidates reused. Width, callee and predicate edits also missed. The latter two left the plan unresolved. Cold and incremental decisions agreed on both supported Go versions. Single samples do not establish a general speedup.
+
+Keep this API experimental. The CLI does not use this cache. Production promotion needs separate review of source binding, composition soundness, caller coverage and receipt policy, especially for storage and loops. There is no migration of existing evidence. Disable the cache and omit the experimental flag to return to ordinary verification.
