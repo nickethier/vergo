@@ -40,6 +40,8 @@ Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-i
 | [N7 #450](https://github.com/nickethier/vergo/issues/450) | Integrate native verification policies and receipts | N3, N4, N6 |
 | [N8 #451](https://github.com/nickethier/vergo/issues/451) | Reuse source analysis and recheck affected dependencies | N7 |
 
+[N5 storage coverage and gaps](design/logical-verification.md#n5-structured-storage) include the shop state and account controls.
+
 ### Proof performance experiments
 
 The [shared corpus and measurements](../internal/proofbench/README.md) cover the production baseline, a persistent Lean process, direct expressions and a typed Go representation. CI runs the scalar corpus through one persistent worker and fresh controls. Production proofs and audits still use fresh processes.

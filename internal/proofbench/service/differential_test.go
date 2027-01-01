@@ -97,6 +97,9 @@ func TestDifferential(t *testing.T) {
 			}
 			elapsed := time.Since(start)
 			examples := readFile(t, filepath.Join(run.Dir, "examples.lean"))
+			if f.module == "State" || f.module == "Withdraw" {
+				checkStorage(t, dir, f, examples)
+			}
 			n := bytes.Count(examples, []byte("example : "))
 			if n != f.observations {
 				t.Fatalf("%d observations, want %d", n, f.observations)
