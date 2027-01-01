@@ -333,3 +333,38 @@ The last edit broke the inverse rule. Native returned a witness and Lean returne
 - Interrupt one request and inject its delayed response during the next. Require a clean worker and no credit from the old response.
 - Mutate a dependency, target width, source manifest, certificate, checker build and audit policy separately. Verify invalidation or fresh checking and reject attempts to satisfy replay with an unrelated proof.
 
+
+## L8 service rules
+
+The [service experiment](../../internal/proofbench/service) covers the four service rules in the [pilot corpus](../../internal/proofbench/corpus.json). It answers two questions. Do the rules hold universally in these hand-written Lean models? Do the models reproduce the observations of compiled Go on the selected inputs? Both checks passed. Agreement on samples cannot prove that the models faithfully translate Go.
+
+The [review gate](../../internal/proofbench/service/review.go) binds the exact bytes of shop.go and shop_test.go. The driver copies those same bytes into an isolated Go module with a [test harness](../../internal/proofbench/service/testdata/probes_test.go). Other files in the shop package are outside this experiment. A changed snapshot is unsupported until reviewed, even for unrelated edits. Eleven controls exercise this guard, including changes to initialization, comparisons, aliasing, mutation, nil handling, range exits, indexing and short-circuiting. This is a conservative source check. It does not infer effects from syntax.
+
+### Storage and range obligations
+
+- [State](../../internal/proofbench/service/State.lean) uses all 64 bits of Go int on linux/amd64, including unnamed states. The value receiver cannot change caller storage.
+- [Withdraw](../../internal/proofbench/service/Withdraw.lean) allocates a fresh non-nil account distinct from every existing address. A read through an equal address sees the same cell. Both rejection paths preserve the heap. Success writes only the receiver and requires a positive signed amount no greater than the signed balance. The proof checks that subtraction cannot overflow, every pre-existing account is unchanged and the original rule holds, including for negative starting balances. Only error nilness is observed.
+- The [slice projection](../../internal/proofbench/service/testdata/View.lean) uses one immutable backing object per call. A nil slice has no backing. Offset, length and capacity are natural numbers. Reject length above capacity or offset plus capacity beyond the backing length before projecting a list. The [view proof](../../internal/proofbench/service/testdata/ViewAudit.lean) establishes rejection and exact length and contents on success. Nil and allocated empty slices yield the same observations for these rules. Overlapping views may share a backing because there are no writes. Go probes check the full backing after each call, including hidden elements.
+- [Sum](../../internal/proofbench/service/Sum.lean) starts with zero and the full slice. The accumulator plus the sum of the unread suffix equals the original sum modulo 2⁶⁴. Moving the head into the accumulator preserves the invariant. At exit the suffix is empty and the accumulator gives the result.
+- [Contains](../../internal/proofbench/service/Contains.lean) starts with the full slice. Membership in the unread suffix is equivalent to membership in the original slice. A miss preserves that equivalence. A hit justifies early return, and an empty suffix justifies failure. The rule reads element zero only on the nonempty path. Go strings are byte lists, including invalid UTF-8 and embedded NULs.
+
+Both loops read only a nonempty suffix and strictly decrease its length on every continuing step. The Lean kernel checks the universal theorems and concrete equalities. Each feature's `checked` theorem and the shared slice theorem undergo the existing axiom audit.
+
+### Coverage and costs
+
+Run on linux/amd64 with Lean 4.22.0. Setting the flag makes a missing Lean installation an error. With Lean on PATH the comparison also runs in the normal suite.
+
+```sh
+VERGO_L8=1 go test -count=1 -v ./internal/proofbench/service
+```
+
+One Go 1.26.12 run on a shared host matched all 234 observations. The shared Go test build took 634 ms and the separate slice audit took 535 ms. Per-row Go time includes starting the compiled test process and emitting observations. Lean time includes a fresh process, the universal proof, concrete comparisons and audit. These timings measure different workloads.
+
+| Rule | Observations | Go ms | Lean ms | Counterexample to a stronger or altered claim | Remaining gap |
+|---|---:|---:|---:|---|---|
+| RuleClosedNotEditable | 9 | 2.8 | 348 | Closed cannot be edited | Other target widths |
+| RuleWithdrawNeverNegative | 81 | 2.6 | 1410 | Withdrawing 1 from 1 leaves zero | Nil receivers, escaping pointers and error identity |
+| RuleSumEmpty | 24 | 3.7 | 890 | MaxUint64 plus 1 sums to zero on a nonempty slice | Writes through shared backing and append |
+| RuleContainsFirst | 120 | 3.5 | 2762 | A match can occur after the first element | Mutable aliases, string transformations and general early exits |
+
+These counterexamples leave all four original rules intact. Logic v1 still rejects effects outside its scalar fragment. General source lowering, versioned storage obligations and engine support require a separate review before admitting these features to incremental plans. No service observation, model theorem or timing creates a production receipt.

@@ -20,9 +20,9 @@ The [proposed design](design/logical-verification.md) makes a validated plan the
 | [L5 #404](https://github.com/nickethier/vergo/issues/404) | [Search for scalar certificates and witnesses](../internal/native) in Go | L2, L4 |
 | [L6 #405](https://github.com/nickethier/vergo/issues/405) | [Replay exact native certificates in Lean](design/logical-verification.md#replaying-a-certificate) | L3, L5 |
 | [L7 #406](https://github.com/nickethier/vergo/issues/406) | [Recheck cached scalar proof artifacts against current source](design/logical-verification.md#incremental-scalar-verification) | L6 |
-| [L8 #407](https://github.com/nickethier/vergo/issues/407) | Extend logical coverage to loops and storage | L7 |
+| [L8 #407](https://github.com/nickethier/vergo/issues/407) | [Check loop and storage models for four service rules](design/logical-verification.md#l8-service-rules) | L7 |
 
-L0 through L5 have landed in part. See the design page for the current stage notes.
+L6 added certificate replay. L7 rechecks cached scalar artifacts. The L8 experiment pairs reviewed Lean models with compiled Go observations. General loop and storage lowering remains open.
 
 ### Proof performance experiments
 
@@ -67,7 +67,7 @@ Proved library functions are listed in [stdlib/README.md](../stdlib/README.md).
 
 ## Next steps
 
-- Finish the remaining L6–L8 stages of the proposed logical design without changing production receipts until a separate rollout review.
+- Review source lowering and versioned obligations for loops and storage before extending the scalar engines. Keep production receipts unchanged pending a separate rollout review.
 - Close the assembly and runtime gaps tracked in #88 and #89, or keep the named assumptions explicit.
 - Extend rule coverage to methods on named slices.
 
