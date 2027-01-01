@@ -1,0 +1,16 @@
+package quota
+
+func Count(n uint64) (result uint64) {
+    @ensures result == n
+
+    count := uint64(0)
+    for i := uint64(0); i < n; i++ {
+        @invariant i <= n
+        @invariant count == i
+        @decreases n - i
+        count++
+        @assert count <= n
+    }
+    @assert count == n
+    return count
+}

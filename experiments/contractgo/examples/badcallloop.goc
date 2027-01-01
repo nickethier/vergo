@@ -1,0 +1,15 @@
+package quota
+func Next(i, n uint64) (r uint64) {
+    @contract { requires i < n; ensures r == i + 1 }
+    return i + 1
+}
+func Count(n uint64) (r uint64) {
+    @ensures r == n
+    i := uint64(0)
+    for i <= n {
+        @invariant i <= n
+        @decreases n - i
+        i = Next(i,n)
+    }
+    return i
+}

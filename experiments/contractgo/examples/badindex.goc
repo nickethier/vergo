@@ -1,0 +1,6 @@
+package quota
+
+func Lookup(s []int, i int) int {
+    @requires i < len(s)
+    return s[i]
+}

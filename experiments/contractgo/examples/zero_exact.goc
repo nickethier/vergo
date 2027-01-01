@@ -1,0 +1,19 @@
+package quota
+
+func Remaining(limit, used uint64) (left uint64) {
+    @requires used <= limit
+    @ensures left <= limit
+    @ensures left == limit - used
+    return 0
+}
+
+func Allocate(limit, used, request uint64) uint64 {
+    if used > limit {
+        return 0
+    }
+    left := Remaining(limit, used)
+    if request > left {
+        return 0
+    }
+    return Remaining(limit, used + request)
+}

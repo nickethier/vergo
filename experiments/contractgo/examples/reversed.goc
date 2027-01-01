@@ -1,0 +1,12 @@
+package quota
+
+func Remaining(limit, used uint64) (left uint64) {
+    @requires used <= limit
+    @ensures left <= limit
+    @ensures left == limit - used
+    return limit - used
+}
+func Safe(limit, used uint64) uint64 {
+    if Remaining(limit, used) > 0 && used <= limit { return 1 }
+    return 0
+}

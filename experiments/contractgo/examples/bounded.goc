@@ -1,0 +1,7 @@
+package quota
+
+func Add(used, request uint64) (total uint64) {
+    @requires request <= 18446744073709551615 - used
+    @ensures total >= used
+    return used + request
+}

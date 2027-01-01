@@ -1,0 +1,18 @@
+package quota
+
+func CountEqual(data []int, target int) (count int) {
+    @ensures 0 <= count && count <= len(data)
+    n := 0
+    for i, v := range data {
+        @contract {
+            invariant 0 <= n && n <= i
+            decreases len(data) - i
+        }
+        @assert v == data[i]
+        if v != target {
+            continue
+        }
+        n++
+    }
+    return n
+}

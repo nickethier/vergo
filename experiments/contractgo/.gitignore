@@ -1,0 +1,6 @@
+/contractgo
+*.o
+__pycache__/
+stock.sha256
+extended.sha256
+inputs.txt

@@ -1,0 +1,11 @@
+package contract
+func requires(contract, ensures uint64) (invariant uint64) {
+    @contract {
+        requires contract <= ensures
+        ensures invariant == contract
+    }
+    // @invariant not a declaration
+    assert := contract
+    @assert assert <= ensures
+    return assert
+}

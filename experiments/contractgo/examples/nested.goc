@@ -1,0 +1,19 @@
+package quota
+
+func Nested(n uint64) (r uint64) {
+    @ensures r == n
+    i := uint64(0)
+    for i < n {
+        @invariant i <= n
+        @decreases n - i
+        j := uint64(0)
+        for j < i {
+            @invariant j <= i
+            @decreases i - j
+            j++
+        }
+        @assert j == i
+        i++
+    }
+    return i
+}

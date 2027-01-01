@@ -1,0 +1,7 @@
+package quota
+func Old(limit, used uint64) (left uint64) contract {
+    requires used <= limit
+    ensures left == limit - used
+} {
+    return limit - used
+}

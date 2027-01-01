@@ -1,0 +1,15 @@
+package quota
+
+func First(s []int) (r int) {
+    @requires len(s) > 0
+    @ensures r == s[0]
+    return s[0]
+}
+
+func Window(s []int, lo, hi int) (r int) {
+    @requires 0 <= lo && lo < hi && hi <= len(s)
+    @ensures r == s[lo]
+    part := s[lo:hi:hi]
+    @assert cap(part) == hi - lo
+    return First(part)
+}

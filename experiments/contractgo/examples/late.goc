@@ -1,0 +1,13 @@
+package quota
+func Clamp(x, n uint64) (result uint64) {
+    @contract { ensures result <= n }
+    if x > n {
+        @contract {
+            requires x > n
+            ensures result == n
+        }
+        return n
+    }
+    @requires x <= n
+    return x
+}

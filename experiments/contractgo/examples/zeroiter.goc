@@ -1,0 +1,11 @@
+package quota
+func Never(n uint64) (result uint64) {
+    @ensures result == 0
+    count := uint64(0)
+    for i := n; i < n; i++ {
+        @invariant i == n
+        @invariant count == 0
+        count++
+    }
+    return count
+}

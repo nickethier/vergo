@@ -1,0 +1,36 @@
+go version go1.27.5 linux/amd64
+IndexByte                         2 proved   compiled
+Count                             3 proved   compiled
+LastIndexByteBare                 0 proved   unproved: index bounds
+LastIndexByte                     3 proved   compiled
+Equal                             3 proved   compiled
+EqualOneSidedGuard                1 proved   unproved: index bounds
+Index                             2 proved   compiled
+IndexNext                         0 proved   unproved: index bounds
+MinBare                           0 proved   violation: panic unreachable
+MinDomainOnly                     2 proved   unproved: index bounds
+Min                               5 proved   compiled
+MinPastEnd                        3 proved   unproved: index bounds
+MaxBare                           0 proved   violation: panic unreachable
+MaxDomainOnly                     2 proved   unproved: index bounds
+Max                               5 proved   compiled
+MaxPastEnd                        3 proved   unproved: index bounds
+littleEndianUint16Bare            0 proved   violation: index bounds
+littleEndianUint16                3 proved   compiled
+littleEndianUint16Short           0 proved   violation: index bounds
+littleEndianUint32Bare            0 proved   violation: index bounds
+littleEndianUint32                5 proved   compiled
+littleEndianUint32Short           0 proved   violation: index bounds
+littleEndianUint64Bare            0 proved   violation: index bounds
+littleEndianUint64                9 proved   compiled
+littleEndianUint64Short           0 proved   violation: index bounds
+bigEndianUint16Bare               0 proved   violation: index bounds
+bigEndianUint16                   3 proved   compiled
+bigEndianUint16Short              0 proved   violation: index bounds
+bigEndianUint32Bare               0 proved   violation: index bounds
+bigEndianUint32                   5 proved   compiled
+bigEndianUint32Short              0 proved   violation: index bounds
+bigEndianUint64Bare               0 proved   violation: index bounds
+bigEndianUint64                   9 proved   compiled
+bigEndianUint64Short              0 proved   violation: index bounds
+10 negative controls replayed with index panics
