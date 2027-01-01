@@ -67,6 +67,7 @@ type proofCase struct {
 	Source  string  `json:"source"`
 	Changed string  `json:"changed"`
 	Mutant  bool    `json:"mutant"`
+	Missed  bool    `json:"missed"`
 	Checks  []check `json:"checks"`
 	GoTest  run     `json:"go_test"`
 	Verify  run     `json:"verify"`
@@ -199,6 +200,8 @@ type pageData struct {
 	Excerpt      map[string]excerpt
 	Proof        proofCase
 	FnSource     string
+	SourceHTML   template.HTML
+	Diagram      template.HTML
 	IR           string
 	Obligation   string
 	CertBytes    string
@@ -277,7 +280,7 @@ func index(w http.ResponseWriter, r *http.Request) {
 		Refund:       pick(q.Get("refund"), "wrap", "fixed"),
 		Stage:        pick(q.Get("stage"), "go", "ssa", "lean", "result"),
 		Fn:           pick(q.Get("fn"), "accept", "next"),
-		Ver:          pick(q.Get("ver"), "orig", "bug"),
+		Ver:          pick(q.Get("ver"), "orig", "bug", "miss"),
 		Res:          pick(q.Get("res"), "orig", "bug"),
 		ShowRecovery: q.Get("recovery") == "1",
 		ShowWAL:      q.Get("wal") == "1",
@@ -303,6 +306,7 @@ func index(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Proof = findProof(d.Fn, d.Ver)
 	d.FnSource = selectedFunc(d.Proof.Source, d.Proof.Func)
+	d.SourceHTML = highlightSource(d.FnSource, highlightNeedle(d.Fn, d.Ver))
 	d.IR = readableJSON(tour.Pipeline.ExtractJSON)
 	d.Obligation = obligationTree(d.Cert)
 	d.CertBytes = certBytes(d.Cert)
@@ -329,6 +333,7 @@ func index(w http.ResponseWriter, r *http.Request) {
 	}
 	d.WALRules = walRules(tour)
 	d.Recovery = recoveryRows()
+	d.Diagram = sequenceSVG(d.Step, d.Res, d.RowsMatch)
 	if d.Cert != "" {
 		d.Checked = true
 		d.CheckOK, d.CheckMsg = liveCheck(d.Cert)
@@ -541,15 +546,154 @@ func fmtNode(b *strings.Builder, i int, n logic.Node) {
 	}
 }
 
+func highlightNeedle(fn, ver string) string {
+	switch {
+	case fn == "accept" && ver == "bug":
+		return "token <= high"
+	case fn == "accept" && ver == "miss":
+		return "token == 4 && high == 4"
+	case fn == "next" && ver == "bug":
+		return "return epoch + 1"
+	case fn == "next" && ver == "miss":
+		return "epoch == 5"
+	case fn == "accept":
+		return "token >= high"
+	case fn == "next":
+		return "return epoch"
+	}
+	return ""
+}
+
+func highlightSource(src, needle string) template.HTML {
+	var b strings.Builder
+	for _, line := range strings.Split(src, "\n") {
+		esc := template.HTMLEscapeString(line)
+		if needle != "" && strings.Contains(line, needle) && !(needle == "return epoch" && strings.Contains(line, "return epoch + 1")) {
+			frag := template.HTMLEscapeString(needle)
+			esc = strings.Replace(esc, frag, `<span class="changed">`+frag+`</span>`, 1)
+			b.WriteString(`<span class="changed-line"><span class="gutter">+</span>`)
+			b.WriteString(esc)
+			b.WriteString("</span>\n")
+			continue
+		}
+		b.WriteString(esc)
+		b.WriteByte('\n')
+	}
+	return template.HTML(b.String())
+}
+
+func sequenceSVG(step int, res string, rowsMatch bool) template.HTML {
+	const (
+		width    = 520
+		top      = 36
+		rowH     = 28
+		issuer   = 70
+		clientA  = 190
+		clientB  = 310
+		resource = 440
+	)
+	height := top + 13*rowH + 16
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg class="seq" viewBox="0 0 %d %d" role="img" aria-label="Lease message flow through step %d">`, width, height, step)
+	b.WriteString(`<style>
+.seq text{font:12px ui-monospace,monospace;fill:currentColor}
+.seq .lane{stroke:currentColor;stroke-opacity:.35}
+.seq .msg{stroke:currentColor;stroke-width:1.4;fill:none}
+.seq .delay{stroke-dasharray:5 4}
+.seq .now{stroke:currentColor;stroke-opacity:.55}
+.seq .ok{stroke:#166534;fill:#166534}
+.seq .bad{stroke:#b42318;fill:#b42318}
+.seq .lbl{font-size:11px}
+</style>`)
+	lanes := []struct {
+		x    int
+		name string
+	}{{issuer, "issuer"}, {clientA, "A"}, {clientB, "B"}, {resource, "resource"}}
+	for _, ln := range lanes {
+		fmt.Fprintf(&b, `<text x="%d" y="16" text-anchor="middle">%s</text>`, ln.x, ln.name)
+		fmt.Fprintf(&b, `<line class="lane" x1="%d" y1="24" x2="%d" y2="%d"/>`, ln.x, ln.x, height-8)
+	}
+	type arrow struct {
+		at       int
+		from, to int
+		label    string
+		delay    bool
+	}
+	arrows := []arrow{
+		{1, clientA, issuer, "acquire A", false},
+		{2, issuer, clientA, "token 1", false},
+		{7, clientB, issuer, "acquire B", false},
+		{8, issuer, clientB, "token 2", false},
+		{11, clientB, resource, "B write", false},
+	}
+	yOf := func(i int) int { return top + i*rowH }
+	for _, ar := range arrows {
+		if ar.at > step {
+			continue
+		}
+		y := yOf(ar.at)
+		fmt.Fprintf(&b, `<line class="msg" x1="%d" y1="%d" x2="%d" y2="%d"/>`, ar.from, y, ar.to, y)
+		fmt.Fprintf(&b, `<text class="lbl" x="%d" y="%d" text-anchor="middle">%s</text>`, (ar.from+ar.to)/2, y-5, ar.label)
+	}
+	if step >= 4 {
+		y1 := yOf(4)
+		fmt.Fprintf(&b, `<text class="lbl" x="%d" y="%d">packet 3 leaves</text>`, clientA+8, y1-5)
+		end := step
+		if end > 12 {
+			end = 12
+		}
+		y2 := yOf(end)
+		if step < 12 {
+			fmt.Fprintf(&b, `<line class="msg delay" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, y2)
+		} else {
+			fmt.Fprintf(&b, `<line class="msg delay" x1="%d" y1="%d" x2="%d" y2="%d"/>`, clientA+10, y1, resource-10, yOf(12))
+		}
+	}
+	if step >= 6 {
+		y := yOf(6)
+		fmt.Fprintf(&b, `<line class="now" x1="24" y1="%d" x2="%d" y2="%d"/>`, y, width-16, y)
+		fmt.Fprintf(&b, `<text class="lbl" x="28" y="%d">lease expires</text>`, y-5)
+	}
+	if step >= 12 {
+		y := yOf(12)
+		cls := "ok"
+		label := "rejected"
+		if res == "bug" && !rowsMatch {
+			cls = "bad"
+			label = "accepted"
+		}
+		fmt.Fprintf(&b, `<line class="msg delay %s" x1="%d" y1="%d" x2="%d" y2="%d"/>`, cls, clientA, y, resource, y)
+		fmt.Fprintf(&b, `<text class="lbl %s" x="%d" y="%d" text-anchor="middle">packet 3 %s</text>`, cls, (clientA+resource)/2, y-6, label)
+	}
+	y := yOf(step)
+	fmt.Fprintf(&b, `<line class="now" x1="16" y1="%d" x2="%d" y2="%d"/>`, y+10, width-12, y+10)
+	fmt.Fprintf(&b, `<text class="lbl" x="%d" y="%d">step %d</text>`, width-62, y+22, step)
+	b.WriteString(`</svg>`)
+	return template.HTML(b.String())
+}
+
 func findProof(fn, ver string) proofCase {
-	wantMut := ver == "bug"
 	wantFn := "Accept"
 	if fn == "next" {
 		wantFn = "Next"
 	}
 	for _, c := range tour.Proofs.Cases {
-		if c.Func == wantFn && c.Mutant == wantMut {
-			return c
+		if c.Func != wantFn {
+			continue
+		}
+		switch ver {
+		case "miss":
+			if c.Missed {
+				return c
+			}
+		case "bug":
+			if c.Mutant && !c.Missed {
+				return c
+			}
+		default:
+			if !c.Mutant {
+				return c
+			}
 		}
 	}
 	return proofCase{}
@@ -739,7 +883,7 @@ const pageHTML = `<!doctype html>
 <p class="eyebrow">a tour of vergo</p>
 <h1>Verify what your agent wrote, <span class="accent">in Go.</span></h1>
 <p class="lede">Your coding agent just wrote a distributed lease service in Go. The unit tests pass. How do you know an arithmetic edge case or a delayed write from an expired client can't corrupt your storage?</p>
-<p>The tour shows two kinds of check: proofs that one Go function is correct for every input, and tests that the order of events across machines matches a short model. You write no Lean.</p>
+<p>The tour shows two kinds of check: proofs that one Go function is correct for every modeled input, and tests that the order of events across machines matches a short model. Lean is the proof checker. You write no Lean.</p>
 <p class="row"><a class="btn" href="#stop-1">Start the tour</a> <a class="btn secondary" href="#stop-6">Try it on your code</a></p>
 <p class="legend small">
 <span class="prov"><i class="mark mark-main"></i>on main</span>
@@ -770,32 +914,39 @@ const pageHTML = `<!doctype html>
 <a class="btn {{if eq .Refund "wrap"}}{{else}}secondary{{end}}" href="/?refund=wrap#stop-1">Wrapping return (buggy)</a>
 <a class="btn {{if eq .Refund "fixed"}}{{else}}secondary{{end}}" href="/?refund=fixed#stop-1">Fixed return</a>
 </p>
-{{if eq .Refund "wrap"}}
-<p>This selection is the wrapping return. go test passed. vergo try found a breaking input.</p>
-<p>go test: <span class="status ok"><i class="ring"></i>passed</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre>{{.B.Refund.WrapTests.Stdout}}</pre>
-<p>vergo try: <span class="status bad"><i class="ring"></i>broken</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre>{{.B.Refund.WrapTry.Stdout}}</pre>
-<p>refunded + amount overflows uint64 and wraps to 0, so CanRefund approves a massive refund. The unit tests never tried amount = MaxUint64.</p>
-{{else}}
-<p>This selection is the fixed return. go test still passed. vergo verify proved the rule.</p>
-<p>go test: <span class="status ok"><i class="ring"></i>passed</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre>{{.B.Refund.FixedTests.Stdout}}</pre>
-<p>vergo verify: <span class="status ok"><i class="ring"></i>proved</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<pre>{{.B.Refund.FixedVerify.Stdout}}</pre>
-<p>Comparing without adding removes the wraparound. The recorded verify proved RuleCanRefund on linux/amd64.</p>
-{{end}}
-</div>
-<div>
+<figure class="code go"><figcaption>Go · pay.go</figcaption>
 {{if eq .Refund "wrap"}}
 <pre>{{.B.Refund.WrapSource}}</pre>
+<p class="small">The overflowing expression is <span class="changed">refunded+amount</span> in that return.</p>
 {{else}}
 <pre>{{.B.Refund.FixedSource}}</pre>
 {{end}}
+</figure>
 <details><summary>See RuleCanRefund and TestCanRefund</summary>
 <p class="small">The if refunded &gt; paid { return true } guard skips impossible starting states, so the rule only checks valid payments.</p>
 <pre>{{.B.Refund.Rule}}</pre>
 </details>
+</div>
+<div>
+{{if eq .Refund "wrap"}}
+<p>This selection is the wrapping return. go test passed. vergo try found a breaking input.</p>
+<p>go test: <span class="status ok"><i class="ring"></i>passed</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
+<pre class="prose">{{.B.Refund.WrapTests.Stdout}}</pre>
+<p>vergo try: <span class="status bad"><i class="ring"></i>broken</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
+<pre class="prose">{{.B.Refund.WrapTry.Stdout}}</pre>
+<div class="table-scroll"><table>
+<thead><tr><th>paid</th><th>refunded</th><th>amount</th></tr></thead>
+<tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">18446744073709551615</td></tr></tbody>
+</table></div>
+<p>refunded + amount overflows uint64 and wraps to 0, so CanRefund approves a massive refund. The unit tests never tried amount = MaxUint64.</p>
+{{else}}
+<p>This selection is the fixed return. go test still passed. vergo verify proved the rule.</p>
+<p>go test: <span class="status ok"><i class="ring"></i>passed</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
+<pre class="prose">{{.B.Refund.FixedTests.Stdout}}</pre>
+<p>vergo verify: <span class="status ok"><i class="ring"></i>proved</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
+<pre class="prose">{{.B.Refund.FixedVerify.Stdout}}</pre>
+<p>Comparing without adding removes the wraparound. The recorded verify proved RuleCanRefund on linux/amd64.</p>
+{{end}}
 </div>
 </div>
 <div class="trust-box small">
@@ -808,7 +959,7 @@ const pageHTML = `<!doctype html>
 {{end}}
 </div>
 {{if eq .Refund "wrap"}}
-<p>You wrote zero Lean, the proof checker, and vergo found an input your tests missed. Could it also prove that no such input exists? To see how, follow one function from the lease service through vergo's pipeline.</p>
+<p>You wrote no Lean, and vergo found an input your tests missed. Could it also prove that no such input exists? To see how, follow one function from the lease service through vergo's pipeline.</p>
 {{else}}
 <p>The fixed function is proved. Lean is the proof checker; you do not write Lean yourself. Next, follow one function from the lease service through the same pipeline, so you can see how ordinary Go becomes that proof.</p>
 {{end}}
@@ -820,45 +971,52 @@ const pageHTML = `<!doctype html>
 <p class="eyebrow">Stop 2 · pipeline</p>
 <h2>How Go becomes a proof</h2>
 <p>The running example is a distributed lease service (examples/distributed/fenced). An issuer hands out strictly increasing fencing tokens. The token is the lease epoch: the number of the current lease. A storage resource remembers the highest token it has seen and rejects older writes. Your agent wrote Accept and Next in ordinary Go.</p>
-<div class="diagram">
-<div class="card"><p class="eyebrow">issuer</p><p>hands out token 1, then 2</p></div>
-<div class="card"><p class="eyebrow">client A</p><p>holds token 1, write gets delayed</p></div>
-<div class="card"><p class="eyebrow">client B</p><p>gets token 2 after A's lease expires</p></div>
-<div class="card"><p class="eyebrow">resource</p><p>keeps highest token, rejects older writes</p></div>
+<svg class="roles" viewBox="0 0 640 150" role="img" aria-label="Issuer grants tokens to clients A and B. A write from A is delayed. B writes to the resource.">
+<rect x="8" y="48" width="110" height="54" rx="8"/><text x="63" y="70" text-anchor="middle">issuer</text><text x="63" y="88" text-anchor="middle">tokens 1, 2</text>
+<rect x="200" y="8" width="120" height="48" rx="8"/><text x="260" y="28" text-anchor="middle">client A</text><text x="260" y="44" text-anchor="middle">token 1</text>
+<rect x="200" y="94" width="120" height="48" rx="8"/><text x="260" y="114" text-anchor="middle">client B</text><text x="260" y="130" text-anchor="middle">token 2</text>
+<rect x="500" y="48" width="130" height="54" rx="8"/><text x="565" y="70" text-anchor="middle">resource</text><text x="565" y="88" text-anchor="middle">highest token</text>
+<line x1="118" y1="64" x2="200" y2="32"/><text x="140" y="40">grant</text>
+<line x1="118" y1="86" x2="200" y2="118"/><text x="140" y="118">grant</text>
+<line class="delay" x1="320" y1="32" x2="500" y2="64"/><text x="390" y="36">A write, delayed</text>
+<line x1="320" y1="118" x2="500" y2="86"/><text x="390" y="128">B write</text>
+</svg>
+<p>A contract is the reviewed statement the Go function must satisfy. Step through the four stages vergo runs on <span class="mono">kernel.Accept</span>. Here <span class="mono">kernel</span> is the package name.</p>
+<div class="pipe">
+<a class="pipe-step {{if eq .Stage "go"}}on{{end}}" href="/?stage=go#stop-2"><strong>1 Go</strong><span>kernel.go</span></a>
+<span class="arrow" aria-hidden="true">→</span>
+<a class="pipe-step {{if eq .Stage "ssa"}}on{{end}}" href="/?stage=ssa#stop-2"><strong>2 SSA/IR</strong><span>JSON</span></a>
+<span class="arrow" aria-hidden="true">→</span>
+<a class="pipe-step {{if eq .Stage "lean"}}on{{end}}" href="/?stage=lean#stop-2"><strong>3 Lean</strong><span>model</span></a>
+<span class="arrow" aria-hidden="true">→</span>
+<a class="pipe-step {{if eq .Stage "result"}}on{{end}}" href="/?stage=result#stop-2"><strong>4 Result</strong><span>two claims</span></a>
 </div>
-<p>A contract is the reviewed statement the Go function must satisfy. Step through the four stages vergo runs on kernel.Accept.</p>
 <div class="split">
-<ol class="stages">
-<li><a href="/?stage=go#stop-2" {{if eq .Stage "go"}}aria-current="true"{{end}}><span class="mono">1</span> Go source</a></li>
-<li><a href="/?stage=ssa#stop-2" {{if eq .Stage "ssa"}}aria-current="true"{{end}}><span class="mono">2</span> Extracted form</a></li>
-<li><a href="/?stage=lean#stop-2" {{if eq .Stage "lean"}}aria-current="true"{{end}}><span class="mono">3</span> Lean model</a></li>
-<li><a href="/?stage=result#stop-2" {{if eq .Stage "result"}}aria-current="true"{{end}}><span class="mono">4</span> Result</a></li>
-</ol>
 <div class="card">
 <p class="small">Selected stage: {{if eq .Stage "go"}}Go source{{else if eq .Stage "ssa"}}extracted form{{else if eq .Stage "lean"}}Lean model{{else}}result{{end}}. The panel below is the recorded output for that stage.</p>
 {{if eq .Stage "go"}}
 <p>You write and review ordinary Go. Accept is true when the token is nonzero and at least the resource's highest accepted token. Next advances the epoch and stays at MaxUint64 instead of wrapping to 0. Protect calls Accept before it updates the fence.</p>
 <p><span class="prov"><i class="mark mark-main"></i>on main</span></p>
-<pre>{{(index .Excerpt "accept").Text}}
-{{(index .Excerpt "next").Text}}</pre>
+<figure class="code go"><figcaption>Go · kernel.go</figcaption><pre>{{(index .Excerpt "accept").Text}}
+{{(index .Excerpt "next").Text}}</pre></figure>
 <p class="small">Protect calls <span class="mono">kernel.Accept(token, r.High)</span>.</p>
 {{else if eq .Stage "ssa"}}
 <p>vergo uses Go's type checker and builds SSA, the simplified control-flow form the Go compiler uses. It then lowers that to IR, vergo's JSON version of the function, so types, branches, and integer widths are explicit.</p>
 <p>Look for the entry branch on token &gt; 0, and the comparison token &gt;= high.</p>
 <p><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<details><summary>Show the recorded JSON IR</summary><pre>{{.IR}}</pre></details>
+<details><summary>Show the recorded JSON IR</summary><figure class="code json"><figcaption>JSON · extracted IR</figcaption><pre>{{.IR}}</pre></figure></details>
 {{else if eq .Stage "lean"}}
 <p>From that IR, vergo emits a Lean program. Lean is a proof assistant, the checker for these proofs. You do not write this file. Open the model only if you want the generated text. Skip the earlier definitions: they are the shared interpreter vergo uses for every function. The Accept lines are the ones that mention token and high.</p>
 <p><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
-<details><summary>Show the recorded Lean model</summary><pre>{{.B.Pipeline.EmitLean}}</pre></details>
+<details><summary>Show the recorded Lean model</summary><figure class="code lean"><figcaption>Lean · generated model</figcaption><pre>{{.B.Pipeline.EmitLean}}</pre></figure></details>
 {{else}}
 <p>vergo reports two separate checks.</p>
 <p>In English: Accept(token, high) returns true if and only if token != 0 and token &gt;= high.</p>
 <p class="small">The Lean below says the same thing. <span class="mono">implementation</span> is Accept translated to Lean. <span class="mono">∀ token high : Nat</span> means for every token and high. <span class="mono">Nat</span> means a natural number. <span class="mono">Prop</span> means a statement that is true or false. <span class="mono">↔</span> means if and only if.</p>
-<details><summary>Show the Lean contract</summary><pre>{{.B.Proofs.AcceptContract}}</pre></details>
+<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption>Lean · Accept contract</figcaption><pre>{{.B.Proofs.AcceptContract}}</pre></figure></details>
 <div class="annot small">
-<p><span class="mono">1</span> translation_validated — the generated Lean model agrees with the extracted IR on the checked interface. This checks the translation, not the contract.</p>
-<p><span class="mono">2</span> model_proved — Lean accepted the proof and the axiom audit passed. The axiom audit checks which starting facts the proof used. The allowed ones are propext, Classical.choice, and Quot.sound: three standard axioms of Lean's logic. A proof that used anything else would not count.</p>
+<p><span class="status ok"><i class="ring"></i>translation_validated</span> — the generated Lean model agrees with the extracted IR on the checked interface. This checks the translation, not the contract.</p>
+<p><span class="status ok"><i class="ring"></i>model_proved</span> — Lean accepted the proof and the axiom audit passed. The axiom audit checks which starting facts the proof used. The allowed ones are propext, Classical.choice, and Quot.sound: three standard axioms of Lean's logic. A proof that used anything else would not count.</p>
 </div>
 <p><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
 {{end}}
@@ -881,56 +1039,73 @@ const pageHTML = `<!doctype html>
 <section id="stop-3" class="stack">
 <p class="eyebrow">Stop 3 · proofs</p>
 <h2>Lock the spec, let the agent edit the Go</h2>
-<p>What this stop shows is the fixed contract. The reviewed statement stays the same while the Go changes, and vergo checks it for every input, not only the inputs a test names. Here the tests happen to catch both planted bugs. Stop 1 is the case where the tests passed and vergo found the input they missed.</p>
-<p>Pick Accept or Next, then Original or Planted bug.</p>
+<p>What this stop shows is the fixed contract. The reviewed statement stays the same while the Go changes, and vergo checks it for every modeled input, not only the inputs a test names.</p>
+<p>Select <strong>Missed by tests</strong>. That recorded edit passes the existing kernel tests. Vergo still returns proof_error on linux/amd64 and linux/386. The other planted bug is also caught by those tests.</p>
+<p>Pick Accept or Next, then Original, Planted bug, or Missed by tests.</p>
 <p class="row">
 <a class="btn {{if eq .Fn "accept"}}{{else}}secondary{{end}}" href="/?fn=accept&amp;ver={{.Ver}}#stop-3">Accept</a>
 <a class="btn {{if eq .Fn "next"}}{{else}}secondary{{end}}" href="/?fn=next&amp;ver={{.Ver}}#stop-3">Next</a>
 <a class="btn {{if eq .Ver "orig"}}{{else}}secondary{{end}}" href="/?fn={{.Fn}}&amp;ver=orig#stop-3">Original</a>
 <a class="btn {{if eq .Ver "bug"}}{{else}}secondary{{end}}" href="/?fn={{.Fn}}&amp;ver=bug#stop-3">Planted bug</a>
+<a class="btn {{if eq .Ver "miss"}}{{else}}secondary{{end}}" href="/?fn={{.Fn}}&amp;ver=miss#stop-3">Missed by tests</a>
 </p>
-{{if .Proof.Mutant}}
+{{if .Proof.Missed}}
+<p>Showing the {{.Proof.Func}} edit the kernel tests miss. The contract is unchanged. The recorded go test run passed. The recorded status is proof_error.</p>
+{{else if .Proof.Mutant}}
 <p>Showing the planted {{.Proof.Func}} bug. The contract is unchanged. The recorded status is proof_error, and the recorded go test run also failed.</p>
 {{else}}
 <p>Showing the original {{.Proof.Func}}. The recorded status is model_proved on both platforms.</p>
 {{end}}
 <div class="split">
 <div>
-{{if .Proof.Mutant}}<p class="note">Planted bug: {{if eq .Fn "accept"}}the comparison became token &lt;= high, so a stale token can be accepted{{else}}the MaxUint64 guard now returns epoch + 1, so Next wraps to 0{{end}}</p>{{end}}
-<pre>{{.FnSource}}</pre>
+{{if .Proof.Missed}}<p class="note">Missed by tests: {{if eq .Fn "accept"}}Accept rejects the untested pair token 4, high 4{{else}}Next returns the same epoch when the epoch is 5{{end}}.</p>
+{{else if .Proof.Mutant}}<p class="note">Planted bug: {{if eq .Fn "accept"}}the comparison became token &lt;= high, so a stale token can be accepted{{else}}the MaxUint64 guard now returns epoch + 1, so Next wraps to 0{{end}}</p>{{end}}
+<figure class="code go"><figcaption>Go · kernel.go</figcaption><pre>{{.SourceHTML}}</pre></figure>
 </div>
 <div class="card stack">
 {{if eq .Fn "accept"}}
 <p>Contract in plain English: Accept(token, high) is true if and only if token != 0 and high &lt;= token.</p>
 <p class="small">The Lean below says the same thing. <span class="mono">implementation</span> is Accept translated to Lean. <span class="mono">∀ token high : Nat</span> means for every token and high. <span class="mono">Nat</span> means a natural number. <span class="mono">Prop</span> means a statement that is true or false. <span class="mono">↔</span> means if and only if.</p>
-<details><summary>Show the Lean contract</summary><pre>{{.B.Proofs.AcceptContract}}</pre></details>
+<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption>Lean · Accept contract</figcaption><pre>{{.B.Proofs.AcceptContract}}</pre></figure></details>
 {{else}}
 <p>Contract in plain English: Next(epoch) returns epoch + 1 unless epoch is already MaxUint64, in which case it stays at MaxUint64 and never wraps to 0.</p>
 <p class="small">The Lean below says the same thing. <span class="mono">implementation</span> is Next translated to Lean. <span class="mono">∀ epoch : Nat</span> means for every epoch. <span class="mono">Nat</span> means a natural number. <span class="mono">Prop</span> means a statement that is true or false.</p>
-<details><summary>Show the Lean contract</summary><pre>{{.B.Proofs.NextContract}}</pre></details>
+<details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption>Lean · Next contract</figcaption><pre>{{.B.Proofs.NextContract}}</pre></figure></details>
 {{end}}
 <p class="small">The recorded checks ran on linux/amd64 and linux/386. The functions use uint64 and bool. Each platform was checked separately.</p>
 {{range .Proof.Checks}}
 <p>{{.Platform}}
 {{if eq .Status "model_proved"}}<span class="status ok"><i class="ring"></i>model_proved</span>
-{{else}}<span class="status bad"><i class="ring"></i>{{.Status}}</span>{{end}}
+{{else}}<span class="status warn"><i class="ring"></i>{{.Status}}</span>{{end}}
 <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{$.CommitShort}}</span></p>
 {{end}}
-<p class="small"><span class="mono">model_proved</span>: Lean checked a proof that the contract holds for every input. <span class="mono">proof_error</span>: Lean could not complete the proof of the unchanged contract, so the check fails. That status is not a counterexample by itself.</p>
-{{if .Proof.Mutant}}
-<p>Here the existing tests also fail. The recorded go test output is below. The contract still has to hold for every input, including inputs those tests never tried.</p>
-<pre>{{.Proof.GoTest.Stdout}}</pre>
+<p class="small"><span class="mono">model_proved</span>: Lean checked a proof that the contract holds for every modeled input. <span class="mono">proof_error</span>: Lean could not complete the proof of the unchanged contract, so the check fails. That status is not a counterexample by itself.</p>
+<div class="pair">
+<div>
+<p>go test {{if eq .Proof.GoTest.Exit 0}}<span class="status ok"><i class="ring"></i>passed</span>{{else}}<span class="status bad"><i class="ring"></i>failed</span>{{end}}
+<span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
+<pre class="prose">{{.Proof.GoTest.Stdout}}</pre>
+</div>
+<div>
+<p>vergo verify {{if .Proof.Mutant}}<span class="status warn"><i class="ring"></i>proof_error</span>{{else}}<span class="status ok"><i class="ring"></i>model_proved</span>{{end}}
+<span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
+{{if .Proof.Missed}}
+<p>The tests passed. The proof check failed. This is the case the tests miss.</p>
+{{else if .Proof.Mutant}}
+<p>Both checks reject this edit.</p>
 {{else}}
-<p>go test checks a handful of examples. model_proved covers every uint64 input: all 2^128 pairs for Accept, and all 2^64 epochs for Next.</p>
+<p>go test checks a handful of examples. model_proved covers every modeled uint64 input: all 2^128 pairs for Accept, and all 2^64 epochs for Next.</p>
 {{end}}
+</div>
+</div>
 {{if and (eq .Fn "accept") (not .Proof.Mutant)}}
 <details><summary>See Lean proof for Accept</summary>
 <p class="small">You review the contract. Lean checks the proof. This is the recorded proof for the original Accept.</p>
-<pre>{{.B.Proofs.AcceptProof}}</pre>
+<figure class="code lean"><figcaption>Lean · original Accept proof</figcaption><pre>{{.B.Proofs.AcceptProof}}</pre></figure>
 </details>
 {{end}}
 {{if and (eq .Fn "accept") .Proof.Mutant}}
-<p class="small">The planted Accept bug has no proof on this page. Lean returned proof_error. The original Accept proof is shown only when Original is selected.</p>
+<p class="small">This Accept edit has no proof on this page. Lean returned proof_error. The original Accept proof is shown only when Original is selected.</p>
 {{end}}
 </div>
 </div>
@@ -938,7 +1113,7 @@ const pageHTML = `<!doctype html>
 <p><strong>Checked:</strong> The original Accept and Next recordings are model_proved on linux/amd64 and linux/386. The planted bugs are proof_error on both platforms.</p>
 <p><strong>Still trusted:</strong> That Protect calls Accept, stores r.High, and sees delayed packets across nodes.</p>
 </div>
-<p>Both pure decisions are proved for every input. That does not make the lease service safe. A proof of one function says nothing about message order, expired leases, or crashes. For that, vergo tests the real Go service against a Quint model, a short description of which events may happen in which order.</p>
+<p>Both pure decisions are proved for every modeled input. That does not make the lease service safe. A proof of one function says nothing about message order, expired leases, or crashes. For that, vergo tests the real Go service against a Quint model, a short description of which events may happen in which order.</p>
 </section>
 
 <hr class="rule">
@@ -951,24 +1126,24 @@ const pageHTML = `<!doctype html>
 <div class="split">
 <div>
 <p class="small">Real Go resource handler (Protect in lease.go) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
-<pre>{{(index .Excerpt "protect").Text}}</pre>
+<figure class="code go"><figcaption>Go · lease.go</figcaption><pre>{{(index .Excerpt "protect").Text}}</pre></figure>
 <p class="small">Quint model rule (fencing.qnt) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
-<pre>{{(index .Excerpt "accepts").Text}}</pre>
+<figure class="code quint"><figcaption>Quint · fencing.qnt</figcaption><pre>{{(index .Excerpt "accepts").Text}}</pre></figure>
 <p>Keep the Quint model fixed. Swap the real Go resource between the original code and a buggy copy.</p>
 <p class="row">
 <a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" href="/?res=orig&amp;step={{.Step}}#stop-4">Original Go resource</a>
 <a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" href="/?res=bug&amp;step={{.Step}}#stop-4">Buggy Go (Accept always true)</a>
 </p>
 {{if eq .Res "bug"}}
-<p>Showing the buggy Go resource at step {{.Step}}. The table on the right is that replay.</p>
+<p>Showing the buggy Go resource at step {{.Step}}. The diagram and the comparison below are that replay.</p>
 {{else}}
-<p>Showing the original Go resource at step {{.Step}}. The table on the right is that replay.</p>
+<p>Showing the original Go resource at step {{.Step}}. The diagram and the comparison below are that replay.</p>
 {{end}}
 {{if eq .Res "bug"}}
 <p class="small">Recorded buggy copy used for the replay:</p>
-<pre>func Accept(token, high uint64) bool {
+<figure class="code go"><figcaption>Go · recorded buggy Accept</figcaption><pre>func Accept(token, high uint64) bool {
 	return true
-}</pre>
+}</pre></figure>
 {{end}}
 <p class="small muted">In both modes the Quint model is the unchanged specification. The same 12-step schedule is replayed against the real Go resource.</p>
 </div>
@@ -978,6 +1153,8 @@ const pageHTML = `<!doctype html>
 {{if lt .Step (sub (len .Trace.Steps) 1)}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{add .Step 1}}#stop-4">Next</a>{{end}}
 <a class="btn secondary" href="/?res={{.Res}}&amp;step=12#stop-4">Jump to step 12 (delayed write arrives)</a>
 </p>
+{{.Diagram}}
+<details><summary>Text list of the same steps</summary>
 <div class="lanes">
 {{range .Trace.Steps}}
 <div class="event {{if eq .Index $.Step}}now{{end}} {{if and (eq $.Res "bug") (eq .Index $.B.Messages.FirstDiff) (not $.RowsMatch)}}diff{{end}}">
@@ -988,7 +1165,8 @@ const pageHTML = `<!doctype html>
 </div>
 {{end}}
 </div>
-<table>
+</details>
+<div class="table-scroll"><table>
 <thead><tr><th></th><th>fence</th><th>writes</th><th>rejections</th></tr></thead>
 <tbody>
 <tr><td>Quint model (spec)</td>
@@ -999,7 +1177,7 @@ const pageHTML = `<!doctype html>
 <tr><td>{{if eq .Res "bug"}}Real Go replay (buggy Accept){{else}}Real Go replay{{end}}</td>
 <td class="num">{{.Cur.High}}</td><td class="num">{{.Cur.Writes}}</td><td class="num">{{.Cur.Rejected}}</td></tr>
 </tbody>
-</table>
+</table></div>
 {{if eq .Res "bug"}}
 {{if .RowsMatch}}
 <p class="small"><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span> — At this step the buggy Go still matches the model. The difference appears at step 12.</p>
@@ -1042,9 +1220,9 @@ const pageHTML = `<!doctype html>
 {{end}}
 <div class="trust-box small">
 {{if eq .Res "bug"}}
-<p><strong>Checked:</strong> On this replay the buggy Go disagreed with the Quint model at step 12. The original Go matched the model on the delayed-write and recovery replays.</p>
+<p><strong>Checked:</strong> On this replay the buggy Go disagreed with the Quint model at step 12. The original Go matched the model on the delayed-write replay{{if .ShowRecovery}} and the recovery replay shown above{{end}}.</p>
 {{else}}
-<p><strong>Checked:</strong> The original Go resource matched the Quint model on the recorded delayed-write replay and the recorded recovery replay.</p>
+<p><strong>Checked:</strong> The original Go resource matched the Quint model on the recorded delayed-write replay{{if .ShowRecovery}}, and on the recovery replay shown above{{end}}.</p>
 {{end}}
 <p><strong>Still trusted:</strong> Model tests are not proofs. They cover only events in the model and schedules that ran. Quint uses unbounded integers. Stop 3's Lean proof covered the uint64 boundary.</p>
 </div>
@@ -1092,8 +1270,14 @@ const pageHTML = `<!doctype html>
 </div>
 <div class="card">
 <p class="small">A step is one checked inference. Node numbers name expressions in the recorded obligation below. The names x and y are the two inputs of the Add64 example.</p>
-{{if .Obligation}}<pre>{{.Obligation}}</pre>{{end}}
-<ol>{{range .B.Checker.Steps}}<li>{{.Words}}</li>{{end}}</ol>
+{{if .Obligation}}<figure class="code json"><figcaption>Obligation · numbered expressions</figcaption><pre>{{.Obligation}}</pre></figure>{{end}}
+<ol class="cert-flow">
+<li>Obligation: the statement to be proved.</li>
+{{range .B.Checker.Steps}}
+<li class="{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}}damaged{{end}}">Step {{.Index}}: {{.Words}}{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}} This damaged step is the one the checker rejected.{{end}}</li>
+{{end}}
+<li>Conclusion: the checker {{if not .Checked}}has not run yet{{else if .CheckOK}}accepted the certificate{{else}}rejected the certificate{{end}}.</li>
+</ol>
 <p><a href="/?cert={{.Cert}}&amp;bytes=1#stop-5">Show certificate bytes</a></p>
 {{if .ShowBytes}}<p class="small">Certificate bytes</p><pre>{{.CertBytes}}</pre>{{end}}
 </div>
@@ -1151,18 +1335,18 @@ vergo verify</pre>
 <pre>Read the Vergo skill if it is in this module. Pick one function where a mistake would be expensive, such as a limit, a permission, a price or a state change. Write a RuleXxx function in a _test.go file that says what must be true. Run vergo try. If it finds a failing input, show me the input and say whether the code or the rule is wrong. Do not weaken the rule to make the check pass. If Lean is installed, run vergo verify ./... and report proved, broken, unproved or blocked for each rule.</pre>
 </div>
 <h3>What a verdict means</h3>
-<table>
+<div class="table-scroll verdicts"><table>
 <thead><tr><th>Verdict</th><th>Meaning</th><th>Example from this tour</th></tr></thead>
 <tbody>
-<tr><td><span class="mono">proved</span></td><td>Lean checked a proof that the rule holds for every modeled input.</td><td>Fixed CanRefund. The WAL header rules are proved under the listed assumptions.</td></tr>
-<tr><td><span class="mono">broken</span></td><td>vergo found a concrete input that breaks the rule.</td><td>Wrapping CanRefund: paid=1, refunded=1, amount=MaxUint64.</td></tr>
-<tr><td><span class="mono">unproved</span></td><td>vergo found neither a proof nor a failing input.</td><td>None of the recorded tour runs ended unproved.</td></tr>
-<tr><td><span class="mono">blocked</span></td><td>vergo cannot model the code the rule calls. vergo try can still test the rule.</td><td>None of the recorded tour runs were blocked.</td></tr>
-<tr><td><span class="mono">model_proved</span></td><td>Lean checked the contract against the generated model, and the axiom audit passed.</td><td>Original Accept and Next in stop 3.</td></tr>
-<tr><td><span class="mono">proof_error</span></td><td>Lean could not complete the proof of the unchanged contract. This is not a counterexample by itself.</td><td>The planted Accept and Next bugs in stop 3.</td></tr>
-<tr><td><span class="mono">translation_validated</span></td><td>The generated Lean model agrees with the extracted IR. This does not prove the contract.</td><td>The original Accept and Next recordings.</td></tr>
+<tr><td><span class="status ok"><i class="ring"></i>proved</span></td><td>Lean checked a proof that the rule holds for every modeled input.</td><td>Fixed CanRefund. The WAL header rules are proved under the listed assumptions.</td></tr>
+<tr><td><span class="status bad"><i class="ring"></i>broken</span></td><td>vergo found a concrete input that breaks the rule.</td><td>Wrapping CanRefund: paid=1, refunded=1, amount=MaxUint64.</td></tr>
+<tr><td><span class="status gray"><i class="ring"></i>unproved</span></td><td>vergo found neither a proof nor a failing input.</td><td>None of the recorded tour runs ended unproved.</td></tr>
+<tr><td><span class="status gray"><i class="ring"></i>blocked</span></td><td>vergo cannot model the code the rule calls. vergo try can still test the rule.</td><td>None of the recorded tour runs were blocked.</td></tr>
+<tr><td><span class="status ok"><i class="ring"></i>model_proved</span></td><td>Lean checked the contract against the generated model, and the axiom audit passed.</td><td>Original Accept and Next in stop 3.</td></tr>
+<tr><td><span class="status warn"><i class="ring"></i>proof_error</span></td><td>Lean could not complete the proof of the unchanged contract. This is not a counterexample by itself.</td><td>The planted bugs, and the edits the kernel tests miss, in stop 3.</td></tr>
+<tr><td><span class="status ok"><i class="ring"></i>translation_validated</span></td><td>The generated Lean model agrees with the extracted IR. This does not prove the contract.</td><td>The original Accept and Next recordings.</td></tr>
 </tbody>
-</table>
+</table></div>
 <p>A Quint model test runs real Go code against event sequences from the model. A pass covers the runs that were tried. It is not a proof.</p>
 <ul class="bullets">
 <li>You still trust vergo's translation, the reviewed rule, contract, or model, Lean's pinned toolchain, and for models Quint plus the simulated clock and network.</li>

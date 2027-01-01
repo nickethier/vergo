@@ -80,6 +80,7 @@ type ProofCase struct {
 	Name    string  `json:"name"`
 	Func    string  `json:"func"`
 	Mutant  bool    `json:"mutant"`
+	Missed  bool    `json:"missed"`
 	Source  string  `json:"source"`
 	Changed string  `json:"changed"`
 	Checks  []Check `json:"checks"`

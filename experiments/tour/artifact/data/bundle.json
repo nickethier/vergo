@@ -42,9 +42,9 @@
     ]
   },
   "refund": {
-    "wrap_source": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded+amount <= paid\n}\n",
-    "fixed_source": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded <= paid && amount <= paid-refunded\n}\n",
-    "rule": "package pay\n\nimport \"testing\"\n\nfunc TestCanRefund(t *testing.T) {\n\tif !CanRefund(100, 90, 10) {\n\t\tt.Error(\"the last 10 should be refundable\")\n\t}\n\tif CanRefund(100, 90, 11) {\n\t\tt.Error(\"11 is more than what is left\")\n\t}\n}\n\n// A refund never exceeds what is left of the payment.\nfunc RuleCanRefund(paid, refunded, amount uint64) bool {\n\tif refunded > paid {\n\t\treturn true // not a state we allow\n\t}\n\treturn !CanRefund(paid, refunded, amount) || amount <= paid-refunded\n}\n",
+    "wrap_source": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded+amount \u003c= paid\n}\n",
+    "fixed_source": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded \u003c= paid \u0026\u0026 amount \u003c= paid-refunded\n}\n",
+    "rule": "package pay\n\nimport \"testing\"\n\nfunc TestCanRefund(t *testing.T) {\n\tif !CanRefund(100, 90, 10) {\n\t\tt.Error(\"the last 10 should be refundable\")\n\t}\n\tif CanRefund(100, 90, 11) {\n\t\tt.Error(\"11 is more than what is left\")\n\t}\n}\n\n// A refund never exceeds what is left of the payment.\nfunc RuleCanRefund(paid, refunded, amount uint64) bool {\n\tif refunded \u003e paid {\n\t\treturn true // not a state we allow\n\t}\n\treturn !CanRefund(paid, refunded, amount) || amount \u003c= paid-refunded\n}\n",
     "wrap_try": {
       "command": "vergo try",
       "platform": "linux/amd64",
@@ -80,7 +80,7 @@
   },
   "pipeline": {
     "extract_json": "{\n  \"Version\": 1,\n  \"Package\": \"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\n  \"Function\": \"Accept\",\n  \"Bits\": 64,\n  \"Inputs\": [\n    \"uint64\",\n    \"uint64\"\n  ],\n  \"Results\": [\n    \"bool\"\n  ],\n  \"Slots\": null,\n  \"Blocks\": [\n    {\n      \"Params\": [\n        \"bool\"\n      ],\n      \"Body\": {\n        \"Kind\": \"return\",\n        \"Values\": [\n          {\n            \"Op\": \"param\",\n            \"Type\": \"bool\"\n          }\n        ]\n      }\n    }\n  ],\n  \"Entry\": {\n    \"Kind\": \"branch\",\n    \"Cond\": {\n      \"Op\": \"\\u003e\",\n      \"Type\": \"bool\",\n      \"Args\": [\n        {\n          \"Op\": \"arg\",\n          \"Type\": \"uint64\"\n        },\n        {\n          \"Op\": \"const\",\n          \"Type\": \"uint64\",\n          \"Value\": \"0\"\n        }\n      ]\n    },\n    \"Yes\": {\n      \"Target\": 1,\n      \"Kind\": \"jump\",\n      \"Values\": [\n        {\n          \"Op\": \"\\u003e=\",\n          \"Type\": \"bool\",\n          \"Args\": [\n            {\n              \"Op\": \"arg\",\n              \"Type\": \"uint64\"\n            },\n            {\n              \"Op\": \"arg\",\n              \"Type\": \"uint64\",\n              \"ID\": 1\n            }\n          ]\n        }\n      ]\n    },\n    \"No\": {\n      \"Target\": 1,\n      \"Kind\": \"jump\",\n      \"Values\": [\n        {\n          \"Op\": \"const\",\n          \"Type\": \"bool\",\n          \"Value\": \"false\"\n        }\n      ]\n    }\n  },\n  \"Step\": null\n}\n",
-    "emit_lean": "import Std\n\n\n/- A typed embedding of structured SSA. Inputs are Lean binders. Expressions\n   and edges are specialized at those binders, with a single interpreter for\n   every signature. A transition returns the whole new state at once. -/\nnamespace Vergo\ninductive Expr : Type \u2192 Type 1 where\n  | val {\u03b1 : Type} (x : \u03b1) : Expr \u03b1\n  | unary {\u03b1 \u03b2 : Type} (f : \u03b1 \u2192 \u03b2) (x : Expr \u03b1) : Expr \u03b2\n  | binary {\u03b1 \u03b2 \u03b3 : Type} (f : \u03b1 \u2192 \u03b2 \u2192 \u03b3) (x : Expr \u03b1) (y : Expr \u03b2) : Expr \u03b3\n\ndef value {\u03b1 : Type} : Expr \u03b1 \u2192 \u03b1\n  | .val x => x\n  | .unary f x => f (value x)\n  | .binary f x y => f (value x) (value y)\n\ninductive Code (\u03b1 : Type) where\n  | yield (value : \u03b1)\n  | branch (test : Prop) [d : Decidable test] (yes no : Code \u03b1)\n  | bindOption {\u03b2 : Type} (result : Option \u03b2) (failure : Code \u03b1) (success : \u03b2 \u2192 Code \u03b1)\n\ndef eval {\u03b1 : Type} : Code \u03b1 \u2192 \u03b1\n  | .yield a => a\n  | @Code.branch _ p d t f => @ite \u03b1 p d (eval t) (eval f)\n  | .bindOption result failure success =>\n    match result with\n    | none => eval failure\n    | some value => eval (success value)\n\ntheorem eval_bindOption {\u03b1 \u03b2 : Type} (result : Option \u03b2) (failure : Code \u03b1)\n    (success : \u03b2 \u2192 Code \u03b1) : eval (.bindOption result failure success) =\n      result.elim (eval failure) (fun value => eval (success value)) := by\n  cases result <;> rfl\n\n-- Depth is consumed only by the recursive continuation, not by the loop driver.\ndef driveRec {\u03c1 : Type} (exhausted : \u03c1) (invoke : \u03c1 \u2192 \u03c1) : Nat \u2192 \u03c1\n  | 0 => exhausted\n  | d+1 => invoke (driveRec exhausted invoke d)\n\ndef drive {\u03c3 \u03c1 \u03b1 : Type} (step : \u03c3 \u2192 Code \u03b1) (edge : \u03b1 \u2192 Sum \u03c3 \u03c1) (timeout : \u03c1) :\n    Nat \u2192 \u03c3 \u2192 \u03c1\n  | 0, _ => timeout\n  | n+1, state =>\n    match edge (eval (step state)) with\n    | .inl next => drive step edge timeout n next\n    | .inr done => done\n\n/-- Reinterpret the low machine bits as a signed two's-complement integer. -/\ndef signedWord (x modulus sign : Nat) : Int :=\n  let n := x % modulus\n  if n < sign then Int.ofNat n else Int.ofNat n - Int.ofNat modulus\n\n-- Arithmetic and memory primitives of the quoted program.\ndef read (xs : List Nat) (n : Nat) := xs[n]?.getD 0\ndef wrap (n modulus : Nat) := n % modulus\ndef sub (x y m : Nat) := if y \u2264 x then x-y else x+m-y\ndef shr (x n : Nat) := x / 2^n\ndef bitclear (x y : BitVec 64) := x &&& (~~~y)\nend Vergo\n\ndef indexLimit : Nat := 9223372036854775808\n\nset_option linter.unusedVariables false in\ndef block1 (token high : Nat) (p0 : Bool) : Bool :=\n  p0\nattribute [grind =] block1\n\nset_option linter.unusedVariables false in\ndef implementation (token high : Nat) : Bool :=\n  (if token > 0 then (block1 token high (decide (token \u2265 high))) else (block1 token high false))\n\n-- Agreement certificate\n\nset_option linter.unusedVariables false in\ndef code1 (token high : Nat) (p0 : Bool) : Vergo.Code (Bool) :=\n  (.yield p0)\nset_option linter.unusedSimpArgs false in\ntheorem block1_valid (token high : Nat) (p0 : Bool) : block1 token high p0 = Vergo.eval (code1 token high p0) := by simp only [block1, code1, Vergo.eval] <;> rfl\n\nset_option linter.unusedVariables false in\ndef program (token high : Nat) : Vergo.Code (Bool) :=\n  (.branch (token > 0) (code1 token high (Vergo.value (.binary (fun a b : Nat => decide (a \u2265 b)) (.val token) (.val high)))) (code1 token high false))\n\nset_option linter.unusedVariables false in\ndef interpreted (token high : Nat) : Bool :=\n  Vergo.eval (program token high)\ndef Agreement : Prop := \u2200 (token high : Nat), implementation token high = interpreted token high\ntheorem validated : Agreement := by unfold Agreement; intros; simp only [implementation, interpreted, program, Vergo.eval, \u2190 block1_valid] <;> rfl\ntheorem implementation_eq_interpreted (token high : Nat) : implementation token high = interpreted token high := validated token high\n\n",
+    "emit_lean": "import Std\n\n\n/- A typed embedding of structured SSA. Inputs are Lean binders. Expressions\n   and edges are specialized at those binders, with a single interpreter for\n   every signature. A transition returns the whole new state at once. -/\nnamespace Vergo\ninductive Expr : Type → Type 1 where\n  | val {α : Type} (x : α) : Expr α\n  | unary {α β : Type} (f : α → β) (x : Expr α) : Expr β\n  | binary {α β γ : Type} (f : α → β → γ) (x : Expr α) (y : Expr β) : Expr γ\n\ndef value {α : Type} : Expr α → α\n  | .val x =\u003e x\n  | .unary f x =\u003e f (value x)\n  | .binary f x y =\u003e f (value x) (value y)\n\ninductive Code (α : Type) where\n  | yield (value : α)\n  | branch (test : Prop) [d : Decidable test] (yes no : Code α)\n  | bindOption {β : Type} (result : Option β) (failure : Code α) (success : β → Code α)\n\ndef eval {α : Type} : Code α → α\n  | .yield a =\u003e a\n  | @Code.branch _ p d t f =\u003e @ite α p d (eval t) (eval f)\n  | .bindOption result failure success =\u003e\n    match result with\n    | none =\u003e eval failure\n    | some value =\u003e eval (success value)\n\ntheorem eval_bindOption {α β : Type} (result : Option β) (failure : Code α)\n    (success : β → Code α) : eval (.bindOption result failure success) =\n      result.elim (eval failure) (fun value =\u003e eval (success value)) := by\n  cases result \u003c;\u003e rfl\n\n-- Depth is consumed only by the recursive continuation, not by the loop driver.\ndef driveRec {ρ : Type} (exhausted : ρ) (invoke : ρ → ρ) : Nat → ρ\n  | 0 =\u003e exhausted\n  | d+1 =\u003e invoke (driveRec exhausted invoke d)\n\ndef drive {σ ρ α : Type} (step : σ → Code α) (edge : α → Sum σ ρ) (timeout : ρ) :\n    Nat → σ → ρ\n  | 0, _ =\u003e timeout\n  | n+1, state =\u003e\n    match edge (eval (step state)) with\n    | .inl next =\u003e drive step edge timeout n next\n    | .inr done =\u003e done\n\n/-- Reinterpret the low machine bits as a signed two's-complement integer. -/\ndef signedWord (x modulus sign : Nat) : Int :=\n  let n := x % modulus\n  if n \u003c sign then Int.ofNat n else Int.ofNat n - Int.ofNat modulus\n\n-- Arithmetic and memory primitives of the quoted program.\ndef read (xs : List Nat) (n : Nat) := xs[n]?.getD 0\ndef wrap (n modulus : Nat) := n % modulus\ndef sub (x y m : Nat) := if y ≤ x then x-y else x+m-y\ndef shr (x n : Nat) := x / 2^n\ndef bitclear (x y : BitVec 64) := x \u0026\u0026\u0026 (~~~y)\nend Vergo\n\ndef indexLimit : Nat := 9223372036854775808\n\nset_option linter.unusedVariables false in\ndef block1 (token high : Nat) (p0 : Bool) : Bool :=\n  p0\nattribute [grind =] block1\n\nset_option linter.unusedVariables false in\ndef implementation (token high : Nat) : Bool :=\n  (if token \u003e 0 then (block1 token high (decide (token ≥ high))) else (block1 token high false))\n\n-- Agreement certificate\n\nset_option linter.unusedVariables false in\ndef code1 (token high : Nat) (p0 : Bool) : Vergo.Code (Bool) :=\n  (.yield p0)\nset_option linter.unusedSimpArgs false in\ntheorem block1_valid (token high : Nat) (p0 : Bool) : block1 token high p0 = Vergo.eval (code1 token high p0) := by simp only [block1, code1, Vergo.eval] \u003c;\u003e rfl\n\nset_option linter.unusedVariables false in\ndef program (token high : Nat) : Vergo.Code (Bool) :=\n  (.branch (token \u003e 0) (code1 token high (Vergo.value (.binary (fun a b : Nat =\u003e decide (a ≥ b)) (.val token) (.val high)))) (code1 token high false))\n\nset_option linter.unusedVariables false in\ndef interpreted (token high : Nat) : Bool :=\n  Vergo.eval (program token high)\ndef Agreement : Prop := ∀ (token high : Nat), implementation token high = interpreted token high\ntheorem validated : Agreement := by unfold Agreement; intros; simp only [implementation, interpreted, program, Vergo.eval, ← block1_valid] \u003c;\u003e rfl\ntheorem implementation_eq_interpreted (token high : Nat) : implementation token high = interpreted token high := validated token high\n\n",
     "extract_run": {
       "command": "vergo extract -pkg ./examples/distributed/fenced/kernel -func Accept -profile auto",
       "platform": "linux/amd64",
@@ -93,21 +93,22 @@
       "command": "vergo emit -pkg ./examples/distributed/fenced/kernel -func Accept -profile auto",
       "platform": "linux/amd64",
       "exit": 0,
-      "stdout": "import Std\n\n\n/- A typed embedding of structured SSA. Inputs are Lean binders. Expressions\n   and edges are specialized at those binders, with a single interpreter for\n   every signature. A transition returns the whole new state at once. -/\nnamespace Vergo\ninductive Expr : Type \u2192 Type 1 where\n  | val {\u03b1 : Type} (x : \u03b1) : Expr \u03b1\n  | unary {\u03b1 \u03b2 : Type} (f : \u03b1 \u2192 \u03b2) (x : Expr \u03b1) : Expr \u03b2\n  | binary {\u03b1 \u03b2 \u03b3 : Type} (f : \u03b1 \u2192 \u03b2 \u2192 \u03b3) (x : Expr \u03b1) (y : Expr \u03b2) : Expr \u03b3\n\ndef value {\u03b1 : Type} : Expr \u03b1 \u2192 \u03b1\n  | .val x => x\n  | .unary f x => f (value x)\n  | .binary f x y => f (value x) (value y)\n\ninductive Code (\u03b1 : Type) where\n  | yield (value : \u03b1)\n  | branch (test : Prop) [d : Decidable test] (yes no : Code \u03b1)\n  | bindOption {\u03b2 : Type} (result : Option \u03b2) (failure : Code \u03b1) (success : \u03b2 \u2192 Code \u03b1)\n\ndef eval {\u03b1 : Type} : Code \u03b1 \u2192 \u03b1\n  | .yield a => a\n  | @Code.branch _ p d t f => @ite \u03b1 p d (eval t) (eval f)\n  | .bindOption result failure success =>\n    match result with\n    | none => eval failure\n    | some value => eval (success value)\n\ntheorem eval_bindOption {\u03b1 \u03b2 : Type} (result : Option \u03b2) (failure : Code \u03b1)\n    (success : \u03b2 \u2192 Code \u03b1) : eval (.bindOption result failure success) =\n      result.elim (eval failure) (fun value => eval (success value)) := by\n  cases result <;> rfl\n\n-- Depth is consumed only by the recursive continuation, not by the loop driver.\ndef driveRec {\u03c1 : Type} (exhausted : \u03c1) (invoke : \u03c1 \u2192 \u03c1) : Nat \u2192 \u03c1\n  | 0 => exhausted\n  | d+1 => invoke (driveRec exhausted invoke d)\n\ndef drive {\u03c3 \u03c1 \u03b1 : Type} (step : \u03c3 \u2192 Code \u03b1) (edge : \u03b1 \u2192 Sum \u03c3 \u03c1) (timeout : \u03c1) :\n    Nat \u2192 \u03c3 \u2192 \u03c1\n  | 0, _ => timeout\n  | n+1, state =>\n    match edge (eval (step state)) with\n    | .inl next => drive step edge timeout n next\n    | .inr done => done\n\n/-- Reinterpret the low machine bits as a signed two's-complement integer. -/\ndef signedWord (x modulus sign : Nat) : Int :=\n  let n := x % modulus\n  if n < sign then Int.ofNat n else Int.ofNat n - Int.ofNat modulus\n\n-- Arithmetic and memory primitives of the quoted program.\ndef read (xs : List Nat) (n : Nat) := xs[n]?.getD 0\ndef wrap (n modulus : Nat) := n % modulus\ndef sub (x y m : Nat) := if y \u2264 x then x-y else x+m-y\ndef shr (x n : Nat) := x / 2^n\ndef bitclear (x y : BitVec 64) := x &&& (~~~y)\nend Vergo\n\ndef indexLimit : Nat := 9223372036854775808\n\nset_option linter.unusedVariables false in\ndef block1 (token high : Nat) (p0 : Bool) : Bool :=\n  p0\nattribute [grind =] block1\n\nset_option linter.unusedVariables false in\ndef implementation (token high : Nat) : Bool :=\n  (if token > 0 then (block1 token high (decide (token \u2265 high))) else (block1 token high false))\n\n-- Agreement certificate\n\nset_option linter.unusedVariables false in\ndef code1 (token high : Nat) (p0 : Bool) : Vergo.Code (Bool) :=\n  (.yield p0)\nset_option linter.unusedSimpArgs false in\ntheorem block1_valid (token high : Nat) (p0 : Bool) : block1 token high p0 = Vergo.eval (code1 token high p0) := by simp only [block1, code1, Vergo.eval] <;> rfl\n\nset_option linter.unusedVariables false in\ndef program (token high : Nat) : Vergo.Code (Bool) :=\n  (.branch (token > 0) (code1 token high (Vergo.value (.binary (fun a b : Nat => decide (a \u2265 b)) (.val token) (.val high)))) (code1 token high false))\n\nset_option linter.unusedVariables false in\ndef interpreted (token high : Nat) : Bool :=\n  Vergo.eval (program token high)\ndef Agreement : Prop := \u2200 (token high : Nat), implementation token high = interpreted token high\ntheorem validated : Agreement := by unfold Agreement; intros; simp only [implementation, interpreted, program, Vergo.eval, \u2190 block1_valid] <;> rfl\ntheorem implementation_eq_interpreted (token high : Nat) : implementation token high = interpreted token high := validated token high\n\n",
+      "stdout": "import Std\n\n\n/- A typed embedding of structured SSA. Inputs are Lean binders. Expressions\n   and edges are specialized at those binders, with a single interpreter for\n   every signature. A transition returns the whole new state at once. -/\nnamespace Vergo\ninductive Expr : Type → Type 1 where\n  | val {α : Type} (x : α) : Expr α\n  | unary {α β : Type} (f : α → β) (x : Expr α) : Expr β\n  | binary {α β γ : Type} (f : α → β → γ) (x : Expr α) (y : Expr β) : Expr γ\n\ndef value {α : Type} : Expr α → α\n  | .val x =\u003e x\n  | .unary f x =\u003e f (value x)\n  | .binary f x y =\u003e f (value x) (value y)\n\ninductive Code (α : Type) where\n  | yield (value : α)\n  | branch (test : Prop) [d : Decidable test] (yes no : Code α)\n  | bindOption {β : Type} (result : Option β) (failure : Code α) (success : β → Code α)\n\ndef eval {α : Type} : Code α → α\n  | .yield a =\u003e a\n  | @Code.branch _ p d t f =\u003e @ite α p d (eval t) (eval f)\n  | .bindOption result failure success =\u003e\n    match result with\n    | none =\u003e eval failure\n    | some value =\u003e eval (success value)\n\ntheorem eval_bindOption {α β : Type} (result : Option β) (failure : Code α)\n    (success : β → Code α) : eval (.bindOption result failure success) =\n      result.elim (eval failure) (fun value =\u003e eval (success value)) := by\n  cases result \u003c;\u003e rfl\n\n-- Depth is consumed only by the recursive continuation, not by the loop driver.\ndef driveRec {ρ : Type} (exhausted : ρ) (invoke : ρ → ρ) : Nat → ρ\n  | 0 =\u003e exhausted\n  | d+1 =\u003e invoke (driveRec exhausted invoke d)\n\ndef drive {σ ρ α : Type} (step : σ → Code α) (edge : α → Sum σ ρ) (timeout : ρ) :\n    Nat → σ → ρ\n  | 0, _ =\u003e timeout\n  | n+1, state =\u003e\n    match edge (eval (step state)) with\n    | .inl next =\u003e drive step edge timeout n next\n    | .inr done =\u003e done\n\n/-- Reinterpret the low machine bits as a signed two's-complement integer. -/\ndef signedWord (x modulus sign : Nat) : Int :=\n  let n := x % modulus\n  if n \u003c sign then Int.ofNat n else Int.ofNat n - Int.ofNat modulus\n\n-- Arithmetic and memory primitives of the quoted program.\ndef read (xs : List Nat) (n : Nat) := xs[n]?.getD 0\ndef wrap (n modulus : Nat) := n % modulus\ndef sub (x y m : Nat) := if y ≤ x then x-y else x+m-y\ndef shr (x n : Nat) := x / 2^n\ndef bitclear (x y : BitVec 64) := x \u0026\u0026\u0026 (~~~y)\nend Vergo\n\ndef indexLimit : Nat := 9223372036854775808\n\nset_option linter.unusedVariables false in\ndef block1 (token high : Nat) (p0 : Bool) : Bool :=\n  p0\nattribute [grind =] block1\n\nset_option linter.unusedVariables false in\ndef implementation (token high : Nat) : Bool :=\n  (if token \u003e 0 then (block1 token high (decide (token ≥ high))) else (block1 token high false))\n\n-- Agreement certificate\n\nset_option linter.unusedVariables false in\ndef code1 (token high : Nat) (p0 : Bool) : Vergo.Code (Bool) :=\n  (.yield p0)\nset_option linter.unusedSimpArgs false in\ntheorem block1_valid (token high : Nat) (p0 : Bool) : block1 token high p0 = Vergo.eval (code1 token high p0) := by simp only [block1, code1, Vergo.eval] \u003c;\u003e rfl\n\nset_option linter.unusedVariables false in\ndef program (token high : Nat) : Vergo.Code (Bool) :=\n  (.branch (token \u003e 0) (code1 token high (Vergo.value (.binary (fun a b : Nat =\u003e decide (a ≥ b)) (.val token) (.val high)))) (code1 token high false))\n\nset_option linter.unusedVariables false in\ndef interpreted (token high : Nat) : Bool :=\n  Vergo.eval (program token high)\ndef Agreement : Prop := ∀ (token high : Nat), implementation token high = interpreted token high\ntheorem validated : Agreement := by unfold Agreement; intros; simp only [implementation, interpreted, program, Vergo.eval, ← block1_valid] \u003c;\u003e rfl\ntheorem implementation_eq_interpreted (token high : Nat) : implementation token high = interpreted token high := validated token high\n\n",
       "stderr": "",
       "want": ""
     }
   },
   "proofs": {
-    "accept_contract": "import Model\n\n-- The resource may accept the same epoch again, but can never accept\n-- an unissued zero token or regress below the highest accepted token.\ndef Contract : Prop := \u2200 token high : Nat,\n  implementation token high = true \u2194 token \u2260 0 \u2227 high \u2264 token\n",
-    "next_contract": "import Model\n\n-- On the entire uint64 domain the successor saturates, so equality\n-- with the input signals exhaustion and no fresh grant is possible.\ndef Contract : Prop := \u2200 epoch : Nat, epoch < 2^64 \u2192\n  implementation epoch = min (epoch + 1) (2^64 - 1)\n",
+    "accept_contract": "import Model\n\n-- The resource may accept the same epoch again, but can never accept\n-- an unissued zero token or regress below the highest accepted token.\ndef Contract : Prop := ∀ token high : Nat,\n  implementation token high = true ↔ token ≠ 0 ∧ high ≤ token\n",
+    "next_contract": "import Model\n\n-- On the entire uint64 domain the successor saturates, so equality\n-- with the input signals exhaustion and no fresh grant is possible.\ndef Contract : Prop := ∀ epoch : Nat, epoch \u003c 2^64 →\n  implementation epoch = min (epoch + 1) (2^64 - 1)\n",
     "accept_proof": "import Contract\n\ntheorem proved : Contract := by\n  intro token high\n  simp [implementation, block1]\n  omega\n",
     "cases": [
       {
         "name": "accept-original",
         "func": "Accept",
         "mutant": false,
-        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token > 0 && token >= high\n}\n",
+        "missed": false,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
         "changed": "",
         "checks": [
           {
@@ -146,7 +147,8 @@
         "name": "next-original",
         "func": "Next",
         "mutant": false,
-        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token > 0 && token >= high\n}\n",
+        "missed": false,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
         "changed": "",
         "checks": [
           {
@@ -185,8 +187,9 @@
         "name": "accept-mutant",
         "func": "Accept",
         "mutant": true,
-        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token > 0 && token <= high\n}\n",
-        "changed": "token <= high",
+        "missed": false,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003c= high\n}\n",
+        "changed": "token \u003c= high",
         "checks": [
           {
             "target": "fenced-accept",
@@ -215,7 +218,7 @@
           "command": "vergo verify --json fenced-accept",
           "platform": "linux/amd64,linux/386",
           "exit": 1,
-          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"error\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":0,\"failed\":2,\"checks\":[{\"target\":\"fenced-accept\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/cc19bf5b44db35b210793ea5d16625415890cba995d422ef22a676e41107554d.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b \u2265 0\\n  a \u2265 1\\n  a - b \u2264 -1\\nwhere\\n a := \u2191token\\n b := \u2191high\"}]},{\"target\":\"fenced-accept\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/93378d9ea0f944cd84a1f0b1fb38fcfd53310deb00805db0fbf9cda94d9c510f.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b \u2265 0\\n  a \u2265 1\\n  a - b \u2264 -1\\nwhere\\n a := \u2191token\\n b := \u2191high\"}]}]},\"error\":{\"code\":\"verification_failed\",\"message\":\"0 of 2 required checks have current proof evidence\"}}\n",
+          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"error\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":0,\"failed\":2,\"checks\":[{\"target\":\"fenced-accept\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/cc19bf5b44db35b210793ea5d16625415890cba995d422ef22a676e41107554d.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  a ≥ 1\\n  a - b ≤ -1\\nwhere\\n a := ↑token\\n b := ↑high\"}]},{\"target\":\"fenced-accept\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/93378d9ea0f944cd84a1f0b1fb38fcfd53310deb00805db0fbf9cda94d9c510f.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  a ≥ 1\\n  a - b ≤ -1\\nwhere\\n a := ↑token\\n b := ↑high\"}]}]},\"error\":{\"code\":\"verification_failed\",\"message\":\"0 of 2 required checks have current proof evidence\"}}\n",
           "stderr": "0 of 2 required checks have current proof evidence\n",
           "want": ""
         }
@@ -224,7 +227,8 @@
         "name": "next-mutant",
         "func": "Next",
         "mutant": true,
-        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch + 1\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token > 0 && token >= high\n}\n",
+        "missed": false,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch + 1\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
         "changed": "return epoch + 1",
         "checks": [
           {
@@ -255,6 +259,86 @@
           "platform": "linux/amd64,linux/386",
           "exit": 1,
           "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"error\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":0,\"failed\":2,\"checks\":[{\"target\":\"fenced-next\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/b8e058c2a738bf60c14f84ba99e971fb81e7d9dfc5078cc7ce0bb43fd11aba71.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"line\":7,\"column\":4,\"message\":\"omega could not prove the goal:\\nNo usable constraints found. You may need to unfold definitions so `omega` can see linear arithmetic facts about `Nat` and `Int`, which may also involve multiplication, division, and modular remainder by constants.\"}]},{\"target\":\"fenced-next\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/2a3912c905976b07ad58e55facb18786106ed54ba0c17c0c32a6bcdd5628e63a.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"line\":7,\"column\":4,\"message\":\"omega could not prove the goal:\\nNo usable constraints found. You may need to unfold definitions so `omega` can see linear arithmetic facts about `Nat` and `Int`, which may also involve multiplication, division, and modular remainder by constants.\"}]}]},\"error\":{\"code\":\"verification_failed\",\"message\":\"0 of 2 required checks have current proof evidence\"}}\n",
+          "stderr": "0 of 2 required checks have current proof evidence\n",
+          "want": ""
+        }
+      },
+      {
+        "name": "accept-missed",
+        "func": "Accept",
+        "mutant": true,
+        "missed": true,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high \u0026\u0026 !(token == 4 \u0026\u0026 high == 4)\n}\n",
+        "changed": "return token \u003e 0 \u0026\u0026 token \u003e= high \u0026\u0026 !(token == 4 \u0026\u0026 high == 4)",
+        "checks": [
+          {
+            "target": "fenced-accept",
+            "platform": "linux/amd64",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          },
+          {
+            "target": "fenced-accept",
+            "platform": "linux/386",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          }
+        ],
+        "go_test": {
+          "command": "go test ./examples/distributed/fenced/kernel",
+          "platform": "",
+          "exit": 0,
+          "stdout": "ok  \tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.002s\n",
+          "stderr": "",
+          "want": "pass"
+        },
+        "verify": {
+          "command": "vergo verify --json fenced-accept",
+          "platform": "linux/amd64,linux/386",
+          "exit": 1,
+          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"error\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":0,\"failed\":2,\"checks\":[{\"target\":\"fenced-accept\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/cc19bf5b44db35b210793ea5d16625415890cba995d422ef22a676e41107554d.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  a ≥ 1\\n  a - b ≥ 0\\nwhere\\n a := ↑token\\n b := ↑high\"}]},{\"target\":\"fenced-accept\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Accept\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/accept/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-accept\",\"receipt\":\".vergo/93378d9ea0f944cd84a1f0b1fb38fcfd53310deb00805db0fbf9cda94d9c510f.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/accept/Proof.lean\",\"line\":6,\"column\":2,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  a ≥ 1\\n  a - b ≥ 0\\nwhere\\n a := ↑token\\n b := ↑high\"}]}]},\"error\":{\"code\":\"verification_failed\",\"message\":\"0 of 2 required checks have current proof evidence\"}}\n",
+          "stderr": "0 of 2 required checks have current proof evidence\n",
+          "want": ""
+        }
+      },
+      {
+        "name": "next-missed",
+        "func": "Next",
+        "mutant": true,
+        "missed": true,
+        "source": "// Package kernel contains the pure epoch and fencing decisions of the lease service.\npackage kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\tif epoch == 5 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
+        "changed": "if epoch == 5",
+        "checks": [
+          {
+            "target": "fenced-next",
+            "platform": "linux/amd64",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          },
+          {
+            "target": "fenced-next",
+            "platform": "linux/386",
+            "status": "proof_error",
+            "translation": "unknown",
+            "property": "unknown"
+          }
+        ],
+        "go_test": {
+          "command": "go test ./examples/distributed/fenced/kernel",
+          "platform": "",
+          "exit": 0,
+          "stdout": "ok  \tgithub.com/nickethier/vergo/examples/distributed/fenced/kernel\t0.002s\n",
+          "stderr": "",
+          "want": "pass"
+        },
+        "verify": {
+          "command": "vergo verify --json fenced-next",
+          "platform": "linux/amd64,linux/386",
+          "exit": 1,
+          "stdout": "{\"version\":1,\"command\":\"verify\",\"status\":\"error\",\"result\":{\"manifest_sha256\":\"6e92a599516a7f51952476a7b2fe223eed239c99e971f8e25c3e36138ef74ef3\",\"required\":2,\"completed\":2,\"passed\":0,\"failed\":2,\"checks\":[{\"target\":\"fenced-next\",\"platform\":\"linux/amd64\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/b8e058c2a738bf60c14f84ba99e971fb81e7d9dfc5078cc7ce0bb43fd11aba71.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"line\":9,\"column\":4,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  1 ≤ a ≤ 18446744073709551615\\n  a - b ≥ 1\\nwhere\\n a := if ↑(epoch + 1) ≤ ↑(2 ^ 64 - 1) then ↑(epoch + 1) else ↑(2 ^ 64 - 1)\\n b := ↑(if epoch = 5 then epoch else epoch + 1)\"}]},{\"target\":\"fenced-next\",\"platform\":\"linux/386\",\"engine\":\"lean\",\"package_selector\":\"./examples/distributed/fenced/kernel\",\"package\":\"github.com/nickethier/vergo/examples/distributed/fenced/kernel\",\"function\":\"Next\",\"profile\":\"auto\",\"contract\":\"examples/distributed/fenced/kernel/verify/next/Contract.lean\",\"proof\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"status\":\"proof_error\",\"eligibility\":\"eligible\",\"translation\":\"unknown\",\"property\":\"unknown\",\"freshness\":\"fresh\",\"completed\":true,\"error_code\":\"proof_error\",\"error\":\"Lean module Proof failed: exit status 1\",\"rerun\":\"vergo verify fenced-next\",\"receipt\":\".vergo/2a3912c905976b07ad58e55facb18786106ed54ba0c17c0c32a6bcdd5628e63a.json\",\"diagnostics\":[{\"file\":\"examples/distributed/fenced/kernel/verify/next/Proof.lean\",\"line\":9,\"column\":4,\"message\":\"omega could not prove the goal:\\na possible counterexample may satisfy the constraints\\n  b ≥ 0\\n  1 ≤ a ≤ 18446744073709551615\\n  a - b ≥ 1\\nwhere\\n a := if ↑(epoch + 1) ≤ ↑(2 ^ 64 - 1) then ↑(epoch + 1) else ↑(2 ^ 64 - 1)\\n b := ↑(if epoch = 5 then epoch else epoch + 1)\"}]}]},\"error\":{\"code\":\"verification_failed\",\"message\":\"0 of 2 required checks have current proof evidence\"}}\n",
           "stderr": "0 of 2 required checks have current proof evidence\n",
           "want": ""
         }
@@ -827,7 +911,7 @@
         "command": "vergo replay -target fenced-conformance -test TestFencedMBT TRACE",
         "platform": "linux/amd64",
         "exit": 1,
-        "stdout": "fenced-conformance TestFencedMBT: the code and the model disagree\n\n      start              a = 0, b = 0, now = 0, high = 0, wall = 0, epoch = 0, until = 0, nextID = 1, owner = \"\", writes = 0, renewed = 0, down = false, rejected = 0, highWater = 0, spl\u2026\n   1  acquire(who: \"a\")  nextID = 2, packets gains {body: {kind: \"get\", src: \"a\", to: \"issuer\", token: 0}, id: 1}\n   2  deliver(id: 1)     epoch = 1, until = 2, nextID = 3, owner = \"a\", protectedUntil = 2, packets loses {body: {kind: \"get\", src: \"a\", to: \"issuer\", token: 0}, id: 1}, packets gains {\u2026\n   3  deliver(id: 2)     a = 1, packets loses {body: {kind: \"grant\", src: \"issuer\", to: \"a\", token: 1}, id: 2}\n   4  write(who: \"a\")    nextID = 4, packets gains {body: {kind: \"write\", src: \"a\", to: \"resource\", token: 1}, id: 3}\n   5  tick()             now = 1, wall = 1\n   6  tick()             now = 2, wall = 2\n   7  acquire(who: \"b\")  nextID = 5, packets gains {body: {kind: \"get\", src: \"b\", to: \"issuer\", token: 0}, id: 4}\n   8  deliver(id: 4)     epoch = 2, until = 4, nextID = 6, owner = \"b\", protectedUntil = 4, packets loses {body: {kind: \"get\", src: \"b\", to: \"issuer\", token: 0}, id: 4}, packets gains {\u2026\n   9  deliver(id: 5)     b = 2, packets loses {body: {kind: \"grant\", src: \"issuer\", to: \"b\", token: 2}, id: 5}\n  10  write(who: \"b\")    nextID = 7, packets gains {body: {kind: \"write\", src: \"b\", to: \"resource\", token: 2}, id: 6}\n  11  deliver(id: 6)     high = 2, highWater = 2, packets loses {body: {kind: \"write\", src: \"b\", to: \"resource\", token: 2}, id: 6}, writes = 1\n  12  deliver(id: 3)     packets loses {body: {kind: \"write\", src: \"a\", to: \"resource\", token: 1}, id: 3}, rejected = 1, staleRejectedSeen = true   <-- they differ here\n\nAfter step 12:\n  badDecision         model false   code true\n  expiredWrites       model 0       code 1\n  high                model 2       code 1\n  rejected            model 1       code 0\n  staleRejectedSeen   model true    code false\n  writes              model 1       code 2\n\nEither one can be wrong. Fix the code, or change the model if the code does what you want.\nRun these steps again: vergo replay -target fenced-conformance -test TestFencedMBT /agent/repos/vergo/experiments/tour/artifact/data/stale-original.itf.json\n",
+        "stdout": "fenced-conformance TestFencedMBT: the code and the model disagree\n\n      start              a = 0, b = 0, now = 0, high = 0, wall = 0, epoch = 0, until = 0, nextID = 1, owner = \"\", writes = 0, renewed = 0, down = false, rejected = 0, highWater = 0, spl…\n   1  acquire(who: \"a\")  nextID = 2, packets gains {body: {kind: \"get\", src: \"a\", to: \"issuer\", token: 0}, id: 1}\n   2  deliver(id: 1)     epoch = 1, until = 2, nextID = 3, owner = \"a\", protectedUntil = 2, packets loses {body: {kind: \"get\", src: \"a\", to: \"issuer\", token: 0}, id: 1}, packets gains {…\n   3  deliver(id: 2)     a = 1, packets loses {body: {kind: \"grant\", src: \"issuer\", to: \"a\", token: 1}, id: 2}\n   4  write(who: \"a\")    nextID = 4, packets gains {body: {kind: \"write\", src: \"a\", to: \"resource\", token: 1}, id: 3}\n   5  tick()             now = 1, wall = 1\n   6  tick()             now = 2, wall = 2\n   7  acquire(who: \"b\")  nextID = 5, packets gains {body: {kind: \"get\", src: \"b\", to: \"issuer\", token: 0}, id: 4}\n   8  deliver(id: 4)     epoch = 2, until = 4, nextID = 6, owner = \"b\", protectedUntil = 4, packets loses {body: {kind: \"get\", src: \"b\", to: \"issuer\", token: 0}, id: 4}, packets gains {…\n   9  deliver(id: 5)     b = 2, packets loses {body: {kind: \"grant\", src: \"issuer\", to: \"b\", token: 2}, id: 5}\n  10  write(who: \"b\")    nextID = 7, packets gains {body: {kind: \"write\", src: \"b\", to: \"resource\", token: 2}, id: 6}\n  11  deliver(id: 6)     high = 2, highWater = 2, packets loses {body: {kind: \"write\", src: \"b\", to: \"resource\", token: 2}, id: 6}, writes = 1\n  12  deliver(id: 3)     packets loses {body: {kind: \"write\", src: \"a\", to: \"resource\", token: 1}, id: 3}, rejected = 1, staleRejectedSeen = true   \u003c-- they differ here\n\nAfter step 12:\n  badDecision         model false   code true\n  expiredWrites       model 0       code 1\n  high                model 2       code 1\n  rejected            model 1       code 0\n  staleRejectedSeen   model true    code false\n  writes              model 1       code 2\n\nEither one can be wrong. Fix the code, or change the model if the code does what you want.\nRun these steps again: vergo replay -target fenced-conformance -test TestFencedMBT /agent/repos/vergo/experiments/tour/artifact/data/stale-original.itf.json\n",
         "stderr": "conformance check failed\n",
         "want": ""
       },
@@ -1044,7 +1128,7 @@
       {
         "stage": "N0",
         "number": 452,
-        "title": "N0 \u2014 Inventory native proof coverage and plan N0 through N8",
+        "title": "N0 — Inventory native proof coverage and plan N0 through N8",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/452",
         "summary": "Measures which rules the native checker can handle today, as a baseline.",
@@ -1053,7 +1137,7 @@
       {
         "stage": "Shared N1/N2 contracts",
         "number": 453,
-        "title": "Native proofs \u2014 Define shared N1 and N2 extension contracts",
+        "title": "Native proofs — Define shared N1 and N2 extension contracts",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/453",
         "summary": "Defines shared wire formats for the new proof steps that N1 and N2 add.",
@@ -1062,7 +1146,7 @@
       {
         "stage": "N1",
         "number": 455,
-        "title": "N1 \u2014 Lower and check versioned integer and Boolean obligations",
+        "title": "N1 — Lower and check versioned integer and Boolean obligations",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/455",
         "summary": "Handles signed and unsigned integers of every Go width, conversions, multiplication and bitwise operations.",
@@ -1071,7 +1155,7 @@
       {
         "stage": "N2",
         "number": 454,
-        "title": "N2 \u2014 Check and replay bounded equational proofs in Go and Lean",
+        "title": "N2 — Check and replay bounded equational proofs in Go and Lean",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/454",
         "summary": "Adds checked equality reasoning, such as (x + 0) - y == x - y.",
@@ -1089,7 +1173,7 @@
       {
         "stage": "N3",
         "number": 457,
-        "title": "N3 \u2014 Check path-local branches, ordered comparisons and guarded arithmetic",
+        "title": "N3 — Check path-local branches, ordered comparisons and guarded arithmetic",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/457",
         "summary": "Checks branches, guards and arithmetic bounds, such as Max and a guarded add.",
@@ -1098,7 +1182,7 @@
       {
         "stage": "N4",
         "number": 461,
-        "title": "N4 \u2014 Check bounded bit-vector derivations and validate model witnesses",
+        "title": "N4 — Check bounded bit-vector derivations and validate model witnesses",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/461",
         "summary": "Decides finite scalar goals with checked bit-vector proofs.",
@@ -1107,7 +1191,7 @@
       {
         "stage": "N5",
         "number": 460,
-        "title": "N5 \u2014 Check structured views, receiver paths and storage frames",
+        "title": "N5 — Check structured views, receiver paths and storage frames",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/460",
         "summary": "Handles structs, slices and storage, with checks for nil, bounds and aliases.",
@@ -1116,7 +1200,7 @@
       {
         "stage": "N6",
         "number": 463,
-        "title": "N6 \u2014 Check read-only range induction for sum and membership",
+        "title": "N6 — Check read-only range induction for sum and membership",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/463",
         "summary": "Checks loops by induction, for sum and membership.",
@@ -1125,7 +1209,7 @@
       {
         "stage": "N7",
         "number": 465,
-        "title": "N7 \u2014 Add explicit scalar proof policies and fresh evidence receipts",
+        "title": "N7 — Add explicit scalar proof policies and fresh evidence receipts",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/465",
         "summary": "Adds vergo prove with a choice of native, lean, both and replay policies.",
@@ -1134,7 +1218,7 @@
       {
         "stage": "N8",
         "number": 466,
-        "title": "N8 \u2014 Reuse validated source plans across editor checks",
+        "title": "N8 — Reuse validated source plans across editor checks",
         "state": "open PR",
         "url": "https://github.com/nickethier/vergo/pull/466",
         "summary": "Reuses source analysis so repeated editor checks are faster.",
@@ -1146,7 +1230,7 @@
     {
       "stage": "MC0",
       "number": 439,
-      "title": "MC0 \u2014 Define modular contract bindings and shared quota fixtures",
+      "title": "MC0 — Define modular contract bindings and shared quota fixtures",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/439",
       "summary": "Defines modular contract bindings and shared quota fixtures.",
@@ -1155,7 +1239,7 @@
     {
       "stage": "MC1",
       "number": 459,
-      "title": "MC1 \u2014 Discover typed external contracts and lower scalar predicates",
+      "title": "MC1 — Discover typed external contracts and lower scalar predicates",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/459",
       "summary": "Discovers typed external contracts and lowers scalar predicates.",
@@ -1164,7 +1248,7 @@
     {
       "stage": "MC2",
       "number": 462,
-      "title": "MC2 \u2014 Validate guarded inline contracts and measure compiler impact",
+      "title": "MC2 — Validate guarded inline contracts and measure compiler impact",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/462",
       "summary": "Validates guarded inline contracts and measures compiler impact.",
@@ -1173,7 +1257,7 @@
     {
       "stage": "MC3",
       "number": 464,
-      "title": "MC3 \u2014 Inventory selected direct callers and reconcile lowered occurrences",
+      "title": "MC3 — Inventory selected direct callers and reconcile lowered occurrences",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/464",
       "summary": "Inventories selected direct callers and reconciles lowered occurrences.",
@@ -1182,7 +1266,7 @@
     {
       "stage": "MC4",
       "number": 467,
-      "title": "MC4 \u2014 Generate and audit scalar implementation obligations",
+      "title": "MC4 — Generate and audit scalar implementation obligations",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/467",
       "summary": "Generates and audits scalar implementation obligations.",
@@ -1191,7 +1275,7 @@
     {
       "stage": "MC5",
       "number": 468,
-      "title": "MC5 \u2014 Check reached calls and confirm violations with native Go",
+      "title": "MC5 — Check reached calls and confirm violations with native Go",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/468",
       "summary": "Checks reached calls and confirms violations with native Go.",
@@ -1200,7 +1284,7 @@
     {
       "stage": "MC6",
       "number": 469,
-      "title": "MC6 \u2014 Compose acyclic scalar guarantees with audited Lean specialization",
+      "title": "MC6 — Compose acyclic scalar guarantees with audited Lean specialization",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/469",
       "summary": "Composes acyclic scalar guarantees with audited Lean specialization.",
@@ -1209,7 +1293,7 @@
     {
       "stage": "MC7",
       "number": 470,
-      "title": "MC7 \u2014 Expose opt-in contract status, replay and verification",
+      "title": "MC7 — Expose opt-in contract status, replay and verification",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/470",
       "summary": "Exposes opt-in contract status, replay and verification.",
@@ -1218,7 +1302,7 @@
     {
       "stage": "MC8",
       "number": 471,
-      "title": "MC8 \u2014 Recheck cached modular candidates against regenerated plans",
+      "title": "MC8 — Recheck cached modular candidates against regenerated plans",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/471",
       "summary": "Rechecks cached modular candidates against regenerated plans.",
@@ -1227,7 +1311,7 @@
     {
       "stage": "MC9a",
       "number": 472,
-      "title": "MC9a \u2014 Check ordered Go operation safety separately from contracts",
+      "title": "MC9a — Check ordered Go operation safety separately from contracts",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/472",
       "summary": "Checks ordered Go operation safety separately from contracts.",
@@ -1236,7 +1320,7 @@
     {
       "stage": "MC9b",
       "number": 474,
-      "title": "MC9b \u2014 Bind local range checks and versioned storage to reviewed native models",
+      "title": "MC9b — Bind local range checks and versioned storage to reviewed native models",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/474",
       "summary": "Binds local range checks and versioned storage to reviewed native models.",
@@ -1245,7 +1329,7 @@
     {
       "stage": "MC10",
       "number": 473,
-      "title": "MC10 \u2014 Suggest path-sensitive preconditions without altering verification",
+      "title": "MC10 — Suggest path-sensitive preconditions without altering verification",
       "state": "open PR",
       "url": "https://github.com/nickethier/vergo/pull/473",
       "summary": "Suggests path-sensitive preconditions without altering verification.",
@@ -1261,7 +1345,7 @@
       "end_line": 19,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "5d2b6773d3e47c3ff65fb94a9bf79cc2ae173cbd072b56d6185223d6c724bea4",
-      "text": "package kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token > 0 && token >= high\n}\n",
+      "text": "package kernel\n\nimport \"math\"\n\n// Next advances an epoch without wrapping. The issuer must refuse a new\n// lease if Next returns the current epoch.\nfunc Next(epoch uint64) uint64 {\n\tif epoch == math.MaxUint64 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n}\n\n// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
       "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/kernel.go#L2-L19"
     },
     {
@@ -1271,7 +1355,7 @@
       "end_line": 19,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "5d2b6773d3e47c3ff65fb94a9bf79cc2ae173cbd072b56d6185223d6c724bea4",
-      "text": "// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token > 0 && token >= high\n}\n",
+      "text": "// Accept admits nonzero tokens at least as recent as the resource's high\n// water mark. Equal tokens allow multiple operations in one lease.\nfunc Accept(token, high uint64) bool {\n\treturn token \u003e 0 \u0026\u0026 token \u003e= high\n}\n",
       "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/kernel.go#L15-L19"
     },
     {
@@ -1321,7 +1405,7 @@
       "end_line": 21,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "0ec00b6185ab1464507e73b4feaa25208eedb6c1d8175f246a343da4af52d543",
-      "text": "  pure def accepts(highest: int, token: int): bool =\n    token > 0 and token >= highest\n",
+      "text": "  pure def accepts(highest: int, token: int): bool =\n    token \u003e 0 and token \u003e= highest\n",
       "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/specs/fencing.qnt#L20-L21"
     },
     {
@@ -1331,7 +1415,7 @@
       "end_line": 6,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "9508b7c3d91f7a7eb7495ec34dcfe0427d63db05b73eedca69e39a8fb6d612d0",
-      "text": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded <= paid && amount <= paid-refunded\n}\n",
+      "text": "package pay\n\n// CanRefund reports whether a refund of amount is allowed.\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded \u003c= paid \u0026\u0026 amount \u003c= paid-refunded\n}\n",
       "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/rules/refund/pay.go#L1-L6"
     },
     {
@@ -1341,7 +1425,7 @@
       "end_line": 20,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "7ded3fc3ee83a21ef59a9b2c475c4e18a35f0a776fe26be3abf60ecc4c7381dc",
-      "text": "// A refund never exceeds what is left of the payment.\nfunc RuleCanRefund(paid, refunded, amount uint64) bool {\n\tif refunded > paid {\n\t\treturn true // not a state we allow\n\t}\n\treturn !CanRefund(paid, refunded, amount) || amount <= paid-refunded\n}\n",
+      "text": "// A refund never exceeds what is left of the payment.\nfunc RuleCanRefund(paid, refunded, amount uint64) bool {\n\tif refunded \u003e paid {\n\t\treturn true // not a state we allow\n\t}\n\treturn !CanRefund(paid, refunded, amount) || amount \u003c= paid-refunded\n}\n",
       "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/rules/refund/pay_test.go#L14-L20"
     },
     {
@@ -1351,7 +1435,7 @@
       "end_line": 6,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "20703df6f5d9abf6c5659861c6cf0ed0589a60084ebaa23c95acb92759fcd029",
-      "text": "import Model\n\n-- The resource may accept the same epoch again, but can never accept\n-- an unissued zero token or regress below the highest accepted token.\ndef Contract : Prop := \u2200 token high : Nat,\n  implementation token high = true \u2194 token \u2260 0 \u2227 high \u2264 token\n",
+      "text": "import Model\n\n-- The resource may accept the same epoch again, but can never accept\n-- an unissued zero token or regress below the highest accepted token.\ndef Contract : Prop := ∀ token high : Nat,\n  implementation token high = true ↔ token ≠ 0 ∧ high ≤ token\n",
       "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/verify/accept/Contract.lean#L1-L6"
     },
     {
@@ -1361,7 +1445,7 @@
       "end_line": 6,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "5a05a780037e52d59a95b872e6817fd606071f08b7e6f96b83738eb37ce74f15",
-      "text": "import Model\n\n-- On the entire uint64 domain the successor saturates, so equality\n-- with the input signals exhaustion and no fresh grant is possible.\ndef Contract : Prop := \u2200 epoch : Nat, epoch < 2^64 \u2192\n  implementation epoch = min (epoch + 1) (2^64 - 1)\n",
+      "text": "import Model\n\n-- On the entire uint64 domain the successor saturates, so equality\n-- with the input signals exhaustion and no fresh grant is possible.\ndef Contract : Prop := ∀ epoch : Nat, epoch \u003c 2^64 →\n  implementation epoch = min (epoch + 1) (2^64 - 1)\n",
       "url": "https://github.com/nickethier/vergo/blob/c56e0d931c949cf555847e02177ef063d26da13f/examples/distributed/fenced/kernel/verify/next/Contract.lean#L1-L6"
     },
     {
@@ -1381,7 +1465,7 @@
       "end_line": 30,
       "commit": "c56e0d931c949cf555847e02177ef063d26da13f",
       "file_sha256": "a1de214ac2386b22e336af6c526f09ed86a26ee83364189bc756f8b914a9054c",
-      "text": "// Package waltrial encodes and decodes a fixed write-ahead log header.\npackage waltrial\n\nimport \"encoding/binary\"\n\n// HeaderSize is the fixed record header: a big-endian length and a kind byte.\nconst HeaderSize = 5\n\n// Header is one decoded log-record header.\ntype Header struct {\n\tLength uint32\n\tKind   byte\n}\n\n// EncodeHeader writes length and kind into a new header.\nfunc EncodeHeader(length uint32, kind byte) []byte {\n\tb := make([]byte, HeaderSize)\n\tbinary.BigEndian.PutUint32(b[:4], length)\n\tb[4] = kind\n\treturn b\n}\n\n// DecodeHeader reads a header. ok is false when b is shorter than HeaderSize.\nfunc DecodeHeader(b []byte) (h Header, ok bool) {\n\tif len(b) < HeaderSize {\n\t\treturn Header{}, false\n\t}\n\treturn Header{Length: binary.BigEndian.Uint32(b[:4]), Kind: b[4]}, true\n}\n",
+      "text": "// Package waltrial encodes and decodes a fixed write-ahead log header.\npackage waltrial\n\nimport \"encoding/binary\"\n\n// HeaderSize is the fixed record header: a big-endian length and a kind byte.\nconst HeaderSize = 5\n\n// Header is one decoded log-record header.\ntype Header struct {\n\tLength uint32\n\tKind   byte\n}\n\n// EncodeHeader writes length and kind into a new header.\nfunc EncodeHeader(length uint32, kind byte) []byte {\n\tb := make([]byte, HeaderSize)\n\tbinary.BigEndian.PutUint32(b[:4], length)\n\tb[4] = kind\n\treturn b\n}\n\n// DecodeHeader reads a header. ok is false when b is shorter than HeaderSize.\nfunc DecodeHeader(b []byte) (h Header, ok bool) {\n\tif len(b) \u003c HeaderSize {\n\t\treturn Header{}, false\n\t}\n\treturn Header{Length: binary.BigEndian.Uint32(b[:4]), Kind: b[4]}, true\n}\n",
       "url": ""
     },
     {

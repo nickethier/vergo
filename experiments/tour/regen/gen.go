@@ -56,6 +56,9 @@ func (g *gen) run() error {
 	if err := g.recordProofs(); err != nil {
 		return err
 	}
+	if err := g.recordMissed(); err != nil {
+		return err
+	}
 	if err := g.recordMessages(); err != nil {
 		return err
 	}

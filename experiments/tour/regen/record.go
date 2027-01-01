@@ -291,6 +291,76 @@ func (g *gen) proofCase(name, fn string, mutant bool, kernelSrc, target string) 
 	return ProofCase{Name: name, Func: fn, Mutant: mutant, Source: kernelSrc, Changed: changed, Checks: checks, GoTest: goTest, Verify: verify}, nil
 }
 
+// recordMissed records mutants that the kernel tests do not catch.
+// Each case must pass go test and then fail vergo verify on both platforms.
+func (g *gen) recordMissed() error {
+	kernel, err := gitShow(g.root, g.commit, "examples/distributed/fenced/kernel/kernel.go")
+	if err != nil {
+		return err
+	}
+	src := string(kernel)
+	acceptOld := "return token > 0 && token >= high"
+	acceptNew := "return token > 0 && token >= high && !(token == 4 && high == 4)"
+	nextOld := "\treturn epoch + 1\n"
+	nextNew := "\tif epoch == 5 {\n\t\treturn epoch\n\t}\n\treturn epoch + 1\n"
+	if err := mustOnce(src, acceptOld, "Accept missed-mutant site"); err != nil {
+		return err
+	}
+	if err := mustOnce(src, nextOld, "Next missed-mutant site"); err != nil {
+		return err
+	}
+	accept, err := g.missedCase("accept-missed", "Accept", strings.Replace(src, acceptOld, acceptNew, 1), acceptNew, "fenced-accept")
+	if err != nil {
+		return err
+	}
+	next, err := g.missedCase("next-missed", "Next", strings.Replace(src, nextOld, nextNew, 1), "if epoch == 5", "fenced-next")
+	if err != nil {
+		return err
+	}
+	kept := g.bundle.Proofs.Cases[:0]
+	for _, c := range g.bundle.Proofs.Cases {
+		if !c.Missed {
+			kept = append(kept, c)
+		}
+	}
+	g.bundle.Proofs.Cases = append(kept, accept, next)
+	return nil
+}
+
+func (g *gen) missedCase(name, fn, kernelSrc, changed, target string) (ProofCase, error) {
+	tree, err := os.MkdirTemp("", "tour-missed-"+name+"-")
+	if err != nil {
+		return ProofCase{}, err
+	}
+	defer os.RemoveAll(tree)
+	if err := gitArchive(g.root, g.commit, tree); err != nil {
+		return ProofCase{}, err
+	}
+	if err := os.WriteFile(filepath.Join(tree, "examples/distributed/fenced/kernel/kernel.go"), []byte(kernelSrc), 0o644); err != nil {
+		return ProofCase{}, err
+	}
+	goTest, err := g.goTestPkg(tree, "./examples/distributed/fenced/kernel")
+	if err != nil {
+		return ProofCase{}, err
+	}
+	if goTest.Exit != 0 {
+		return ProofCase{}, fmt.Errorf("%s: missed mutant failed Go tests: %s", name, goTest.Stdout+goTest.Stderr)
+	}
+	stdout, stderr, exit, err := runCmd(tree, []string{"GOWORK="}, g.vergo, "verify", "--json", target)
+	if err != nil {
+		return ProofCase{}, err
+	}
+	verify := Run{Command: "vergo verify --json " + target, Platform: "linux/amd64,linux/386", Exit: exit, Stdout: stdout, Stderr: stderr}
+	checks, err := parseChecks(stdout)
+	if err != nil {
+		return ProofCase{}, fmt.Errorf("%s: %w\n%s", name, err, stderr)
+	}
+	if err := expectProofs(name, true, fn, checks); err != nil {
+		return ProofCase{}, err
+	}
+	return ProofCase{Name: name, Func: fn, Mutant: true, Missed: true, Source: kernelSrc, Changed: changed, Checks: checks, GoTest: goTest, Verify: verify}, nil
+}
+
 func parseChecks(stdout string) ([]Check, error) {
 	var parsed struct {
 		Result struct {

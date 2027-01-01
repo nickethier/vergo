@@ -54,7 +54,8 @@ h3 { font-size: 16px; }
 p { margin: 0 0 1rem; }
 code, pre, .mono { font-family: var(--mono); letter-spacing: 0; }
 code { font-size: .86em; color: var(--ink); background: var(--inset); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
-pre { margin: 0; background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.7; color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; }
+pre { margin: 0; background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.7; color: var(--ink); white-space: pre; overflow-x: auto; }
+pre.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 
 /* One marked phrase per headline: <h1>Plan the <span class="accent">week.</span></h1> */
@@ -149,6 +150,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .status.ok .ring { --c: var(--ok-ring); --t: var(--ok-ring); }
 .status.run .ring { --c: var(--clay); --t: rgba(196,80,42,.22); }   /* set --p to the real percent */
 .status.bad .ring { --c: var(--err); --t: var(--err); }
+.status.warn { color: var(--run); }
+.status.warn .ring { --c: var(--run); --t: var(--run); border-radius: 1px; }
+.status.gray { color: var(--muted); }
+.status.ok .ring { border-radius: 2px; }
+.status.bad .ring { border-radius: 1px; transform: rotate(45deg); }
 
 @media (max-width: 30rem) {
   .page { padding-top: 1.25rem; }
@@ -195,4 +201,40 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
 }
 @media (max-width: 30rem) {
   .stops { flex-wrap: wrap; overflow-x: visible; gap: .45rem .85rem; }
+  .verdicts table, .verdicts thead, .verdicts tbody, .verdicts tr, .verdicts th, .verdicts td { display: block; width: 100%; }
+  .verdicts thead { display: none; }
+  .verdicts td { padding: .25rem 0; }
+  .verdicts tr { padding: .6rem 0; }
+}
+.table-scroll { overflow-x: auto; max-width: 100%; }
+.code { margin: .4rem 0 .8rem; }
+.code figcaption { font: 600 12px/1.4 var(--font); padding: .35rem .7rem; border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--soft); color: var(--ink); }
+.code pre { border-radius: 0 0 8px 8px; border-left-width: 4px; }
+.code.go pre { border-left-color: var(--ink); }
+.code.lean pre { border-left-color: #3d5a80; }
+.code.quint pre { border-left-color: var(--clay); }
+.code.json pre { border-left-color: var(--muted); }
+.changed-line { display: block; background: color-mix(in srgb, var(--clay) 14%, transparent); }
+.gutter { display: inline-block; width: 1.1em; color: var(--clay); font-weight: 700; }
+.changed { text-decoration: underline; text-decoration-color: var(--clay); text-underline-offset: .15em; background: color-mix(in srgb, var(--clay) 18%, transparent); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+.pipe { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 1rem; }
+.pipe-step { display: grid; min-width: 6.5rem; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; text-decoration: none; }
+.pipe-step.on { background: var(--ink); color: var(--on-ink); }
+.pipe-step span { font-size: 12px; opacity: .8; }
+.arrow { color: var(--muted); }
+.roles, .seq { width: 100%; height: auto; color: var(--ink); margin: .4rem 0 1rem; }
+.roles rect { fill: var(--card); stroke: var(--line); }
+.roles text, .seq text { fill: var(--ink); font: 12px var(--font); }
+.roles line { stroke: var(--ink); stroke-width: 1.4; }
+.roles line.delay { stroke-dasharray: 5 4; stroke: var(--clay); }
+.cert-flow { margin: .4rem 0 1rem; padding-left: 1.2rem; }
+.cert-flow li.damaged { color: var(--err); font-weight: 600; }
+@media (max-width: 48rem) {
+  .pair { grid-template-columns: 1fr; }
+}
+@media (prefers-color-scheme: dark) {
+  .code.lean pre { border-left-color: #8fb4d9; }
+  .seq .ok { stroke: #4ade80; fill: #4ade80; }
+  .seq .bad { stroke: #ff8a7a; fill: #ff8a7a; }
 }
