@@ -114,10 +114,10 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
 
 ## macOS
 
-`.github/workflows/macos.yml` runs every Sunday on a Mac with Apple silicon and on one with Intel. Before a release, start it by hand with **Run workflow**. It runs on a pull request only if the workflow or the Lean install changes.
+`.github/workflows/macos.yml` runs on a Mac with Apple silicon and on one with Intel. A pull request runs a smoke test if it changes the workflow, [`try-macos.sh`](../.github/workflows/try-macos.sh) or the Lean install. The smoke test runs the newest released archive, then `vergo setup`, the refund example and `vergo verify` from the checkout. The full validation also compares the rules benchmark with Linux. It runs every night at 08:00 UTC. Before a release, start it by hand with **Run workflow**.
 
 - [`try-macos.sh`](../.github/workflows/try-macos.sh) runs the newest released archive, then `vergo setup`, the refund example and `vergo verify` from the checkout.
-- `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform, all of them across three Apple silicon jobs (using `-part 1/3`, `2/3` and `3/3`) and a subset on Intel. Each rule gets up to 15 minutes instead of 5, because GitHub's Intel Macs are slow. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
+- On the full run, `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform, all of them across three Apple silicon jobs (using `-part 1/3`, `2/3` and `3/3`) and a subset on Intel. Each rule gets up to 15 minutes instead of 5, because GitHub's Intel Macs are slow. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
 
 GitHub sometimes has too few Macs. A job that it cancels with "not acquired by Runner" never started, so start it again.
 
@@ -140,7 +140,9 @@ Both benchmarks build Vergo with the `go.work` in the checkout being measured. F
 
 The refresh compares only with the page before it, so only the first run after a loss fails. The nightly run therefore also compares with the last release: `go run ./internal/rulebench -since v0.4.0` builds that version, tries it on every rule that the current code leaves open, and fails if it settles one. Because it runs the older version itself, it also covers rules that are newer than the release. The nightly run splits the rules over four computers with `-part 1/4` and so on. [Releasing](releasing.md) needs a nightly run that passes. If a loss is meant to stay, for example because the old model was wrong, give the rule a `lost` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml).
 
-The nightly run also compares the time of `vergo scan` with the last release. `go run ./internal/modbench -since v0.4.1` builds that version and scans the modules in [scan-time.yaml](../testdata/modules/scan-time.yaml) three times with each version, in turns. It fails if the fastest scan of a module takes more than 1.25 times as long as before. If the time is worth it, give the module a `slower` entry with the reason, and remove it after the next release.
+The nightly run also compares the time of `vergo scan` with the last release. `go run ./internal/modbench -since v0.5.0` builds that version and scans the modules in [scan-time.yaml](../testdata/modules/scan-time.yaml) three times with each version, in turns. It fails if the fastest scan of a module takes more than 1.25 times as long as before. If the time is worth it, give the module a `slower` entry with the reason, and remove it after the next release.
+
+To investigate a scan regression, use the same Go toolchain and prefetch the module dependencies. Run `vergo scan --json ./...` twice with the same initially empty `GOCACHE`. Repeat with fresh caches and report separate cold and warm medians and peak resident memory. Compare `result.packages` for candidate names, blockers and rule limits, and check the probe and generated counts in `result.stats`. Dependency loading can move between discovery and probing, so compare total time too. Profile the text command separately for suggestions, which JSON scans skip.
 
 A refresh commit has no CI run of its own. [Releasing](releasing.md) accepts the run of the commit below it.
 
