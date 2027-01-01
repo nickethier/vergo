@@ -77,11 +77,8 @@ func search(ctx context.Context, r engine.Request) engine.Attempt {
 			default:
 				xs[i] = 1
 				if i%2 == pattern%2 {
-					switch t {
-					case logic.BV8:
-						xs[i] = 255
-					case logic.BV64:
-						xs[i] = ^uint64(0)
+					if bits := t.Bits(); bits != 0 {
+						xs[i] = uint64(1)<<bits - 1
 					}
 				}
 			}

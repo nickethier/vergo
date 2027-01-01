@@ -86,6 +86,14 @@ A dependency edge requires independent discharge. Inlining grants no callee assu
 
 Run `go test ./internal/condition` for the [differential and rejection tests](../../internal/condition/plan_test.go). The scalar suite compares against the existing core evaluator over every byte pair, both Boolean inputs and 121 pairs at 64-bit boundaries. Neither successful generation nor one checked root establishes the plan.
 
+### N1 word semantics
+
+The [extended codec](../../internal/logic/README.md) preserves all original IDs and selects [version 2](#native-extension-contracts) for extended canonical content. The condition generator resolves int, uint and uintptr using the program target. It handles signed and unsigned 8, 16, 32 and 64 bit arithmetic, multiplication, conversions, bitwise operations and shifts with unsigned counts. It retains both paths of short-circuit Boolean branches, substitutes incoming values together at acyclic joins and charges expansion to the existing work limit. Signed shift counts, partial operations and effects without modeled checks remain unsupported.
+
+[Lean rendering](../../internal/leanengine/render.go) uses bit patterns for words. Comparisons, widening and right shifts consult source signedness. A shift by at least the word width gives zero or sign fill, so rendering caps the count at that width before reduction. The [word comparisons](../../internal/leanengine/words_test.go) check concrete compiled Go results against both evaluation and an audited Lean conjunction. The [lowering tests](../../internal/condition/words_test.go) exercise linux/386 and linux/amd64 semantics.
+
+On the N0 snapshot, ten shop rules reached search after N1. Eight were unsupported by the original prover and two returned unknown. The remaining first blockers were totality or implicit assumptions (638), operations (5), inputs (4), checks (3) and signature matching (1). The scalar controls retained their original outcomes. Lowering alone earns no proof credit.
+
 ## Conformance examples
 
 For [RuleOverflow](../../internal/proofbench/testdata/scalar/scalar_test.go), use two BV8 inputs, empty assumptions and no dependencies. The nodes in order are `arg(0)`, `arg(1)`, `add(0,1)`, `le(0,2)`. The conclusion index is 3. On a 64-bit target the expected ID in hexadecimal is `8b77a30d70e0364f306fdfc521ed51b38938247fe6fae85b3abefa51adb9f913`. Inputs 1 and 255 produce zero after addition and falsify the rule.

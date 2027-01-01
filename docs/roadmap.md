@@ -26,7 +26,7 @@ L6 added certificate replay. L7 rechecks cached scalar artifacts. The L8 experim
 
 ### Native Go proofs
 
-Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-inventory) to measure changes against the full shop corpus and scalar controls. Share obligation identities and caller dependencies with [modular contracts #422](https://github.com/nickethier/vergo/issues/422). Production verification stays on Lean pending N7 review.
+Use the [coverage inventory](design/logical-verification.md#n0-native-coverage-inventory) to measure changes against the full shop corpus and scalar controls. [N1 word semantics](design/logical-verification.md#n1-word-semantics) cover integer widths and acyclic Boolean branches. Share obligation identities and caller dependencies with [modular contracts #422](https://github.com/nickethier/vergo/issues/422). Production verification stays on Lean pending N7 review.
 
 | Stage | Deliverable | Requires |
 | --- | --- | --- |
