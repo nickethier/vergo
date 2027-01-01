@@ -7,19 +7,27 @@ import (
 	"github.com/nickethier/vergo/internal/logic"
 )
 
+const maxText = 1 << 18
 const format = "lean.scalar.v1"
 const script = "by intros; first | assumption | (simp_all [BitVec.add_sub_cancel, Bool.cond_eq_ite, BitVec.ule, BitVec.ult] <;> (try split) <;> omega)"
 
 var sorts = [...]string{logic.Bool: "Bool", logic.BV8: "BitVec 8", logic.BV64: "BitVec 64"}
 var ops = [...]string{logic.Add: "BitVec.add", logic.Sub: "BitVec.sub", logic.Lt: "BitVec.ult", logic.Le: "BitVec.ule", logic.Eq: "BEq.beq", logic.Not: "Bool.not", logic.Ite: "cond"}
 
-// Render only immutable, validated L1 nodes. No source names, request
-// metadata, or candidate-supplied strings enter Lean's parser.
 func render(o *logic.Obligation) (string, error) {
-	const maxText = 1 << 18
-	s := o.Spec()
+	target, _, err := renderTarget(o.Spec())
+	if err != nil {
+		return "", err
+	}
+	return target + "\t" + script, nil
+}
+
+// Independent search and replay use the same proposition. Return the
+// rendering of each canonical node for typing intermediate replay facts.
+// No source names, request metadata or candidate strings enter Lean's parser.
+func renderTarget(s logic.Spec) (string, []string, error) {
 	if len(s.Inputs) > 128 || len(s.Assumptions) > 128 || len(s.Nodes) > 4096 {
-		return "", logic.ErrLimit
+		return "", nil, logic.ErrLimit
 	}
 	var out strings.Builder
 	if len(s.Inputs) > 0 {
@@ -53,18 +61,18 @@ func render(o *logic.Obligation) (string, error) {
 		}
 		budget -= len(parts[i])
 		if budget < 0 {
-			return "", logic.ErrLimit
+			return "", nil, logic.ErrLimit
 		}
 	}
 	for _, i := range s.Assumptions {
 		fmt.Fprintf(&out, "Eq %s Bool.true → ", parts[i])
 		if out.Len() > maxText {
-			return "", logic.ErrLimit
+			return "", nil, logic.ErrLimit
 		}
 	}
 	fmt.Fprintf(&out, "Eq %s Bool.true", parts[s.Conclusion])
 	if out.Len() > maxText {
-		return "", logic.ErrLimit
+		return "", nil, logic.ErrLimit
 	}
-	return out.String() + "\t" + script, nil
+	return out.String(), parts, nil
 }

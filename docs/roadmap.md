@@ -8,7 +8,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Logical IR and proof engines
 
-The [verification architecture](architecture.md) makes a validated plan the common input to proof engines. L0 established the [shared contracts](logical-contracts.md) in [#408](https://github.com/nickethier/vergo/pull/408). L1 added [validated scalar obligations](../internal/logic/README.md), canonical identities and concrete evaluation in [#410](https://github.com/nickethier/vergo/pull/410). L2 [#412](https://github.com/nickethier/vergo/pull/412) generates a complete plan from source. L4 [#413](https://github.com/nickethier/vergo/pull/413) checks one derivation against an independently supplied obligation. L3 and L5 share the [single-obligation dispatch contract](logical-contracts.md#single-obligation-dispatch). A successful check leaves all dependencies to be discharged separately. Production Lean verification remains authoritative.
+The [verification architecture](architecture.md) makes a validated plan the common input to proof engines. L0 established the [shared contracts](logical-contracts.md) in [#408](https://github.com/nickethier/vergo/pull/408). L1 added [validated scalar obligations](../internal/logic/README.md), canonical identities and concrete evaluation in [#410](https://github.com/nickethier/vergo/pull/410). L2 [#412](https://github.com/nickethier/vergo/pull/412) generates a complete plan from source. L4 [#413](https://github.com/nickethier/vergo/pull/413) checks one derivation against an independently supplied obligation. L3 [#417](https://github.com/nickethier/vergo/pull/417) and L5 [#416](https://github.com/nickethier/vergo/pull/416) share the [single-obligation dispatch contract](logical-contracts.md#single-obligation-dispatch). A successful check leaves all dependencies to be discharged separately. Production Lean verification remains authoritative.
 
 | Stage | Deliverable | Requires |
 |---|---|---|
@@ -18,7 +18,7 @@ The [verification architecture](architecture.md) makes a validated plan the comm
 | [L3 #402](https://github.com/nickethier/vergo/issues/402) | [Audit scalar obligations with fresh and persistent Lean](verification-engines.md#l3-implementation-and-comparison) | L2 |
 | [L4 #403](https://github.com/nickethier/vergo/issues/403) | [Check v1 native certificates](native-certificates.md) with a bounded Go kernel | L1 |
 | [L5 #404](https://github.com/nickethier/vergo/issues/404) | [Search for scalar certificates and witnesses](../internal/native) in Go | L2, L4 |
-| [L6 #405](https://github.com/nickethier/vergo/issues/405) | Replay native certificates in Lean | L3, L5 |
+| [L6 #405](https://github.com/nickethier/vergo/issues/405) | [Replay exact native certificates in Lean](native-certificates.md#replaying-a-certificate) | L3, L5 |
 | [L7 #406](https://github.com/nickethier/vergo/issues/406) | Reuse checked obligations incrementally | L6 |
 | [L8 #407](https://github.com/nickethier/vergo/issues/407) | Extend logical coverage to loops and storage | L7 |
 

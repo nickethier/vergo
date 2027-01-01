@@ -102,6 +102,38 @@ The replay adapter independently decodes the exact certificate and reconstructs 
 
 Both paths rely on extraction, condition generation and policy enforcement. Native checking trusts the decoder, validator, kernel and Go execution. Replay additionally relies on faithful translation, Lean and the audited environment. Neither establishes the correctness of shared lowering.
 
+### Replaying a certificate
+
+Pass [Adapter.Replay](../internal/leanengine/replay.go) the planner's request, the original v1 bytes and the certificate digest retained independently by the caller. Keep the inputs stable throughout the call. Allow both engines and supply the remaining deadline. The [decoder](../internal/leanengine/replay_decode.go) reconstructs each fact and checks reachability independently of L4. The native checker then checks the same bytes. The [renderer](../internal/leanengine/replay_render.go) emits a typed Lean binding for every instruction, preserving premise sharing. It uses the L3 proposition and the same pinned worker and transitive axiom audit. There is no search fallback.
+
+ReplayCheck pairs the native result with a Lean check. The pair binds the obligation, certificate digest and generated Lean artifact digest. For example, two certificates for the same inverse theorem have different derivations. Their certificate digests must remain distinct even when the theorem is identical. The L3 Check method reruns an independently generated proof. It cannot establish replay. Success on a dependent obligation still leaves its dependencies to the plan evaluator. No result enters a production receipt.
+
+The decoder accepts the L4 format limits. Lean replay additionally requires [L3's input bounds](verification-engines.md#l3-implementation-and-comparison), at most 256 nested proof steps and at most 256 KiB for the combined target and proof. Larger artifacts return logic.ErrLimit. Missing, timed out or failed checks leave replay unsatisfied.
+
+### Replay measurements
+
+L4 and the independent decoder agreed on all [35 fixtures](../internal/certificate/testcases/cases.go). Both rejected 28 mutations. Lean checked all seven valid derivations in both modes. The persistent integration test also replays three certificates produced directly from the scalar Go rules and rejects a damaged intermediate proof of a true theorem and an unauthorized compiler axiom.
+
+Medians of three trials on a shared Linux amd64 host with Go 1.26.12 and Lean 4.22.0. Native measures L4 alone. Prepare measures independent decoding and proof generation. The full replay columns include both checks, worker communication, kernel validation and audit. They exclude adapter setup, source generation and certificate search. Fresh launches a process per proof. Persistent launched once on the first inverse check, which took 3.45 s including startup. Adapter setup took 2.40 s and 2.70 s respectively. Small samples and host contention limit timing comparisons.
+
+| Fixture | Native (µs) | Prepare (µs) | Fresh replay (ms) | Persistent replay (ms) |
+|---|---:|---:|---:|---:|
+| Inverse | 0.58 | 3.54 | 3619 | 33.06 |
+| Inverse64 | 0.65 | 3.42 | 3160 | 32.74 |
+| Shared premises | 0.69 | 5.35 | 3268 | 46.26 |
+| Double negation | 0.61 | 2.58 | 2845 | 12.45 |
+| Second assumption | 0.56 | 2.59 | 2770 | 5.20 |
+| First assumption | 0.93 | 3.68 | 2718 | 10.13 |
+| Dependent | 0.77 | 3.71 | 3024 | 42.93 |
+
+Run from the repository root with the pinned toolchain on PATH. The ordinary suite runs persistent replay when Lean is available. The opt-in run adds fresh processes and repeats both modes.
+
+```sh
+go test -race ./internal/certificate/... ./internal/leanengine ./internal/native
+go test -run '^$' -bench '^BenchmarkReplayPreparation$' -benchtime=200ms -count=3 ./internal/leanengine
+VERGO_L6=1 go test -count=1 -timeout=12m -v -run '^TestLeanReplay$' ./internal/leanengine
+```
+
 ## Acceptance tests
 
 - L4 accepts hand-built derivations for every rule. Mutate widths, IDs, hypothesis indices, premise order, final nodes and lengths. Fuzz decoding under bounded resources.
