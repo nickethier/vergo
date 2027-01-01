@@ -9,8 +9,8 @@ transmission ID so the scheduler can deliver copies out of order.
 
 ## Run from the repository root
 
-Use the Go version in `go.mod`, Lean from `lean-toolchain`, Quint 0.35 and Java
-21 for Apalache. Run both CLI commands with the same built binary.
+Use the Go version in `go.mod`, Lean from `lean-toolchain`, Quint 0.35 and
+goint 0.4.0. Run both CLI commands with the same built binary.
 
 ```sh
 go install ./cmd/vergo
@@ -37,7 +37,7 @@ to check the package dependency. Review the call to Move separately.
 | Target | Scope |
 | --- | --- |
 | `outbox-kernel` | Lean proves [Move](../../concurrent/transfer/transfer.go) handles every pair of uint64 balances and amount, including overflow. This proof applies to the arithmetic kernel only. |
-| `outbox-protocol` | [Quint](verify/outbox.qnt) checks conservation, at-most-once effect, acknowledgments backed by durable state and conditional progress. Apalache checks through depth seven. Separate simulations require completion, restart and completion, duplicate processing, isolation during a pending transfer and four deliveries without a drop or duplication. |
+| `outbox-protocol` | [Quint](verify/outbox.qnt) checks conservation, at-most-once effect, acknowledgments backed by durable state and conditional progress. A bounded check covers every run of seven steps. Separate simulations require completion, restart and completion, duplicate processing, isolation during a pending transfer and four deliveries without a drop or duplication. |
 | `outbox-conformance` | [Forward MBT](outbox_mbt_test.go) compares the two services with the model after every step. [Reverse monitoring](outbox_monitor_test.go) checks a lost-acknowledgment execution through a [Quint monitor](verify/monitor.qnt). Both checks cover observed executions. |
 
 The model permits at most three packets in flight. Four deliveries without

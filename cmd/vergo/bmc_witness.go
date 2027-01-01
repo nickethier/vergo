@@ -55,7 +55,7 @@ func saveWitness(root string, data []byte) (string, string, error) {
 	return name, sum, dir.Rename(tmp, filepath.Base(name))
 }
 
-func (p *plannedCheck) searchWitnesses(ctx context.Context, r *quint.Runner, root string, opts quint.BMCOpts, goals []string, rep *quintReport) error {
+func (p *plannedCheck) searchWitnesses(ctx context.Context, r quint.BoundedChecker, backend, root string, opts quint.BMCOpts, goals []string, rep *quintReport) error {
 	for _, name := range goals {
 		// The matrix recheck also covers changes after the final search.
 		sum, _, err := specClosureFiles(root, p.target.Spec)
@@ -69,7 +69,7 @@ func (p *plannedCheck) searchWitnesses(ctx context.Context, r *quint.Runner, roo
 		if err != nil {
 			return fmt.Errorf("target %s bounded observation %s: %w", p.target.Name, name, err)
 		}
-		w := boundedObservation{Name: name, Backend: "apalache", MaxSteps: opts.MaxSteps, Reached: result.Reached, DurationMS: result.Duration.Milliseconds()}
+		w := boundedObservation{Name: name, Backend: backend, MaxSteps: opts.MaxSteps, Reached: result.Reached, DurationMS: result.Duration.Milliseconds()}
 		if result.Reached {
 			w.Step = &result.Step
 			w.ITF, w.SHA256, err = saveWitness(root, result.ITF)
@@ -84,7 +84,7 @@ func (p *plannedCheck) searchWitnesses(ctx context.Context, r *quint.Runner, roo
 }
 
 // Bind goal order, depths and selectors to the actual witness bytes. The
-// verifier binary, Quint version, target declaration and spec closure are
+// verifier binary, Quint and goint versions, target declaration and spec closure are
 // independently fingerprinted in the enclosing verification inputs.
 func witnessDigest(rows []boundedObservation) string {
 	if len(rows) == 0 {
@@ -127,7 +127,15 @@ func readWitness(dir *os.Root, w boundedObservation) ([]byte, error) {
 	if err != nil || digest(data) != w.SHA256 {
 		return nil, errors.New("witness digest mismatch")
 	}
-	step, err := quint.ValidateWitnessITF(data, nil, w.MaxSteps)
+	var step int
+	switch w.Backend {
+	case quint.BackendGoint:
+		step, err = quint.ValidateGointWitness(data, w.MaxSteps)
+	case quint.BackendApalache:
+		step, err = quint.ValidateWitnessITF(data, nil, w.MaxSteps)
+	default:
+		err = errors.New("unknown witness backend")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +182,7 @@ func validWitnesses(t quintPlan, in *verificationInputs, rows []boundedObservati
 		return false
 	}
 	for i, w := range rows {
-		if w.Name != t.BMCObservations[i] || w.Backend != "apalache" || w.MaxSteps != t.BMCMaxSteps || !w.Reached ||
+		if w.Name != t.BMCObservations[i] || w.Backend != t.BMCBackend || w.MaxSteps != t.BMCMaxSteps || !w.Reached ||
 			w.Step == nil || *w.Step < 0 || *w.Step > w.MaxSteps || w.DurationMS < 0 || !sha256Pattern.MatchString(w.SHA256) ||
 			w.ITF != witnessPath(w.SHA256) || in.Files[w.ITF] != w.SHA256 {
 			return false
@@ -196,7 +204,7 @@ func writeWitnesses(out *strings.Builder, c verificationCheck) {
 		}
 	}
 	if rep.BMC != nil {
-		fmt.Fprintf(out, "  safety %s max_steps=%d\n", rep.BMC.Status, rep.BMC.MaxSteps)
+		fmt.Fprintf(out, "  safety %s backend=%s max_steps=%d\n", rep.BMC.Status, rep.BMC.Backend, rep.BMC.MaxSteps)
 	}
 	for _, w := range rep.BMCObservations {
 		fmt.Fprintf(out, "  bounded observation %s max_steps=%d", w.Name, w.MaxSteps)
