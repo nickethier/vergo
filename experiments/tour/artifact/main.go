@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/experiments/tour/artifact/certificate"
+	"github.com/nickethier/vergo/experiments/tour/artifact/certificate/format"
 	"github.com/nickethier/vergo/experiments/tour/artifact/logic"
 	"miren.dev/proof/constrain"
 )
@@ -205,6 +207,8 @@ type pageData struct {
 	IR           string
 	Obligation   string
 	CertBytes    string
+	Steps        []certStep
+	OtherGoal    bool
 	Trace        traceView
 	Cur          step
 	CommitShort  string
@@ -248,6 +252,10 @@ func main() {
 	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Write(css)
+	})
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#fdfaf2"/><path d="M3 8h10" stroke="#1c1410" stroke-width="2"/></svg>`))
 	})
 	mux.HandleFunc("POST /checker", checker)
 	mux.HandleFunc("GET /checker", func(w http.ResponseWriter, r *http.Request) {
@@ -310,6 +318,8 @@ func index(w http.ResponseWriter, r *http.Request) {
 	d.IR = readableJSON(tour.Pipeline.ExtractJSON)
 	d.Obligation = obligationTree(d.Cert)
 	d.CertBytes = certBytes(d.Cert)
+	d.Steps = certSteps(d.Cert)
+	d.OtherGoal = otherGoal(d.Cert)
 	if d.Res == "bug" {
 		d.Trace = tour.Messages.BuggyGo
 	} else {
@@ -442,6 +452,99 @@ func selectedFunc(src, name string) string {
 		}
 	}
 	return strings.TrimSpace(src[start:])
+}
+
+func otherGoal(cert string) bool {
+	if !strings.HasPrefix(cert, "malformed:") {
+		return false
+	}
+	name := strings.TrimPrefix(cert, "malformed:")
+	for _, m := range tour.Checker.Malformed {
+		if m.Name == name {
+			return m.ObligationHex != tour.Checker.ObligationHex
+		}
+	}
+	return false
+}
+
+func certSteps(cert string) []certStep {
+	wire, err := hex.DecodeString(certBytes(cert))
+	if err != nil {
+		return nil
+	}
+	steps, err := decodeCertSteps(wire)
+	if err != nil {
+		return nil
+	}
+	return steps
+}
+
+func decodeCertSteps(wire []byte) ([]certStep, error) {
+	if len(wire) < format.HeaderSize || string(wire[:len(format.Domain)]) != format.Domain {
+		return nil, fmt.Errorf("bad certificate header")
+	}
+	count := binary.BigEndian.Uint32(wire[len(format.Domain)+4+32 : format.HeaderSize])
+	body := wire[format.HeaderSize:]
+	var steps []certStep
+	for i := uint32(0); i < count; i++ {
+		if len(body) < 5 {
+			return nil, fmt.Errorf("short step %d", i)
+		}
+		tag, a := body[0], binary.BigEndian.Uint32(body[1:5])
+		body = body[5:]
+		var extra uint32
+		if tag == format.Trans || tag == format.EqTrue {
+			if len(body) < 4 {
+				return nil, fmt.Errorf("missing operand at step %d", i)
+			}
+			extra = binary.BigEndian.Uint32(body)
+			body = body[4:]
+		}
+		steps = append(steps, certStep{Index: int(i), Tag: certTag(tag), Words: certWords(tag, a, extra), A: a, B: extra})
+	}
+	return steps, nil
+}
+
+func certTag(tag byte) string {
+	switch tag {
+	case format.Assume:
+		return "assume"
+	case format.Refl:
+		return "refl"
+	case format.Symm:
+		return "symm"
+	case format.Trans:
+		return "trans"
+	case format.DoubleNot:
+		return "doubleNot"
+	case format.Cancel:
+		return "cancel"
+	case format.EqTrue:
+		return "eqTrue"
+	default:
+		return fmt.Sprintf("tag-%d", tag)
+	}
+}
+
+func certWords(tag byte, a, b uint32) string {
+	switch tag {
+	case format.Assume:
+		return fmt.Sprintf("Take assumption %d as true.", a)
+	case format.Refl:
+		return fmt.Sprintf("Node %d equals itself.", a)
+	case format.Symm:
+		return fmt.Sprintf("Reverse the equality from step %d.", a)
+	case format.Trans:
+		return fmt.Sprintf("Join the equalities from steps %d and %d.", a, b)
+	case format.DoubleNot:
+		return fmt.Sprintf("Cancel a double negation at node %d.", a)
+	case format.Cancel:
+		return fmt.Sprintf("Cancel the matching add and subtract at node %d.", a)
+	case format.EqTrue:
+		return fmt.Sprintf("The equality at node %d holds because of step %d.", a, b)
+	default:
+		return fmt.Sprintf("Unknown rule %d.", tag)
+	}
 }
 
 func certBytes(cert string) string {
@@ -874,12 +977,13 @@ const pageHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>A tour of vergo</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fdfaf2'/%3E%3Cpath d='M3 8h10' stroke='%231c1410' stroke-width='2'/%3E%3C/svg%3E">
 </head><body>
 <main class="page wide">
 <p class="eyebrow">a tour of vergo</p>
 <h1>Verify what your agent wrote, <span class="accent">in Go.</span></h1>
 <p class="lede">Your coding agent just wrote a distributed lease service in Go. The unit tests pass. How do you know an arithmetic edge case or a delayed write from an expired client can't corrupt your storage?</p>
-<p>The tour shows two kinds of check: proofs that one Go function is correct for every modeled input, and tests that the order of events across machines matches a short model. Lean is the proof checker. You write no Lean.</p>
+<p>The tour shows two kinds of check: proofs that one Go function is correct for every modeled input, and tests that the order of events across machines matches a short model. A modeled input is every value of the input types, such as every uint64, that Vergo's model of the Go function covers. Lean is the proof checker. You write no Lean.</p>
 <p class="row"><a class="btn" href="#stop-1">Start the tour</a> <a class="btn secondary" href="#stop-6">Try it on your code</a></p>
 <p class="legend small">
 <span class="prov"><i class="mark mark-main"></i>on main</span>
@@ -1118,7 +1222,7 @@ const pageHTML = `<!doctype html>
 {{else}}
 <p><strong>Checked:</strong> The original Accept and Next recordings are model_proved on linux/amd64 and linux/386. The planted bugs are proof_error on both platforms. The missed edits also pass go test and are proof_error on both platforms.</p>
 {{end}}
-<p><strong>Still trusted:</strong> That Protect calls Accept, stores r.High, and sees delayed packets across nodes.</p>
+<p><strong>Still trusted:</strong> Protect calls Accept before it updates the fence. When a packet arrives, Protect stores the new highest token in r.High. The proof of Accept does not cover that call, or packets that arrive late.</p>
 </div>
 <p>Both pure decisions are proved for every modeled input. That does not make the lease service safe. A proof of one function says nothing about message order, expired leases, or crashes. For that, vergo tests the real Go service against a Quint model, a short description of which events may happen in which order.</p>
 </section>
@@ -1287,7 +1391,8 @@ const pageHTML = `<!doctype html>
 {{if .Obligation}}<figure class="code json"><figcaption>Obligation · numbered expressions</figcaption><pre>{{.Obligation}}</pre></figure>{{end}}
 <ol class="cert-flow">
 <li>Obligation: the statement to be proved.</li>
-{{range .B.Checker.Steps}}
+{{if .OtherGoal}}<li>This case uses a different recorded statement from the default certificate.</li>{{end}}
+{{range .Steps}}
 <li class="{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}}damaged{{end}}">Step {{.Index}}: {{.Words}}{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}} This damaged step is the one the checker rejected.{{end}}</li>
 {{end}}
 <li>Conclusion: the checker {{if not .Checked}}has not run yet{{else if .CheckOK}}accepted the certificate{{else}}rejected the certificate{{end}}.</li>
@@ -1337,12 +1442,12 @@ vergo scan</pre>
 <div class="card"><h3>2. Add Lean and the agent skill</h3>
 <pre>vergo setup
 vergo verify ./...</pre>
-<p class="small">vergo setup installs Lean 4.22.0 and writes a coding-agent skill into the module. vergo verify prints proved, broken, unproved, or blocked for each rule.</p></div>
+<p class="small">vergo setup installs Lean 4.22.0 and writes a coding-agent skill into the module. It asks for confirmation before it installs anything. vergo verify prints proved, broken, unproved, or blocked for each rule.</p></div>
 <div class="card"><h3>3. Add a Quint model for events</h3>
 <pre>vergo setup -quint
-vergo connect
+vergo connect -spec orders/verify/orders.qnt -invariant safe
 vergo verify</pre>
-<p class="small">You or your coding agent describe message order, timers, or crashes in Quint. The <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/verify/fenced.qnt">fenced lease model</a> is one starting point. vergo connect writes the Go test that replays runs against your code. You fill in each TODO: start your service in Reset, call your code from each action, and read the state back in Snapshot. The test imports a Vergo package, so this adds Vergo to your go.mod.</p></div>
+<p class="small">You or your coding agent describe message order, timers, or crashes in Quint. The <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/verify/fenced.qnt">fenced lease model</a> is one starting point. The name safe is the condition that must hold in every state. vergo connect writes the Go test that replays runs against your code. You fill in each TODO: start your service in Reset, call your code from each action, and read the state back in Snapshot. The test imports a Vergo package, so this adds Vergo to your go.mod.</p></div>
 </div>
 <div class="card">
 <h3>Prompt for your coding agent</h3>
