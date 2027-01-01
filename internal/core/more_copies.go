@@ -70,12 +70,80 @@ func (m moreCopies) help(r copyReason) bool {
 	return m.flat && r.lends || m.chains && r.chains || m.writes && r.writes || m.inputs || m.lists && r.changed || m.orders
 }
 
+// Each alternative names the transformation it can use. The first successful
+// model wins, so keep this order independent of the order of the guards.
+type copyAlternative struct {
+	name string
+	more moreCopies
+}
+
+var copyAlternatives = [...]copyAlternative{
+	{"inline local mutations", moreCopies{flat: true}},
+	{"lift written slices", moreCopies{writes: true}},
+	{"inline and lift", moreCopies{flat: true, writes: true}},
+	{"inline expression calls", moreCopies{flat: true, calls: true}},
+	{"inline expression calls and lift", moreCopies{flat: true, calls: true, writes: true}},
+	{"follow returned pointers", moreCopies{flat: true, chains: true}},
+	{"follow returned pointers and lift", moreCopies{flat: true, chains: true, writes: true}},
+	{"independent map order", moreCopies{orders: true}},
+	{"map order with shared captures", moreCopies{orders: true, shares: true}},
+}
+
+type copyPlan struct {
+	reason                  copyReason
+	results                 *types.Tuple
+	borrow, write, inputs   bool
+	localOrder, sharedOrder bool
+	stays                   bool // An earlier attempt left a call inside an expression.
+}
+
+// A decision records the applicable transformation or its first failed guard.
+// These reasons are internal. If all attempts fail, keep the original diagnostic.
+type copyDecision struct {
+	copyAlternative
+	skip string
+}
+
+// Decide lazily. Trying one copy can enable an expression call in the next.
+func (p *copyPlan) decisions(yield func(copyDecision) bool) {
+	for _, a := range copyAlternatives {
+		if !yield(copyDecision{a, p.skip(a.more)}) {
+			return
+		}
+	}
+}
+
+func (p *copyPlan) skip(m moreCopies) string {
+	r := p.reason
+	switch {
+	case m.shares:
+		// This last fallback can reach a loop in a callee even when the root
+		// itself has no map loop.
+		if !p.sharedOrder {
+			return "no rule failure involving shared map order"
+		}
+	case m.orders && !(p.localOrder && r.orders):
+		return "no eligible local map loop"
+	case m.flat && !m.chains && !(p.borrow && (r.lends || p.inputs)):
+		return "no eligible borrowed local or rule input"
+	case m.writes && !(p.write && r.writes):
+		return "no eligible slice write"
+	case m.calls && !p.stays:
+		return "no remaining expression call"
+	case m.chains && !(r.chains && (p.borrow || p.write)):
+		return "no eligible pointer chain"
+	case (m.calls || m.chains) && samePointers(p.results):
+		// Inlining a call in a return statement can turn two names for one
+		// pointer into two independent results.
+		return "pointer results may alias"
+	}
+	return ""
+}
+
 // lastRoot tries these copies. It returns nil if none helps. A scan looks at many
 // functions, so err, which says why f has no model, has to be about such code. The
 // error of a rule can come from another function.
 func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program {
-	lent := g.rule || retryBorrow(err)
-	written := g.rule || retryWrites(err)
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || g.linked || g.owned || g.unknown != nil && !(g.rule && g.plainCalls) {
 		return nil
@@ -89,20 +157,16 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 		src, decl := g.errors.sources.declaration(obj)
 		inputs = decl != nil && len(src.ownInputs(decl)) != 0
 	}
-	overMaps := g.rule || localMapOrder(err)
-	stays := false
-	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}, {flat: true, calls: true}, {flat: true, writes: true, calls: true}, {flat: true, chains: true}, {flat: true, chains: true, writes: true}, {orders: true}} {
-		if more.orders && !(overMaps && r.orders) || more.flat && !more.chains && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) || more.calls && !stays {
+	plan := copyPlan{
+		reason: r, results: obj.Signature().Results(), inputs: inputs,
+		borrow: g.rule || retryBorrow(err), write: g.rule || retryWrites(err),
+		localOrder: g.rule || localMapOrder(err), sharedOrder: g.rule && sharedMapOrder(err),
+	}
+	for decision := range plan.decisions {
+		if decision.skip != "" {
 			continue
 		}
-		if more.chains && !(r.chains && (lent || written)) {
-			continue
-		}
-		// Inlining a call in a return statement can also turn two names
-		// for one pointer into two independent results.
-		if (more.calls || more.chains) && samePointers(obj.Signature().Results()) {
-			continue
-		}
+		more := decision.more
 		more.inputs = more.flat && inputs
 		more.nils = more.flat && !g.errors.sources.recovers(obj, map[*types.Func]bool{})
 		if more.flat && r.makes {
@@ -115,13 +179,7 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program
 		if p != nil && (g.unknown == nil || p.onlyPlainCalls()) {
 			return p
 		}
-		stays = stays || inside
-	}
-	if g.rule && sharedMapOrder(err) {
-		p, _ := g.lastCopy(f, moreCopies{orders: true, shares: true}, args)
-		if p != nil && (g.unknown == nil || p.onlyPlainCalls()) {
-			return p
-		}
+		plan.stays = plan.stays || inside
 	}
 	return nil
 }
