@@ -48,7 +48,7 @@ In test files, `ContractF` defaults to the package function `F`. A leading `c.Fo
 
 | Stage | Deliverable | Requires |
 |---|---|---|
-| [MC0 #423](https://github.com/nickethier/vergo/issues/423) | Define the contract semantics, scope and shared fixtures | L0–L2 |
+| [MC0 #423](https://github.com/nickethier/vergo/issues/423) | [Contract semantics, scope and shared fixtures](modular-contracts.md) | L0–L2 |
 | [MC1 #424](https://github.com/nickethier/vergo/issues/424) | Bind external Contract declarations to production functions | MC0 |
 | [MC2 #425](https://github.com/nickethier/vergo/issues/425) | Support guarded inline declarations and test compiler impact | MC1 |
 | [MC3 #426](https://github.com/nickethier/vergo/issues/426) | Inventory direct callers and preserve call-site coverage | MC0 |
