@@ -273,7 +273,7 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-contro
 body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-4:target, #trace-controls:target, #timeline:target, #wal:target, #recovery:target) .stops a[href="#stop-4"],
-body:not(:has(.stops a[aria-current="true"])):has(#stop-5:target, #checker-result:target, #cert-bytes:target) .stops a[href="#stop-5"],
+body:not(:has(.stops a[aria-current="true"])):has(#stop-5:target, #checker-result:target, #checker-steps:target, #cert-bytes:target) .stops a[href="#stop-5"],
 body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href="#stop-6"] {
   background: var(--navy);
   color: var(--on-navy);
@@ -283,7 +283,7 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-1:target, #refund-contro
 body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-4:target, #trace-controls:target, #timeline:target, #wal:target, #recovery:target) .stops a[href="#stop-4"] .sn,
-body:not(:has(.stops a[aria-current="true"])):has(#stop-5:target, #checker-result:target, #cert-bytes:target) .stops a[href="#stop-5"] .sn,
+body:not(:has(.stops a[aria-current="true"])):has(#stop-5:target, #checker-result:target, #checker-steps:target, #cert-bytes:target) .stops a[href="#stop-5"] .sn,
 body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href="#stop-6"] .sn {
   background: var(--cyan);
   color: #020e38;
@@ -294,7 +294,7 @@ body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href=
   body:not(:has(.stops a[aria-current="true"])):has(#stop-2:target, #pipeline:target) .stops a[href="#stop-2"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-3:target, #proof-controls:target) .stops a[href="#stop-3"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-4:target, #trace-controls:target, #timeline:target, #wal:target, #recovery:target) .stops a[href="#stop-4"],
-  body:not(:has(.stops a[aria-current="true"])):has(#stop-5:target, #checker-result:target, #cert-bytes:target) .stops a[href="#stop-5"],
+  body:not(:has(.stops a[aria-current="true"])):has(#stop-5:target, #checker-result:target, #checker-steps:target, #cert-bytes:target) .stops a[href="#stop-5"],
   body:not(:has(.stops a[aria-current="true"])):has(#stop-6:target) .stops a[href="#stop-6"] {
     background: var(--cyan);
     color: #020e38;
@@ -433,6 +433,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
   outline-offset: 3px;
 }
 .hero a:focus-visible, .stop-6 a:focus-visible { outline-color: var(--cyan); }
+.stop-4 a:focus-visible, .stop-4 button:focus-visible, .stop-4 summary:focus-visible,
+.stop-6 button:focus-visible, .stop-6 summary:focus-visible { outline-color: #1de8e4; }
 form { margin: 0; }
 
 .btn {
@@ -747,6 +749,8 @@ details[open] > summary::before { transform: rotate(45deg); }
 }
 .roles, .seq { display: block; width: 100%; max-width: 100%; height: auto; color: var(--ink); margin: .4rem 0 1rem; }
 .phone-diagram { display: none; margin: .4rem 0 1rem; padding-left: 1.2rem; font-size: 15px; line-height: 1.45; }
+p.phone-diagram { padding-left: 0; }
+.result-line { display: none; }
 .phone-diagram li::marker { color: var(--stop, var(--ink)); font-family: var(--mono); font-weight: 700; }
 details, .bullets, .bullets li { min-width: 0; max-width: 100%; }
 .bullets li { overflow-wrap: anywhere; }
@@ -844,6 +848,8 @@ html.js .replay { display: inline-flex; margin: .4rem 0 .2rem; }
   .verdicts tr { padding: .6rem 0; border-top: 1px solid var(--line); }
   .roles, .seq { display: none; }
   .phone-diagram { display: grid; }
+  p.phone-diagram { display: block; }
+  .result-line { display: block; }
   .btn { white-space: normal; }
   .phone-verdict { display: flex; flex-wrap: wrap; gap: .4rem; }
   .stop-5 .split, .stop-6 .list a, .stop-6 p > a { min-height: 44px; }

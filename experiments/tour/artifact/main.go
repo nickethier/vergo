@@ -1187,6 +1187,7 @@ const pageHTML = `<!doctype html>
 <p>Before the lease service, take 60 seconds on one Go function. Both versions of CanRefund below pass go test. Unit tests only check inputs someone thought to write down.</p>
 <p>A Go rule is an ordinary function named RuleXxx in a _test.go file that returns true whenever the property you want to always hold is true. It imports nothing from vergo and does not touch go.mod. vergo try searches for an input that makes the rule return false. vergo verify tries to prove that no such input exists. try does not prove anything.</p>
 <p>Stops 2 and 3 use the same kind of property, written as a Lean contract instead of a Go rule. You or your agent write the Go rule. The Lean contract is the reviewed statement for one function. Both say what must stay true. The rule is Go that a test can run. The contract is a Lean statement that the proof checks.</p>
+<p>At this pin, a modular contract is a Go function named Contract, written with <span class="mono">pkg/contract</span>. It can state a requirement and a guarantee for one function and its callers. That path is experimental. It does not write production receipts. The fenced example in stops 2 and 3 still uses Lean contracts. See <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/modular-contracts.md">modular contracts at the pinned commit</a>.</p>
 <div class="card split watch anchor {{if eq .Refund "wrap"}}is-changed{{end}}" id="refund-controls">
 <div>
 <p>Toggle the return. The rule and the unit tests stay unchanged.</p>
@@ -1424,6 +1425,7 @@ const pageHTML = `<!doctype html>
 <a class="btn {{if eq .Res "orig"}}{{else}}secondary{{end}}" {{if eq .Res "orig"}}aria-current="true"{{end}} href="/?res=orig&amp;step={{.Step}}#trace-controls">Original Go resource</a>
 <a class="btn {{if eq .Res "bug"}}{{else}}secondary{{end}}" {{if eq .Res "bug"}}aria-current="true"{{end}} href="/?res=bug&amp;step={{.Step}}#trace-controls">Buggy Go (Accept always true)</a>
 </p>
+<p class="result-line"><a href="#timeline">{{if ge .Step 12}}{{if and (eq .Res "bug") (not .RowsMatch)}}Packet 3 arrived and the buggy Go accepted it.{{else}}Packet 3 arrived and the original Go rejected it.{{end}}{{else if eq .Res "bug"}}Showing the buggy Go resource at step {{.Step}}. The diagram and the comparison below are that replay.{{else}}Showing the original Go resource at step {{.Step}}. The diagram and the comparison below are that replay.{{end}}</a></p>
 <div class="split">
 <div>
 <p class="small">Real Go resource handler (Protect in lease.go) <span class="prov"><i class="mark mark-main"></i>on main</span></p>
@@ -1452,8 +1454,8 @@ const pageHTML = `<!doctype html>
 </p>
 <button class="btn secondary replay" type="button" data-replay="timeline">Replay</button>
 {{.Diagram}}
+<p class="phone-diagram">Step {{.Step}}: {{stepLabel .Step}}.</p>
 <ol class="phone-diagram {{if ge .Step 12}}arrive-step{{end}}">
-<li class="ev-step">Step {{.Step}}: {{stepLabel .Step}}.</li>
 {{if ge .Step 4}}<li class="ev-packet">Packet 3 left client A at step 4{{if lt .Step 12}} and is still delayed{{end}}.</li>{{end}}
 {{if ge .Step 6}}<li class="ev-lease">A's lease expired at step 6.</li>{{end}}
 {{if ge .Step 11}}<li class="ev-b">B's write arrived at step 11.</li>{{end}}
@@ -1543,6 +1545,7 @@ const pageHTML = `<!doctype html>
 <h2>Recheck a proof in Go</h2></div></div>
 <p>Lean is a large proof assistant. After a proof is found, you only need to trust a small checker. Vergo's experimental Go checker, the native track, writes a proof as a certificate: a short list of steps. A small Go program checks those steps.</p>
 <p>The lease proofs in stop 3 were checked by Lean. This stop asks a different question: could a small Go program recheck a proof, so you do not have to trust all of Lean for that recheck? The same kind of check would later recheck the Accept and Next proofs. Today it only handles small arithmetic facts, so the demo uses one: Add64(x, y) - y == x. It does not emit certificates for Accept or Next yet. Lean remains the production check.</p>
+<p>At this pin, <span class="mono">vergo prove -policy native</span> checks selected total scalar rules with the Go kernel. The command requires a policy. This page still checks only the recorded certificate bytes against the recorded obligation bytes. It does not derive that obligation from the Go source. A checked certificate does not prove Accept or Next. See <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/commands.md">commands at the pinned commit</a> and <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/design/logical-verification.md">the native certificate notes</a>.</p>
 <pre>{{tint (index .Excerpt "add64").Text "go"}}
 {{tint (index .Excerpt "rule-inverse64").Text "go"}}</pre>
 <p class="small"><span class="prov"><i class="mark mark-main"></i>on main</span> These two lines are the pinned example on plain integers (no slices, structs or pointers). The certificate was generated from that example.</p>
@@ -1604,8 +1607,8 @@ const pageHTML = `<!doctype html>
 <p><strong>Still trusted:</strong> That those bytes came from the Go source, and that Lean can replay the same certificate. Neither is re-run here.</p>
 </div>
 <details>
-<summary>Roadmap: native checker, 11 open PRs</summary>
-<p>The native checker is the work of rechecking proofs in Go. No stage is marked live until its checker is copied into this page. vergo prove is not shown until N7 merges. Checked {{.B.NTrack.CheckedAt}}.</p>
+<summary>Native checker stages merged at the pinned commit</summary>
+<p>N0 through N8 are merged at this pin. The list below is that merged status. This page vendors the certificate checker and checks one recorded scalar certificate. It does not run <span class="mono">vergo prove</span>, and it does not show that the obligation matches the Go source. Production <span class="mono">vergo verify</span> still uses Lean. Checked {{.B.NTrack.CheckedAt}}.</p>
 <p class="small">In the list below, a wire format is the byte layout of a proof step. A scalar goal is a claim about plain integers or true-or-false values. A bit-vector is a fixed-width integer, the same idea as uint64. Induction means proving a loop by checking the start and then each repetition. An alias is a second name for the same storage.</p>
 <ul class="list">
 {{range .B.NTrack.Stages}}
@@ -1635,11 +1638,12 @@ vergo scan</pre>
 <p class="small">Needs Go 1.26+. vergo scan suggests starter rules. Copy a suggested rule into a _test.go file, review it, then run vergo try. vergo try prints passed or broken for each rule, without Lean. A successful vergo try prints passed for each rule. Stop 1 shows a recorded broken vergo try result and, after you pick Fixed return, a recorded proved vergo verify result.</p></div>
 <div class="card"><h3>2. Add Lean and the agent skill</h3>
 <pre>vergo setup
-vergo verify ./...</pre>
-<p class="small">vergo setup installs Lean 4.22.0 and writes a coding-agent skill into the module. It asks for confirmation before it installs anything. vergo verify prints proved, broken, unproved, or blocked for each rule.</p></div>
+vergo verify ./...
+vergo prove -policy native -run '^RuleInverse64$' ./internal/proofbench/testdata/scalar</pre>
+<p class="small">vergo setup installs Lean 4.22.0 and writes a coding-agent skill into the module. It asks for confirmation before it installs anything. Run it again with -yes to go ahead. vergo verify prints proved, broken, unproved, or blocked for each rule. The prove command was run from the Vergo repository root at this pin. It checks that scalar rule with the Go kernel. It is not the production verify path.</p></div>
 <div class="card"><h3>3. Add a Quint model for events</h3>
 <pre>vergo setup -quint
-vergo connect -spec orders/verify/orders.qnt -invariant safe
+vergo connect -spec examples/distributed/fenced/verify/fenced.qnt -invariant safe
 vergo verify</pre>
 <p class="small">You or your coding agent describe message order, timers, or crashes in Quint. The <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/examples/distributed/fenced/verify/fenced.qnt">fenced lease model</a> is one starting point. The name safe is the condition that must hold in every state. vergo connect writes the Go test that replays runs against your code. You fill in each TODO: start your service in Reset, call your code from each action, and read the state back in Snapshot. The test imports a Vergo package, so this adds Vergo to your go.mod.</p></div>
 </div>
@@ -1668,8 +1672,8 @@ vergo verify</pre>
 </ul>
 <p><a class="tap" href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/guarantees.md">Full guarantees at the pinned commit</a></p>
 <details>
-<summary>Roadmap: modular contracts, 12 open PRs</summary>
-<p>Modular contracts would check a function and the callers it reaches, without a separate rule for every caller. In the list below, a binding attaches a contract to a function. A scalar predicate is a yes-or-no condition on plain values. Lowering it means turning that condition into a statement to be proved. An obligation is that statement. Reconciles lowered occurrences means matching each translated call with the contract that should cover it.</p>
+<summary>Modular contracts merged at the pinned commit</summary>
+<p>MC0 through MC10 are merged at this pin. A contract is a Go function named Contract, written with pkg/contract. <span class="mono">vergo verify --contracts</span> checks the quota fixture in the Vergo repository. That command is experimental and writes no production receipts. The fenced lease example still uses Lean contracts. Still unproven here: production promotion, general mutable state, and any claim about the compiled binary.</p>
 {{range .B.Contracts}}
 <p><strong>{{.Stage}}</strong> {{.Summary}} <span class="prov"><i class="mark mark-pr"></i>{{.State}}</span> <a href="{{.URL}}">#{{.Number}}</a></p>
 {{end}}
@@ -1725,7 +1729,7 @@ vergo verify</pre>
       results.forEach(el => { el.classList.remove('seen'); el.classList.add('hold'); });
       if (walk) start(walk);
       const wait = walk ? (walk.querySelectorAll('li').length * 300 + 300) : 0;
-      setTimeout(() => results.forEach(el => { el.classList.remove('hold'); start(el); }), wait);
+      setTimeout(() => results.forEach(el => { el.style.setProperty('--result-delay', '0s'); el.classList.remove('hold'); start(el); }), wait);
     }
   }));
 })();

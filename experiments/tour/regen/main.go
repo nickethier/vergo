@@ -1,7 +1,7 @@
 // Regen records a tour bundle from one pinned vergo commit.
 // Run from experiments/tour with GOWORK=off:
 //
-//	GOWORK=off go run ./regen -commit c56e0d931c949cf555847e02177ef063d26da13f
+//	GOWORK=off go run ./regen -commit d1caf0091a11dda349a89ec8eedfdfc928aab7af
 package main
 
 import (

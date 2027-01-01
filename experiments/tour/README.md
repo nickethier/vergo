@@ -16,7 +16,7 @@ The recordings are pinned to one vergo commit. The artifact vendors the native c
 From this directory, with `GOWORK=off`:
 
 ```sh
-GOWORK=off go run ./regen -commit c56e0d931c949cf555847e02177ef063d26da13f
+GOWORK=off go run ./regen -commit d1caf0091a11dda349a89ec8eedfdfc928aab7af
 ```
 
 The tool refuses to start if an excerpted file differs from that commit. It fails if an excerpt anchor or mutant site does not match exactly once. Mutants run only in temporary copies.
