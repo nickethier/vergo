@@ -230,7 +230,7 @@ func (r inspectionReport) text() string {
 			fmt.Fprintf(&b, " samples=%d max_steps=%d seed=%s", q.Samples, q.MaxSteps, cmp.Or(q.Seed, "<random>"))
 		}
 		if q.BMCMaxSteps > 0 {
-			fmt.Fprintf(&b, " bmc_max_steps=%d", q.BMCMaxSteps)
+			fmt.Fprintf(&b, " bmc_max_steps=%d bmc_backend=%s", q.BMCMaxSteps, q.BMCBackend)
 		}
 		fmt.Fprintf(&b, "\n  model differences=%v", m.ModelDifferences)
 		if len(m.SimulationDifferences) > 0 {

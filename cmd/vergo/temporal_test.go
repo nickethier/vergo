@@ -26,15 +26,25 @@ compile) cat <<'IR'
 ]}]}
 IR
 ;;
-verify) echo "$TRANSCRIPT";;
 *) exit 2;;
 esac
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("VERGO_QUINT_BIN", bin)
-	t.Setenv("VERGO_JAVA_HOME", root)
-	for _, transcript := range []string{"Do you want to proceed? (y/N)", "Error: unsupported fairness"} {
+	goint := filepath.Join(root, "goint")
+	if err := os.WriteFile(goint, []byte(`#!/bin/sh
+[ "$1" != --version ] || { echo 'goint 0.4.0'; exit 0; }
+echo "$TRANSCRIPT"
+exit 3
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VERGO_GOINT_BIN", goint)
+	for _, transcript := range []string{
+		"[incomplete] The search stopped at --max-states=5 (5 states, up to 3 steps, 1s)",
+		"[ok] No violation found (5 states, up to 3 steps, 1s)\nChecked temporal properties: progress",
+	} {
 		t.Setenv("TRANSCRIPT", transcript)
 		var buf strings.Builder
 		args := []string{"temporal", "-spec", "scheduler.qnt", "-property", "progress", "-timeout", "10s"}
@@ -49,7 +59,7 @@ esac
 			Status string
 			Result temporalReport
 		}
-		if err := json.Unmarshal([]byte(buf.String()), &out); err != nil || out.Status != "error" || out.Result.Status != "incomplete" || out.Result.Timeout != "10s" || out.Result.Scope != temporalScope || out.Result.Formula != "eventually(done)" || !strings.Contains(out.Result.Output, transcript) {
+		if err := json.Unmarshal([]byte(buf.String()), &out); err != nil || out.Status != "error" || out.Result.Status != "incomplete" || out.Result.Timeout != "10s" || out.Result.Scope != temporalScope || out.Result.Formula != "eventually(done)" || strings.HasPrefix(transcript, "[incomplete]") && !strings.Contains(out.Result.Output, transcript) {
 			t.Fatalf("%s: %v", buf.String(), err)
 		}
 		if _, err := os.Stat(".vergo"); !os.IsNotExist(err) {

@@ -14,7 +14,7 @@ cd stdlib && /tmp/vergo verify math-floor      # one target
 
 To check another Go release, set `GOTOOLCHAIN`, as in `GOTOOLCHAIN=go1.26.12`.
 
-This does not run on every pull request, because it takes too long. It runs every night on both Go releases that Vergo supports. Pull request triggers are listed in [testing and CI](../docs/testing-and-ci.md). A [release](../docs/releasing.md) needs a nightly run that passes on its commit, so no release goes out with a broken proof.
+It runs every night on both Go releases that Vergo supports. What to run before you merge a change is in [testing and CI](../docs/testing-and-ci.md). A [release](../docs/releasing.md) needs a nightly run that passes on its commit, so no release goes out with a broken proof.
 
 ## What is proved
 
@@ -123,7 +123,7 @@ Two things are left to assume: that no other package replaces `strconv.ErrSyntax
 
 How do we know that the copy is right?
 
-- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. `io.LimitedReader` is one of them. It fails if a character differs. `TestReadAllSource` runs it on every pull request.
+- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. `io.LimitedReader` is one of them. It fails if a character differs. `TestReadAllSource` runs it in Vergo CI.
 - The same test compares the copy with Go's `io.ReadAll`, for lengths and limits around the ends of the blocks.
 - That each change keeps the result is our argument. Lean does not check it.
 
@@ -160,7 +160,7 @@ These steps come before the code in the proof, and Vergo still assumes them: `fm
 
 ### The message of fmt.Errorf
 
-Vergo assumes that the message of an error from `fmt.Errorf` is the text that `fmt.Sprintf` writes, with `%w` in place of `%v`. There is no target for this, but `TestErrorfSource` checks it on every pull request. Both functions run the same code. In the installed Go release, `%w` differs from `%v` in two places only: `fmt` notes which argument it was, and it writes `%!w(...)` for something that is not an error, or for nil. What `fmt.Sprintf` writes is still an assumption, except for whole numbers.
+Vergo assumes that the message of an error from `fmt.Errorf` is the text that `fmt.Sprintf` writes, with `%w` in place of `%v`. There is no target for this, but `TestErrorfSource` checks it in Vergo CI. Both functions run the same code. In the installed Go release, `%w` differs from `%v` in two places only: `fmt` notes which argument it was, and it writes `%!w(...)` for something that is not an error, or for nil. What `fmt.Sprintf` writes is still an assumption, except for whole numbers.
 
 ## Removing repeated elements
 
