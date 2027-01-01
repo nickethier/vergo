@@ -335,6 +335,12 @@ func valueDomain(goType, leanType string, bits int) RenderValue {
 // GoDomain lists what the Go type of a value guarantees and its Lean type
 // does not.
 func GoDomain(name string, v RenderValue, depth int) []string {
+	return GoDomainWithLengths(name, v, depth, nil)
+}
+
+// GoDomainWithLengths calls limit only where the domain emits a length
+// premise. The ordinary domain and the render plan remain unchanged.
+func GoDomainWithLengths(name string, v RenderValue, depth int, limit func(RenderValue) string) []string {
 	var out []string
 	switch {
 	case v.Linked:
@@ -344,14 +350,17 @@ func GoDomain(name string, v RenderValue, depth int) []string {
 		out = append(out, v.Valid+" "+name)
 	case len(v.Fields) != 0:
 		for _, f := range v.Fields {
-			out = append(out, GoDomain(name+"."+f.Name, f.Value, depth)...)
+			out = append(out, GoDomainWithLengths(name+"."+f.Name, f.Value, depth, limit)...)
 		}
 	case v.Element != nil:
 		if strings.HasPrefix(v.LeanType, "List ") && v.Max != "" {
+			if limit != nil {
+				v.Max = limit(v)
+			}
 			out = append(out, fmt.Sprintf("(%s.length : Int) ≤ %s", name, v.Max))
 		}
 		x := fmt.Sprintf("vergo_x%d", depth)
-		if inner := GoDomain(x, *v.Element, depth+1); len(inner) != 0 {
+		if inner := GoDomainWithLengths(x, *v.Element, depth+1, limit); len(inner) != 0 {
 			if len(inner) > 1 {
 				// A quantifier inside one fact must not take in the next one.
 				for i := range inner {

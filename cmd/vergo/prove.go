@@ -348,22 +348,23 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		return
 	}
 	var spent time.Duration
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], lengthLimits{strings: needsShortStrings(p, interfaces.Functions[0])}, &spent)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], ruleRestrictions{strings: needsShortStrings(p, interfaces.Functions[0])}, &spent)
 	r.Seconds = spent.Round(10 * time.Millisecond).Seconds()
 }
 
 // detailedProof returns the proof that follows the quick one, and the libraries
 // that it imports.
-func detailedProof(p *core.Program, model, contract string, root core.RenderInterface) (string, libraries) {
+func detailedProof(p *core.Program, model string, contract renderedContract, root core.RenderInterface) (string, libraries) {
 	proof, library := detailedAttempts(p, model, contract, root)
 	return withTimes(model, proof, library)
 }
 
-func detailedAttempts(p *core.Program, model, contract string, root core.RenderInterface) (string, libraries) {
+func detailedAttempts(p *core.Program, model string, built renderedContract, root core.RenderInterface) (string, libraries) {
+	contract := built.source
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		longSlices := slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice)
+		longSlices := slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !built.emitted.slices
 		if longSlices && shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) {
 			// The number of a flag is 64 times an index, which wraps around in a
 			// slice that is too long. Leave time for the attempt without those,
@@ -372,11 +373,11 @@ func detailedAttempts(p *core.Program, model, contract string, root core.RenderI
 		}
 		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
 		proof, library = withInside(p, model, proof, library, longSlices && calculatesLengths(model))
-		if comparesTimes(model, root) && !assumesTimeOrder(contract) {
+		if comparesTimes(model, root) && !built.emitted.times {
 			// Leave time for the attempts with short slices and with an order of the
 			// times.
 			steps := "150000"
-			if strings.Contains(contract, longestSlice) {
+			if built.emitted.slices {
 				steps = "100000"
 			}
 			proof = maxHeartbeats.ReplaceAllString(proof, "set_option maxHeartbeats "+steps+"\n")
@@ -388,12 +389,12 @@ func detailedAttempts(p *core.Program, model, contract string, root core.RenderI
 		return withSteps(model, contract, proof, library, false)
 	}
 	proof, library := arithmeticProof(model, contract)
-	if searchesJoinedText(model) && !strings.Contains(contract, longestString) {
+	if searchesJoinedText(model) && !built.emitted.strings {
 		// Such a rule often holds only for strings that are not too long. Leave
 		// time for the second attempt, which assumes that.
 		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 400000\n", 1)
 	}
-	if packsBytes(model) && calculatesLengths(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+	if packsBytes(model) && calculatesLengths(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !built.emitted.slices {
 		// An offset such as off+2 wraps around in a slice that is too long. Leave
 		// time for the attempt without those.
 		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 200000\n", 1)
@@ -411,35 +412,23 @@ func detailedAttempts(p *core.Program, model, contract string, root core.RenderI
 
 var maxHeartbeats = regexp.MustCompile(`set_option maxHeartbeats \d+\n`)
 
-// proveModel looks for a proof of a rule with the given model. The proof assumes
-// that no string or slice of the input is longer than any computer can hold, if
-// short says so. It adds the time that Lean spends on the rule to spent, which
-// counts towards the limit.
-func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short lengthLimits, spent *time.Duration) {
+// proveModel tries one set of input restrictions. Retries share the time
+// budget, but each constructs its contract from the original input domain.
+func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, requested ruleRestrictions, spent *time.Duration) {
 	p := rule.Program
-	for i := range root.Binders {
-		if short.strings {
-			shortenStrings(&root.Binders[i].Value)
-		}
-		if short.slices {
-			shortenSlices(&root.Binders[i].Value)
-		}
-	}
-	contract, err := ruleContract(root, p.JoinedTexts()...)
+	built, err := ruleContract(root, requested, p.JoinedTexts()...)
 	if err != nil {
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
 	}
-	if short.times {
-		contract = orderTimes(contract, root)
-	}
+	contract := built.source
 	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof}
 	if root.Adapter == "fuel-step" || p.HasLongBlock() || passesReaders(model) {
 		// The quick proof knows nothing about loops, and a long block or a reader
 		// that goes through many calls takes all its steps.
 		fallback.After = ""
 	}
-	proof, library := detailedProof(p, model, contract, root)
+	proof, library := detailedProof(p, model, built, root)
 	fallback.Library = func() (check.Compiled, error) { return library.compile(ctx) }
 	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
 	ms, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...)
@@ -471,16 +460,16 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		if *spent >= limit {
 			return false
 		}
-		next, code := short, model
+		next, code := built.emitted, model
 		if comparesTimes(model, root) {
 			code = withoutTimes(model)
 		}
 		switch {
-		case !short.strings && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }):
+		case !next.strings && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }):
 			next.strings = true
-		case !short.slices && p.Bits == 64 && calculatesLengths(code) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }):
+		case !next.slices && p.Bits == 64 && calculatesLengths(code) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }):
 			next.slices = true
-		case !short.times && comparesTimes(model, root):
+		case !next.times && comparesTimes(model, root):
 			next.times = true
 		default:
 			return false
@@ -525,21 +514,9 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 			assumptions[k] = "Nothing else changes a struct behind a rule's pointer input while the rule runs."
 		}
 	}
-	if short.strings {
-		assumptions["string_length"] = shortStringsAssumption
-	}
-	if short.slices {
-		assumptions["slice_length"] = shortSlicesAssumption
-	}
-	if short.times {
-		assumptions["time_order"] = timeOrderAssumption
-	}
-	r.Assumptions = assumptionLines(nil, assumptions)
+	r.recordRestrictions(built.emitted, assumptions)
 	r.Variables = p.PackageVariables()
 	warn := func(code, message string) { r.Warnings = append(r.Warnings, checkWarning{code, message}) }
-	if short.times {
-		warn("time_order", timeOrderWarning)
-	}
 	switch {
 	case !rule.CallsCode:
 		warn("rule_ignores_code", "This rule calls none of your code, so this proof says nothing about it.")
@@ -572,12 +549,14 @@ func stepNames(module string) string {
 // ruleContract states that the rule returns true for every input of its Go
 // types. A bound that is left out makes the statement stronger, never weaker.
 // It leaves out inputs with which the rule joins a text that Go cannot make.
-func ruleContract(f core.RenderInterface, joined ...core.TextLength) (string, error) {
+func ruleContract(f core.RenderInterface, requested ruleRestrictions, joined ...core.TextLength) (renderedContract, error) {
+	var emitted ruleRestrictions
+	limit := func(v core.RenderValue) string { return requested.bound(v, &emitted) }
 	var result, helper, fuel string
 	call := "implementation"
 	if f.MemoryWidth() != 0 {
 		if f.Adapter == "fuel-step" {
-			return "", errors.New("Vergo has no automatic proof for a rule with both a loop and pointer inputs yet")
+			return renderedContract{}, errors.New("Vergo has no automatic proof for a rule with both a loop and pointer inputs yet")
 		}
 		// A rule with pointer inputs also returns what they point to at the end.
 		// Only its own result matters.
@@ -600,11 +579,11 @@ func ruleContract(f core.RenderInterface, joined ...core.TextLength) (string, er
 		// The model of a loop stops after as many passes as its fuel allows.
 		// A rule that needs no more than some number of them ends.
 		if len(f.Binders) == 0 || f.Binders[len(f.Binders)-1].Name != "fuel" {
-			return "", errors.New("Vergo has no automatic proof for this kind of loop yet")
+			return renderedContract{}, errors.New("Vergo has no automatic proof for this kind of loop yet")
 		}
 		result, fuel = ".done true", "∃ fuel, "
 	default:
-		return "", fmt.Errorf("Vergo has no automatic proof for this kind of rule yet (%s)", f.Adapter)
+		return renderedContract{}, fmt.Errorf("Vergo has no automatic proof for this kind of rule yet (%s)", f.Adapter)
 	}
 	var binders, domain, names strings.Builder
 	for _, b := range f.Binders {
@@ -613,26 +592,38 @@ func ruleContract(f core.RenderInterface, joined ...core.TextLength) (string, er
 			continue
 		}
 		if b.Padding {
-			return "", errors.New("Vergo has no automatic proof for this kind of rule yet (model-only inputs)")
+			return renderedContract{}, errors.New("Vergo has no automatic proof for this kind of rule yet (model-only inputs)")
 		}
 		fmt.Fprintf(&binders, " (%s : %s)", b.Name, b.Value.LeanType)
 		names.WriteString(" " + b.Name)
-		for _, d := range core.GoDomain(b.Name, b.Value, 0) {
+		for _, d := range core.GoDomainWithLengths(b.Name, b.Value, 0, limit) {
 			fmt.Fprintf(&domain, "  (%s) →\n", d)
 		}
 	}
-	for _, d := range joinedDomain(f, joined) {
+	for _, d := range joinedDomain(f, joined, emitted.strings) {
 		fmt.Fprintf(&domain, "  (%s) →\n", d)
+	}
+	if requested.times {
+		times := joinTimes(f.Binders, "", 0)
+		if fuel == "" || !times.canOrder() {
+			return renderedContract{}, errors.New("time order needs a loop with at least three possible input times")
+		}
+		fmt.Fprintf(&domain, "  (%s) →\n", timePremise(times.list))
+		emitted.times = true
+	}
+	if emitted != requested {
+		return renderedContract{}, errors.New("requested length restriction has no matching input premise")
 	}
 	if helper != "" {
 		names.WriteString(")")
 		result = "true"
 	}
-	return fmt.Sprintf("import Model\n\n%sdef Contract : Prop :=\n  ∀%s,\n%s  %s%s%s = %s\n", helper, &binders, &domain, fuel, call, &names, result), nil
+	source := fmt.Sprintf("import Model\n\n%sdef Contract : Prop :=\n  ∀%s,\n%s  %s%s%s = %s\n", helper, &binders, &domain, fuel, call, &names, result)
+	return renderedContract{source, emitted}, nil
 }
 
 // joinedDomain says that Go can make the texts that every run of a rule joins.
-func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
+func joinedDomain(f core.RenderInterface, joined []core.TextLength, shortStrings bool) []string {
 	inputs := slices.DeleteFunc(slices.Clone(f.Binders), func(b core.RenderBinder) bool { return b.Padding })
 	var out []string
 	for _, t := range joined {
@@ -652,6 +643,9 @@ func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
 				return nil
 			}
 			sum, limit = sum+fmt.Sprintf(" + (%s.length : Int)", name), v.Max
+			if shortStrings && aboveLimit(v.Max, longestString) {
+				limit = longestString
+			}
 		}
 		if limit != "" {
 			out = append(out, sum+" ≤ "+limit)

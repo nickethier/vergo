@@ -118,14 +118,16 @@ func TestShortenSlices(t *testing.T) {
 		if hasSlice(v) != c.short {
 			t.Errorf("%s: %v", name, !c.short)
 		}
-		shortenSlices(&v)
-		if short := v.Fields[0].Value.Max == longestSlice; short != c.short {
+		want := ruleRestrictions{slices: true}
+		var emitted ruleRestrictions
+		if short := want.bound(v.Fields[0].Value, &emitted) == longestSlice; short != c.short {
 			t.Errorf("%s: short %v", name, short)
 		}
 	}
 	entries := list("map[string]int", record(text, number))
-	shortenSlices(&entries)
-	if entries.Max != most || text.Max != most {
+	want := ruleRestrictions{slices: true}
+	var emitted ruleRestrictions
+	if want.bound(entries, &emitted) != most || want.bound(text, &emitted) != most || emitted.slices {
 		t.Error("a map or a text got shorter")
 	}
 }

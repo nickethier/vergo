@@ -28,6 +28,8 @@ Merged in [#398](https://github.com/nickethier/vergo/pull/398). The [shared corp
 
 ### Reliability and consolidation
 
+[Rule contracts](https://github.com/nickethier/vergo/issues/387) record which input length bounds and time ordering premises each proof attempt uses. Only the successful attempt supplies the assumptions and time warning in a report.
+
 The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. The [replay watchdog](https://github.com/nickethier/vergo/issues/385) waits for an active timeout callback before the campaign uses its report again. When a [Protobuf rule](https://github.com/nickethier/vergo/issues/369) compares a known type with a type read from a message, Vergo reports the unsupported operation and continues checking the other rules. The [compiler cleanup](https://github.com/nickethier/vergo/issues/386) starts with map iteration and writes through map fields. The compiler follows the cause of a failure through calls when choosing those retries. Changing the diagnostic or the source filename leaves that choice unchanged.
 
 ### Standard-library coverage and map results

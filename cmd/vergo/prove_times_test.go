@@ -111,10 +111,13 @@ func TestInputTimes(t *testing.T) {
 		{Name: "times", Value: list(at)}, {Name: "visits", Value: list(visit)}, {Name: "now", Value: at}, {Name: "n", Value: visit.Fields[0].Value},
 	}}
 	want := "times ++ (visits.flatMap fun vergo_t0 => [vergo_t0.at] ++ [vergo_t0.until]) ++ [now]"
-	if got := joinTimes(root.Binders, "", 0); got != want {
+	if got := joinTimes(root.Binders, "", 0).list; got != want {
 		t.Errorf("got %s", got)
 	}
-	if got := orderTimes("a →\n  ∃ fuel, b", root); strings.Count(got, "∈ ("+want+")") != 3 || !strings.HasSuffix(got, " →\n  ∃ fuel, b") {
-		t.Errorf("got %s", got)
+	root.Adapter = "fuel-step"
+	root.Binders = append(root.Binders, core.RenderBinder{Name: "fuel", Padding: true})
+	contract, err := ruleContract(root, ruleRestrictions{times: true})
+	if err != nil || !contract.emitted.times || strings.Count(contract.source, "∈ ("+want+")") != 3 || !strings.Contains(contract.source, " →\n  ∃ fuel, ") {
+		t.Fatalf("%v: %s", err, contract.source)
 	}
 }
