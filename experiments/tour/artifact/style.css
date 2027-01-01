@@ -54,7 +54,7 @@ h3 { font-size: 16px; }
 p { margin: 0 0 1rem; }
 code, pre, .mono { font-family: var(--mono); letter-spacing: 0; }
 code { font-size: .86em; color: var(--ink); background: var(--inset); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
-pre { margin: 0; background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.7; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { margin: 0; background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.7; color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; }
 pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 
 /* One marked phrase per headline: <h1>Plan the <span class="accent">week.</span></h1> */
@@ -192,4 +192,7 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
 .trust-box p:last-child { margin: 0; }
 @media (max-width: 48rem) {
   .split, .diagram, .try { grid-template-columns: 1fr; }
+}
+@media (max-width: 30rem) {
+  .stops { flex-wrap: wrap; overflow-x: visible; gap: .45rem .85rem; }
 }
