@@ -60,7 +60,7 @@ The `vergo` command and the [library for model tests](quint-testing.md) in `pkg`
 
 Code that both modules need is in `pkg/shared`. Other modules can import it, because Go has no way to share it with the command only, but it is not for them.
 
-Before the first such run on a machine, run `quint verify` once by itself. It downloads Apalache, and two downloads at the same time break each other.
+These tests need goint too. `.github/workflows/install-quint.sh` installs both. Some tests compare goint with Apalache, which needs Java 21. Before the first such run on a machine, run `quint verify` once by itself. It downloads Apalache, and two downloads at the same time break each other.
 
 A new test joins a shard automatically. The `core-complete` job then fails unless every test ran exactly once across the shards. `internal/citest/seconds.txt` holds rough durations that keep the shards even. Update it from the times in the CI log when one shard runs much longer than the others, and give a new test of a minute or more its own line. A test requires the lines to be sorted by name.
 

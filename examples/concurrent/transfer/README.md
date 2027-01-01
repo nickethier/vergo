@@ -8,7 +8,7 @@ A two-phase ledger moves funds from pool A to pool B: `Reserve` sets an amount a
 | 2. Protocol | Quint via `vergo model` | Reserve/commit/abort conserves funds and commits once | [ledger.qnt](verify/ledger.qnt) |
 | 3. Implementation | `pkg/mbt` and `pkg/trace` | The mutex-protected `Ledger` refines the protocol, serially and under real goroutines | [transfer_mbt_test.go](transfer_mbt_test.go), [transfer_trace_test.go](transfer_trace_test.go), [ledger_trace.qnt](verify/ledger_trace.qnt) |
 
-Run from the repository root with Go, Lean, Quint and Java (for Apalache) on `PATH`.
+Run from the repository root with Go, Lean, Quint and goint on `PATH`.
 
 ## Layer 1: prove the kernel
 

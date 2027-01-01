@@ -34,7 +34,7 @@ incompatible tests yield an error. Use a matching Vergo library and CLI.
 - `simulation_differences` compares the campaign's sample budget, steps
   and seed with simulation settings. Different budgets can be intentional.
   For example, fenced MBT requests 100 traces of up to 64 steps. The
-  separate Apalache bound is five steps.
+  separate bounded check covers five steps.
 
 Inspection works without an existing receipt. It cannot establish that a
 gate was reached, a saved case still matches or any evidence is fresh.
@@ -98,9 +98,9 @@ verification to refresh those receipts.
 
 These examples are part of the Vergo repository, so run them from the root of
 a checkout. Use the Go toolchain in `go.mod`. The race detector needs a C
-compiler on Linux. `./vergo setup -quint -guide=false` installs Lean and
-Quint. The bounded check also needs Java 21. Simulation does not. Use the same
-verifier binary for verification and status.
+compiler on Linux. `./vergo setup -quint -guide=false` installs Lean, Quint
+and goint, which runs the bounded check. Use the same verifier binary for
+verification and status.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
@@ -120,14 +120,45 @@ examines seven steps, and the Go campaign replays one saved trace plus 64
 generated traces up to 30 steps each. Those are three different budgets.
 
 Vergo uses `VERGO_QUINT_BIN` if it is set, then a `quint` on `PATH`, then the
-one from `vergo setup -quint`. Set `VERGO_JAVA_HOME` to choose the Java. Quint
-downloads Apalache at the first bounded check, and an npm install of Quint also
-downloads its evaluator at the first simulation. Vergo targets
-Quint 0.35.x. A missing optional CLI skips generation after checking saved
+one from `vergo setup -quint`. An npm install of Quint downloads its evaluator
+at the first simulation. Vergo targets Quint 0.35.x. A missing optional CLI skips generation after checking saved
 traces and saved-only gates. A broken explicit override or
 `VERGO_REQUIRE_QUINT=1` makes missing Quint an error. Use `-count=1` to
-avoid reusing Go test results. Each bounded or temporal check starts its
-own Apalache server on a free port, so several can run at the same time.
+avoid reusing Go test results.
+
+### Choose the engine for the bounded check
+
+Two programs can check every run of a model up to a bound. Both read the same
+model and answer the same question.
+
+| `bmc_backend` | How it works | Needs |
+| --- | --- | --- |
+| `goint` (default) | Visits every state that the model reaches within the bound | goint 0.4.0, from `vergo setup -quint` |
+| `apalache` | Turns the model and the bound into a formula for a solver | Java 21, and a download at the first check |
+
+Use Apalache for a model that chooses from a set without an end, such as
+`Int.oneOf()`, or from a very large one, such as `0.to(1000000)`. goint refuses
+the first and is slow with the second. For most other models goint is much
+faster. Set the engine in `vergo.yaml`, or with `-backend apalache` in
+`vergo model verify`.
+
+```yaml
+  mode: both
+  bmc_max_steps: 5
+  bmc_backend: apalache
+```
+
+Vergo never falls back from one engine to the other. Receipts and reports name
+the engine, and a receipt of one does not count for the other.
+
+goint stops at 100 million states or 4 GB of memory. Vergo then reports an error
+and no result, because the search has not covered every run within the bound. A
+model that never takes a step fails as `vacuous_spec`. Apalache does not notice
+such a model.
+
+Vergo looks for goint in `VERGO_GOINT_BIN`, then in its own copy, then on
+`PATH`. Set `VERGO_JAVA_HOME` to choose the Java for Apalache. Each Apalache
+check starts its own server on a free port, so several can run at the same time.
 
 ## Write a first model and adapter
 
@@ -382,7 +413,7 @@ For native Go/Lean cases see [native replay](native-conformance.md).
 ## Require bounded reachability
 
 A successful safety check can leave an important case unexplored. Require
-a separate Apalache search for each named observation at the safety depth.
+a separate search for each named observation at the safety depth.
 For example, the root manifest uses this target.
 
 ```yaml
@@ -402,18 +433,19 @@ For example, the root manifest uses this target.
 `observations` gates simulation. `bmc_observations` is optional in
 `mode: bmc` or `both` and requires an explicit module with local definitions of
 `init`, `step` and the safety predicate. Supply distinct
-names of local Quint `observation` definitions. Expressions, ordinary
-values and handwritten negations cannot substitute for those names.
+names of local Quint `observation` definitions. Expressions cannot substitute
+for those names.
 Each goal inherits the resolved safety depth, including any
 `bmc_max_steps` override. The goals may be reached on different paths.
 
-Vergo checks safety first. Then it invokes Quint 0.35 with
-`verify --backend=apalache --no-invariant --observation=NAME` separately
-for each goal. It validates the selected module, `init`, `step` and
-Quint's generated negation against that name. An observation search
-cannot discharge the safety check. A missing goal at this bound fails
-verification. A timeout or invalid response is inconclusive. Budget one
-extra solver invocation per goal within the target timeout.
+Vergo checks safety first. Then it runs `goint verify` with
+`--no-invariant --observation=NAME` separately for each goal. The answer has to
+name that goal, and the witness has to end at the step that goint reports. With
+`bmc_backend: apalache` it runs `quint verify` with the same options, and
+validates the selected module, `init`, `step` and Quint's generated negation
+against that name. An observation search cannot discharge the safety check. A
+missing goal at this bound fails verification. A timeout or invalid response is
+inconclusive. Budget one extra search per goal within the target timeout.
 
 ```sh
 vergo plan fenced-issuer
@@ -425,18 +457,23 @@ vergo status fenced-issuer
 In `result.evidence.report`, compare `simulation.max_steps`,
 `bmc.max_steps` and `bmc_observations`. Each reached goal records its
 name, backend, search bound, reached step (zero means initial), elapsed
-milliseconds, ITF path and byte digest. The report also binds the Quint
-version and spec closure. The reached step need not be minimal. See the
+milliseconds, ITF path and byte digest. The report also binds the Quint and
+goint versions and the spec closure. goint finds a shortest run to the goal.
+Apalache may find a longer one. See the
 [issuer boundary tests](history/reports/deeper-schedules.md#reproduce-the-evidence) for
 separate checks at neighboring depths.
 
-Witnesses can contain integers, Booleans, strings, sequences, finite sets
-and nonempty records with simple field names. Vergo parses the declared
-types even for empty collections. It checks every state against the same
-invocation's Quint trace. Sequence order and repetition matter. Set and
-record order are immaterial. Duplicate set members, duplicate fields,
-maps, tuples and variants fail validation. Each ITF and IR trace is
-limited to 8 MiB, with at most 16 levels of type nesting.
+A goint witness can contain every value of a model. Vergo checks its header,
+the variables of every state and the encoding of the values. Duplicate set
+members and duplicate fields fail validation. goint records no types, so there
+are none to check.
+
+An Apalache witness can contain integers, Booleans, strings, sequences, finite
+sets and nonempty records with simple field names. Maps, tuples and variants
+fail validation. Vergo parses the declared types even for empty collections. It
+checks every state against the same invocation's Quint trace, with at most 16
+levels of type nesting. Sequence order and repetition matter. Set and record
+order are immaterial. Each witness and trace is limited to 8 MiB.
 
 Run `vergo explain fenced-recovery` to compare the initial and final
 states of a fresh validated witness. The JSON field
@@ -446,7 +483,7 @@ steps and executes no Go campaign. Model witnesses have no Go driver
 contract. Keep the private
 `.vergo/witness-*.itf.json` files with the receipts. Editing or removing
 a referenced file invalidates freshness. Status checks the recorded
-bindings and bytes without replaying the solver. The solver, compiler and
+bindings and bytes without repeating the search. The engine, compiler and
 local receipt store remain trusted. A pass stays `checked_bounded` and
 does not establish liveness or Go implementation correctness.
 
@@ -455,8 +492,9 @@ does not establish liveness or Go implementation correctness.
 - **Model bounds.** Simulation defaults to 1,000 samples and 20 steps.
   In `mode: bmc`, use either `bmc_max_steps` or `max_steps`. The default
   is five. In `both`, `max_steps` sets the shared bound and
-  `bmc_max_steps` overrides it for the solver. Explicit bounds must be
-  positive. Use `observations` for simulation and `bmc_observations` for Apalache.
+  `bmc_max_steps` overrides it for the bounded check. Explicit bounds must be
+  positive. Use `observations` for simulation and `bmc_observations`
+  for the bounded check.
 - **Campaign sources.** A spec now generates 50 traces by default even
   when regressions are present. The default depth is 25. Set
   `SavedOnly: true` to disable generation explicitly and omit generation
@@ -541,7 +579,7 @@ Use the [response helper](../specs/README.md) to count eligible decisions
 after a trigger. Require independent witnesses for startup, pending recovery
 and completion. A bounded deadline cannot force the scheduler to act.
 
-The experimental TLC runner checks one
+The experimental `vergo temporal` checks one
 named temporal property of a finite model. Run these controls in the
 Vergo checkout. The second command should exit 1 with a two-state loop.
 
@@ -570,9 +608,8 @@ and establishes no Go liveness guarantee.
 ## Experimental temporal diagnostics
 
 Run both scheduler controls from the repository root with Quint 0.35.0 and
-Java 21 available. The TLC backend uses the Apalache translator and the TLC
-checker shipped in its JAR. Quint may download the JAR on first use. Serialize
-the checks with other Apalache jobs sharing the same server port.
+goint 0.4.0 available. goint does the check. Quint shows which formula the name
+of the property stands for.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
@@ -583,18 +620,19 @@ go build -o ./vergo ./cmd/vergo
 The [fixture](../pkg/shared/quint/testdata/scheduler.qnt) has one pending request. Each formula
 assumes weak fairness of its own scheduler action on the same state tuple.
 While work remains, the scheduler must keep making non-stuttering progress.
-In the control, the scheduler can pass the turn once before serving. TLC
+In the control, the scheduler can pass the turn once before serving. goint
 examines four distinct states and returns `no_violation`. The mutant can
-pass forever. Expect `refuted` with a two-state loop back to state 1. Assuming
+pass forever. Expect `refuted` with a two-state loop back to state 0. Assuming
 weak fairness of service itself would rule out that very loop.
 
 Name one property, one initialization action and one step action using simple
 identifiers. The defaults are the file stem for the module and `init` and
 `step` for the actions. The caller must ensure the selected property has the
 intended assumptions for the selected step. Review those assumptions, the
-model's finiteness and the reachability of triggers separately. The backend
-turns off deadlock checking. A pass covers the translated finite model under
-its assumptions. It supplies no Go liveness guarantee or verification receipt.
+model's finiteness and the reachability of triggers separately. goint warns if
+the assumed fairness becomes impossible in some state, and Vergo repeats such a
+warning. Deadlock checking is off. A pass covers the finite model under its
+assumptions. It supplies no Go liveness guarantee or verification receipt.
 
 ## Reading the result
 
@@ -609,37 +647,31 @@ as lambdas fall back to the JSON representation from Quint.
 The diagnostic first runs `quint compile --target=json` and checks the
 generated initialization, step and single-property wrappers against those
 selectors. The selected definition must have the `temporal` qualifier.
-The subsequent `quint verify` uses the same selectors. This trusts Quint
-and its translator to check that formula. TLC refers to the combined
-property as `q_temporalProps` and cannot independently confirm its source.
+The subsequent `goint verify` uses the same selectors, and its answer has to
+name the property. goint reads the model with its own parser. This trusts it to
+give the formula the same meaning as Quint.
 
 | Exit | JSON `result.status` | Meaning |
 | --- | --- | --- |
-| 0 | `no_violation` | TLC finished the temporal search without finding a violation. |
+| 0 | `no_violation` | The search finished without finding a violation. |
 | 1 | `refuted` | Read `witness` and `loop_to` to understand the repeating behavior. |
 | 2 | `incomplete` | No verdict. Review the error and captured output. Invalid arguments and missing tools can fail before a result exists. |
 
 ## Evidence and limits
 
-- The diagnostic records the model closure digest, selectors, tool banners
-  when available and original output. Keep that output private when states
-  or paths contain sensitive data. TLC prints state assignments and action
-  locations in translated TLA+. The witness records a one-based loop target,
-  with stuttering represented as a self-loop on the last concrete state.
-  These witnesses have no Go driver picks.
-- Quint 0.35 suppresses the detailed TLC transcript with `--out`. The runner
-  instead requires a verbose transcript with one temporal search, positive
-  branch and graph depth counts, consistent positive state counts, an empty
-  final queue, ordered completion markers and a matching exit and verdict.
-  A violation also needs a recognizable
-  state sequence and loop. A changed transcript format may return `incomplete`
-  even for a real violation. Check the raw output before adapting the parser.
-- Timeouts, unexpected prompts, contradictory verdicts, unrecognized search
-  results, model changes and output above 2 MiB per stream in either
-  compilation or verification produce no verdict. Quint 0.35 can truncate
+- The diagnostic records the model closure digest, selectors, tool versions
+  and original output. Keep that output private when states or paths contain
+  sensitive data. The witness shows what each step changed and which action took
+  it. `loop_to` counts the initial state as zero, as the witness does. A behavior
+  that stays in a state for ever goes back to that state. These witnesses have
+  no Go driver picks.
+- A verdict needs a complete search, one answer that names the property, a
+  positive state count and a matching exit code. A violation also needs a trace
+  with a loop.
+- Timeouts, contradictory answers, a search that stops at a limit on states or
+  memory, model changes and output above 2 MiB in compilation or 16 MiB in the
+  check produce no verdict. Quint 0.35 can truncate
   large JSON output to a pipe even on success. The runner captures compiler
   stdout in a private temporary file, checks the size limit on read and
   removes the file. The limit does not cap temporary disk usage.
-  The default timeout is two minutes. Unix cancellation targets the process
-  group. Other platforms use direct process cancellation. This experimental
-  launcher provides no independent JVM memory limit.
+  The default timeout is two minutes. goint stops at 4 GB of memory.

@@ -76,6 +76,31 @@ func fencedRunner(t *testing.T) *quint.Runner {
 	return r
 }
 
+// boundedCheckers returns both engines for bounded checks. They share no code
+// but the model, so each test expects the same answer of them.
+func boundedCheckers(t *testing.T, r *quint.Runner) map[string]quint.BoundedChecker {
+	t.Helper()
+	checkers := map[string]quint.BoundedChecker{}
+	g, err := quint.ResolveGoint()
+	switch {
+	case err == nil:
+		checkers[quint.BackendGoint] = g
+	case !errors.Is(err, exec.ErrNotFound) || os.Getenv("VERGO_REQUIRE_QUINT") == "1":
+		t.Fatal(err)
+	}
+	java := "java"
+	if r.JavaHome != "" {
+		java = filepath.Join(r.JavaHome, "bin", "java")
+	}
+	if quint.JavaMajor(t.Context(), java, 5*time.Second) >= 21 {
+		checkers[quint.BackendApalache] = r
+	}
+	if len(checkers) == 0 {
+		t.Skip("neither goint nor Java 21 is here")
+	}
+	return checkers
+}
+
 func TestRecoveryBMC(t *testing.T) {
 	f, err := manifest.Load("../../..")
 	if err != nil {
@@ -97,34 +122,39 @@ func TestRecoveryBMC(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	opts := quint.BMCOpts{Spec: "verify/recovery.qnt", Main: target.Module, Invariant: target.Invariant, MaxSteps: 8, RequireSelectors: true}
-	safety, err := r.VerifyBMC(ctx, opts)
-	if err != nil || safety.Status != "checked_bounded" || safety.Failure != nil {
-		t.Fatalf("safety: %+v, %v", safety, err)
-	}
-	for _, depth := range []int{7, 8} {
-		opts.MaxSteps = depth
-		result, err := r.CheckBMCObservation(ctx, opts, goal)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("depth %d observation took %v", depth, result.Duration)
-		if depth == 7 {
-			if result.Reached || len(result.ITF) != 0 {
-				t.Fatal("unexpected witness at seven")
+	for engine, r := range boundedCheckers(t, r) {
+		t.Run(engine, func(t *testing.T) {
+			opts := opts
+			safety, err := r.VerifyBMC(ctx, opts)
+			if err != nil || safety.Status != "checked_bounded" || safety.Failure != nil {
+				t.Fatalf("safety: %+v, %v", safety, err)
 			}
-			continue
-		}
-		if !result.Reached || result.Step != 8 {
-			t.Fatal("missing witness at eight")
-		}
-		tr, err := itf.Parse(result.ITF)
-		if err != nil {
-			t.Fatal(err)
-		}
-		diffs, err := itf.DiffState(tr.States[8].Vars, map[string]any{"high": 2, "down": false, "restarted": true, "pending": itf.Set{}, "nextID": 4, "decisions": []bool{true, true, false}}, nil)
-		if err != nil || len(diffs) > 0 {
-			t.Fatal(err, diffs)
-		}
+			for _, depth := range []int{7, 8} {
+				opts.MaxSteps = depth
+				result, err := r.CheckBMCObservation(ctx, opts, goal)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("depth %d observation took %v", depth, result.Duration)
+				if depth == 7 {
+					if result.Reached || len(result.ITF) != 0 {
+						t.Fatal("unexpected witness at seven")
+					}
+					continue
+				}
+				if !result.Reached || result.Step != 8 {
+					t.Fatal("missing witness at eight")
+				}
+				tr, err := itf.Parse(result.ITF)
+				if err != nil {
+					t.Fatal(err)
+				}
+				diffs, err := itf.DiffState(tr.States[8].Vars, map[string]any{"high": 2, "down": false, "restarted": true, "pending": itf.Set{}, "nextID": 4, "decisions": []bool{true, true, false}}, nil)
+				if err != nil || len(diffs) > 0 {
+					t.Fatal(err, diffs)
+				}
+			}
+		})
 	}
 }
 

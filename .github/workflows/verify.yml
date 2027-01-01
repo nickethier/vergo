@@ -139,10 +139,10 @@ jobs:
           export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$VERGO_JAVA_HOME/bin:$PATH"
           quint --version
+          goint --version
           java -version
-          export VERGO_TLC_CLI="$RUNNER_TEMP/vergo"
-          go build -o "$VERGO_TLC_CLI" ./cmd/vergo
-          # The first check downloads Apalache, so it must run alone.
+          # Some tests compare goint with Apalache, which needs Java. The first
+          # check downloads Apalache, so it must run alone.
           (
             cd "$RUNNER_TEMP"
             echo "module warm { var x: int action init = x' = 0 action step = x' = x }" > warm.qnt
@@ -297,7 +297,6 @@ jobs:
           set -eu
           sh .github/workflows/install-quint.sh
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
-          export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
           export VERGO_REQUIRE_QUINT=1
           go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
           "$RUNNER_TEMP/vergo" verify

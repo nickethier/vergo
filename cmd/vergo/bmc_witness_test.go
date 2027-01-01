@@ -8,23 +8,36 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func TestBoundedWitnessReceipt(t *testing.T) {
+	const state = `"vars":["x"],"states":[{"#meta":{"index":0},"x":{"#bigint":"0"}}]}`
+	t.Run("apalache", func(t *testing.T) {
+		checkWitnessReceipt(t, quint.BackendApalache, "", `{"#meta":{"format":"ITF","varTypes":{"x":"Int"}},`+state)
+	})
+	t.Run("goint", func(t *testing.T) {
+		checkWitnessReceipt(t, quint.BackendGoint, "0.4.0", `{"#meta":{"format":"ITF","format-description":"x","description":"Created by goint","source":"m.qnt","status":"observed"},`+state)
+	})
+}
+
+func checkWitnessReceipt(t *testing.T, backend, gointVersion, initial string) {
 	root := t.TempDir()
-	const initial = `{"#meta":{"format":"ITF","varTypes":{"x":"Int"}},"vars":["x"],"states":[{"#meta":{"index":0},"x":{"#bigint":"0"}}]}`
 	path, sum, err := saveWitness(root, []byte(initial))
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &verificationInputs{QuintVersion: "0.35.0", SpecSHA256: "closure", Files: map[string]string{path: sum}}
-	p := plannedCheck{target: manifest.Target{Mode: "bmc", Module: "main", Invariant: "safe", BMCMaxSteps: 3, BMCObservations: []string{"start"}},
+	in := &verificationInputs{QuintVersion: "0.35.0", GointVersion: gointVersion, SpecSHA256: "closure", Files: map[string]string{path: sum}}
+	p := plannedCheck{target: manifest.Target{Mode: "bmc", Module: "main", Invariant: "safe", BMCMaxSteps: 3, BMCBackend: backend, BMCObservations: []string{"start"}},
 		check: verificationCheck{Completed: true, Status: "checked_bounded", Inputs: in}}
 	for name, edit := range map[string]func(*boundedObservation){
-		"initial":        nil,
-		"wrong goal":     func(w *boundedObservation) { w.Name = "other" },
-		"not reached":    func(w *boundedObservation) { w.Reached = false },
-		"wrong backend":  func(w *boundedObservation) { w.Backend = "rust" },
+		"initial":       nil,
+		"wrong goal":    func(w *boundedObservation) { w.Name = "other" },
+		"not reached":   func(w *boundedObservation) { w.Reached = false },
+		"wrong backend": func(w *boundedObservation) { w.Backend = "rust" },
+		"other backend": func(w *boundedObservation) {
+			w.Backend = map[string]string{quint.BackendGoint: quint.BackendApalache, quint.BackendApalache: quint.BackendGoint}[backend]
+		},
 		"wrong bound":    func(w *boundedObservation) { w.MaxSteps++ },
 		"outside bound":  func(w *boundedObservation) { *w.Step = 4 },
 		"missing step":   func(w *boundedObservation) { w.Step = nil },
@@ -33,12 +46,12 @@ func TestBoundedWitnessReceipt(t *testing.T) {
 		"path escape":    func(w *boundedObservation) { w.ITF = "../other.json" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := boundedObservation{Name: "start", Backend: "apalache", MaxSteps: 3, Reached: true, Step: new(int), ITF: path, SHA256: sum}
+			w := boundedObservation{Name: "start", Backend: backend, MaxSteps: 3, Reached: true, Step: new(int), ITF: path, SHA256: sum}
 			if edit != nil {
 				edit(&w)
 			}
-			rep := quintReport{Domain: "quint_specification", Mode: "bmc", Module: "main", Invariant: "safe", Status: p.check.Status, QuintVersion: in.QuintVersion, SpecSHA256: in.SpecSHA256,
-				BMC: &quintBMC{Status: p.check.Status, MaxSteps: 3}, BMCObservations: []boundedObservation{w}}
+			rep := quintReport{Domain: "quint_specification", Mode: "bmc", Module: "main", Invariant: "safe", Status: p.check.Status, QuintVersion: in.QuintVersion, GointVersion: in.GointVersion, SpecSHA256: in.SpecSHA256,
+				BMC: &quintBMC{Status: p.check.Status, Backend: backend, MaxSteps: 3}, BMCObservations: []boundedObservation{w}}
 			rep.TrustBoundary = quintTrustBoundary(rep.Mode, &rep)
 			p.check.Report, _ = json.Marshal(rep)
 			// Even if the report digest is recomputed, independently check
@@ -54,11 +67,17 @@ func TestBoundedWitnessReceipt(t *testing.T) {
 }
 
 func TestVerifyBoundedObservations(t *testing.T) {
-	requireQuint(t)
+	for _, backend := range []string{quint.BackendGoint, quint.BackendApalache} {
+		t.Run(backend, func(t *testing.T) { checkBoundedObservations(t, backend) })
+	}
+}
+
+func checkBoundedObservations(t *testing.T, backend string) {
+	requireBackend(t, backend)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "base.qnt", baseQnt)
 	writeModuleFile(t, root, "main.qnt", strings.ReplaceAll(mainQnt, "val moved", "observation moved"))
-	const config = `version: 1
+	config := `version: 1
 targets:
   - name: counter
     engine: quint
@@ -72,6 +91,9 @@ targets:
     bmc_max_steps: 2
     bmc_observations: [moved]
 `
+	if backend != quint.BackendGoint {
+		config += "    bmc_backend: " + backend + "\n"
+	}
 	writeModuleFile(t, root, "vergo.yaml", config)
 	c := checkReport(t, moduleJSON(t, "", "verify")).Checks[0]
 	var r quintReport
@@ -79,7 +101,7 @@ targets:
 		t.Fatal(err, c.Error, string(c.Report))
 	}
 	w := r.BMCObservations[0]
-	if !w.Reached || w.Step == nil || *w.Step != 1 || w.MaxSteps != 2 || r.Simulation.MaxSteps != 5 || r.BMC.MaxSteps != 2 {
+	if !w.Reached || w.Step == nil || *w.Step != 1 || w.MaxSteps != 2 || w.Backend != backend || r.BMC.Backend != backend || (r.GointVersion != "") != (backend == quint.BackendGoint) || r.Simulation.MaxSteps != 5 || r.BMC.MaxSteps != 2 {
 		t.Fatal(w, r)
 	}
 	for _, mode := range []checkMode{explainRecorded, readEvidence} {
@@ -121,7 +143,7 @@ targets:
 	stale()
 	writeModuleFile(t, root, "base.qnt", baseQnt)
 	moduleJSON(t, "", "status")
-	// The same simulation passes but the required symbolic goal is unreachable.
+	// The same simulation passes but the required bounded goal is unreachable.
 	writeModuleFile(t, root, "main.qnt", strings.ReplaceAll(readModuleFile(t, root, "main.qnt"), "val never", "observation never"))
 	writeModuleFile(t, root, "vergo.yaml", strings.Replace(config, "bmc_observations: [moved]", "bmc_observations: [never]", 1))
 	missed := checkReport(t, moduleJSON(t, "verification_failed", "verify")).Checks[0]
@@ -142,7 +164,7 @@ func TestRecoveryWitnessDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	step := 8
-	rows := []boundedObservation{{Name: "staleAfterRestart", MaxSteps: 8, Step: &step, Reached: true, ITF: path, SHA256: sum}}
+	rows := []boundedObservation{{Name: "staleAfterRestart", Backend: quint.BackendApalache, MaxSteps: 8, Step: &step, Reached: true, ITF: path, SHA256: sum}}
 	diffs, err := explainWitnesses(root, rows)
 	if err != nil || len(diffs) != 1 || len(diffs[0].Changes) != 6 {
 		t.Fatal(err, diffs)
