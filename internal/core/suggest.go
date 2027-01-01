@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nickethier/vergo/internal/rulename"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -230,7 +231,7 @@ func coveredByRules(p *packages.Package, covered map[string]bool) {
 		}
 		for _, node := range file.Decls {
 			decl, ok := node.(*ast.FuncDecl)
-			if !ok || decl.Recv != nil || !isRuleName(decl.Name.Name) {
+			if !ok || decl.Recv != nil || !rulename.Match(decl.Name.Name) {
 				continue
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {

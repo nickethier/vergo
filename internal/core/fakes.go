@@ -30,7 +30,7 @@ func standard(t types.Type, path string) bool {
 }
 
 // findFakes lists the interfaces that the rules in p can get.
-func (h *HeldTypes) findFakes(p *packages.Package, names map[string]string) {
+func (h *HeldTypes) findFakes(p *packages.Package, names map[string]string, inputs []types.Type) {
 	seen := map[types.Type]bool{}
 	var visit func(t types.Type)
 	visit = func(t types.Type) {
@@ -88,12 +88,8 @@ func (h *HeldTypes) findFakes(p *packages.Package, names map[string]string) {
 			}
 		}
 	}
-	for _, name := range p.Types.Scope().Names() {
-		if f, ok := p.Types.Scope().Lookup(name).(*types.Func); ok && strings.HasPrefix(name, "Rule") {
-			for v := range f.Signature().Params().Variables() {
-				visit(v.Type())
-			}
-		}
+	for _, input := range inputs {
+		visit(input)
 	}
 }
 

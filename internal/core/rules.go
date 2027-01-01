@@ -13,9 +13,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/nickethier/vergo/internal/rulename"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
@@ -220,6 +219,23 @@ type HeldError struct {
 	Path, PackageName, Name string
 }
 
+// ruleInputs keeps the package-wide pool of types stable across -run filters.
+// Scope.Names gives a deterministic order and excludes methods.
+func ruleInputs(p *packages.Package) []types.Type {
+	var inputs []types.Type
+	scope := p.Types.Scope()
+	for _, name := range scope.Names() {
+		f, ok := scope.Lookup(name).(*types.Func)
+		if !ok || !rulename.Match(name) || !strings.HasSuffix(p.Fset.PositionFor(f.Pos(), false).Filename, "_test.go") {
+			continue
+		}
+		for v := range f.Signature().Params().Variables() {
+			inputs = append(inputs, v.Type())
+		}
+	}
+	return inputs
+}
+
 // heldTypes collects the types for the rules in p from all variants of the
 // package under test. The source can only name what a file in p could import.
 func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
@@ -318,8 +334,9 @@ func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
 			}
 		}
 	}
-	held.findFakes(p, names)
-	held.findMessages(p, names)
+	inputs := ruleInputs(p)
+	held.findFakes(p, names, inputs)
+	held.findMessages(p, names, inputs)
 	held.LookedFor = slices.Sorted(maps.Keys(looked))
 	held.Declared = slices.Sorted(maps.Keys(declared))
 	for _, source := range slices.Sorted(maps.Keys(found)) {
@@ -553,14 +570,6 @@ func (r *RuleReport) addErrors(issues []DiscoveryIssue) {
 	}
 }
 
-// isRuleName follows go test: Rule must be followed by a name that does not
-// start with a lowercase letter.
-func isRuleName(name string) bool {
-	rest, ok := strings.CutPrefix(name, "Rule")
-	first, _ := utf8.DecodeRuneInString(rest)
-	return ok && rest != "" && !unicode.IsLower(first)
-}
-
 func packageRules(dir string, p *packages.Package, run *regexp.Regexp) []Rule {
 	var rules []Rule
 	for _, file := range p.Syntax {
@@ -569,7 +578,7 @@ func packageRules(dir string, p *packages.Package, run *regexp.Regexp) []Rule {
 		}
 		for _, node := range file.Decls {
 			decl, ok := node.(*ast.FuncDecl)
-			if !ok || decl.Recv != nil || !isRuleName(decl.Name.Name) || run != nil && !run.MatchString(decl.Name.Name) {
+			if !ok || decl.Recv != nil || !rulename.Match(decl.Name.Name) || run != nil && !run.MatchString(decl.Name.Name) {
 				continue
 			}
 			obj, ok := p.TypesInfo.Defs[decl.Name].(*types.Func)

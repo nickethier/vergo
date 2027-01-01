@@ -3,9 +3,12 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -398,5 +401,35 @@ func TestModels(t *testing.T) {
 	s = read(`{"result":{"checks":[` + strings.Join(checks, ",") + `]},"error":{"message":"failed"}}`)
 	if text := s.markdown(); len(text) > maxSummary || !strings.Contains(text, "more failed checks") {
 		t.Errorf("%d bytes", len(text))
+	}
+}
+
+func TestRuleNames(t *testing.T) {
+	src := []byte(`package example
+type T int
+func Rule(){}
+func Ruler(){}
+func Ruleé(){}
+func RuleÉ(){}
+func Rule_X(){}
+func Rule9(){}
+func (T) RuleMethod(){}
+`)
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "example_test.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := testPackage{decls: make(map[string]*testDecl)}
+	p.add(fset, file, "example_test.go", src)
+	var got []string
+	for name, d := range p.decls {
+		if d.rule {
+			got = append(got, name)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"Rule9", "Rule_X", "RuleÉ"}) {
+		t.Errorf("rules: %q", got)
 	}
 }
