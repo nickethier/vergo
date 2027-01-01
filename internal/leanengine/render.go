@@ -52,14 +52,11 @@ func renderTarget(s logic.Spec) (string, []string, error) {
 				parts[i] = fmt.Sprintf("(BitVec.ofNat %d %d)", map[logic.Sort]int{logic.BV8: 8, logic.BV64: 64}[n.Sort], n.Value)
 			}
 		default:
-			var b strings.Builder
-			b.WriteString("(" + ops[n.Op])
-			for _, j := range n.Args {
-				b.WriteByte(' ')
-				b.WriteString(parts[j])
+			var args [3]string
+			for k, j := range n.Args {
+				args[k] = parts[j]
 			}
-			b.WriteByte(')')
-			parts[i] = b.String()
+			parts[i] = applyOp(s, n, args[:len(n.Args)])
 		}
 		budget -= len(parts[i])
 		if budget < 0 {
@@ -77,4 +74,10 @@ func renderTarget(s logic.Spec) (string, []string, error) {
 		return "", nil, logic.ErrLimit
 	}
 	return out.String(), parts, nil
+}
+
+// applyOp takes already rendered operands so congruence can substitute
+// a bound variable at exactly one position in the same application.
+func applyOp(_ logic.Spec, n logic.Node, args []string) string {
+	return "(" + ops[n.Op] + " " + strings.Join(args, " ") + ")"
 }
