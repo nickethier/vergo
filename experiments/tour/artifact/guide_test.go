@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+
+	"golang.org/x/net/html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -453,4 +455,117 @@ func TestGuideCacheStoresModel(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Answer != "made up `v9.9.9`" || strings.Contains(rows[0].Answer, "question") {
 		t.Fatalf("blocked reader %#v %v", rows, err)
 	}
+}
+
+func TestGuideMarkdownAndCitations(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{
+			name: "fenced block",
+			in:   "Before.\n```go\nreturn true\n```\nAfter.",
+			want: []string{"<pre><code>return true</code></pre>", "<p>Before.</p>", "<p>After.</p>"},
+		},
+		{
+			name: "inline code next to bold",
+			in:   "Use `Accept` and **fencing**.",
+			want: []string{"<code>Accept</code>", "<strong>fencing</strong>"},
+		},
+		{
+			name: "list",
+			in:   "- one\n- two",
+			want: []string{"<ul>", "<li>one</li>", "<li>two</li>", "</ul>"},
+		},
+		{
+			name: "unclosed fence",
+			in:   "```\nstill open",
+			want: []string{"<pre><code>still open</code></pre>"},
+		},
+		{
+			name: "markdown stop link",
+			in:   "See [stop 1](#stop-1).",
+			want: []string{`href="#stop-1"`, "[stop 1]"},
+		},
+		{
+			name: "parenthetical stop link",
+			in:   "See [stop 1 (#stop-1)].",
+			want: []string{`href="#stop-1"`, "[stop 1]"},
+		},
+	}
+	for _, tc := range cases {
+		got := renderGuideHTML(tc.in)
+		if err := guideHTMLWellFormed(got); err != nil {
+			t.Fatalf("%s: %v\n%s", tc.name, err, got)
+		}
+		doc, err := html.Parse(strings.NewReader("<div>" + got + "</div>"))
+		if err != nil {
+			t.Fatalf("%s parse: %v", tc.name, err)
+		}
+		if guideTreeHas(doc, "pre", "p") {
+			t.Fatalf("%s nested a paragraph inside a fence: %s", tc.name, got)
+		}
+		if strings.Contains(got, "<p><code></code></p>") || strings.Contains(got, "[stop 1 (#stop-1)]") || strings.Contains(got, "[stop 1](#stop-1)") {
+			t.Fatalf("%s left raw markup: %s", tc.name, got)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%s missing %q in %s", tc.name, want, got)
+			}
+		}
+	}
+}
+
+func guideTreeHas(n *html.Node, parent, child string) bool {
+	if n.Type == html.ElementNode && n.Data == parent {
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type == html.ElementNode && c.Data == child {
+				return true
+			}
+			if guideTreeHas(c, parent, child) {
+				return true
+			}
+		}
+		return false
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if guideTreeHas(c, parent, child) {
+			return true
+		}
+	}
+	return false
+}
+
+func guideHTMLWellFormed(fragment string) error {
+	stack := []string{}
+	for i := 0; i < len(fragment); {
+		if fragment[i] != '<' {
+			i++
+			continue
+		}
+		end := strings.IndexByte(fragment[i:], '>')
+		if end < 0 {
+			return fmt.Errorf("unclosed tag")
+		}
+		tag := fragment[i+1 : i+end]
+		i += end + 1
+		if strings.HasPrefix(tag, "/") {
+			name := strings.TrimSpace(tag[1:])
+			if len(stack) == 0 || stack[len(stack)-1] != name {
+				return fmt.Errorf("unexpected </%s>", name)
+			}
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		name := tag
+		if sp := strings.IndexAny(name, " \t"); sp >= 0 {
+			name = name[:sp]
+		}
+		stack = append(stack, name)
+	}
+	if len(stack) != 0 {
+		return fmt.Errorf("unclosed %s", stack[len(stack)-1])
+	}
+	return nil
 }

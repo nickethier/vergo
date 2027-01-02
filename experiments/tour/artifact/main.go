@@ -1598,9 +1598,14 @@ const pageHTML = `<!doctype html>
 <p class="row anchor" id="timeline">
 {{if gt .Step 0}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{sub .Step 1}}#timeline">Previous</a>{{end}}
 {{if lt .Step (sub (len .Trace.Steps) 1)}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{add .Step 1}}#timeline">Next</a>{{end}}
-<a class="btn secondary" href="/?res={{.Res}}&amp;step=12#timeline">Jump to step 12 (delayed write arrives)</a>
 </p>
-<p class="small">{{if ge .Step 12}}{{if and (eq .Res "bug") (not .RowsMatch)}}This step is the payoff: the delayed write arrived, and the buggy Go accepted it.{{else}}This step is the payoff: the delayed write arrived, and the original Go rejected it.{{end}}{{else}}Jump to step 12 to see whether the delayed write is accepted or rejected.{{end}}</p>
+{{if eq .Step 12}}
+<p class="small">{{if and (eq .Res "bug") (not .RowsMatch)}}Step 12: the delayed write arrived, and the buggy Go accepted it.{{else}}Step 12: the delayed write arrived, and the original Go rejected it.{{end}}</p>
+{{else if lt .Step 12}}
+<p class="small">Step {{.Step}}: {{stepLabel .Step}}. <a href="/?res={{.Res}}&amp;step=12#timeline">Go to step 12</a> to see whether the delayed write is accepted or rejected.</p>
+{{else}}
+<p class="small">Step {{.Step}}: {{stepLabel .Step}}.</p>
+{{end}}
 <button class="btn secondary replay" type="button" data-replay="timeline" aria-label="Replay message timeline">Replay message timeline</button>
 {{.Diagram}}
 <p class="phone-diagram">Step {{.Step}}: {{stepLabel .Step}}.</p>
