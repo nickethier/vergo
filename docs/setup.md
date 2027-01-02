@@ -8,11 +8,15 @@ You need Vergo v0.2.0 or newer. `vergo version` shows yours, and `go install git
 vergo setup
 ```
 
-By default it does three things. It lists both first, with the size and location of the download, and changes nothing until you answer yes.
+By default it does three things. It lists the planned changes first, with the size and location of the download, and changes nothing until you answer yes.
 
 1. **Installs Lean 4.22.0**, the version Vergo uses to prove rules. `vergo scan`, `vergo rules` and `vergo try` work without it.
-2. **Builds Vergo's proof library** with Lean, so that your first proof does not have to wait for it. This takes a minute or two, or longer if your module already has rules of many kinds.
+2. **Builds Vergo's proof library** for common loops and the rules it can analyze in the current module. This takes a minute or two, or longer if your module already has rules of many kinds.
 3. **Writes a skill for coding agents** into the module.
+
+In CI, run `vergo setup -yes -guide=false` inside each module after checking out its rules. Use the same build settings and user cache for verification. Run setup again after changing rules. It reuses unchanged parts. New rule types, alternative proof attempts and packages that setup could not load can still require additional parts during verification.
+
+Setup lists the selected module names. With `--json`, see `proof_library.modules` and, for a build, `proof_library.build_ns` (elapsed nanoseconds including cache lookups). Different variants may share a module name. Set `VERGO_LIBRARY_TRACE=1` for setup and verification to see the actual cache keys, hits, compilation times and save results on stderr. Keys depend on the Lean build, module name, source and compiled imports. Compilations can overlap, so their times do not add up to elapsed time. The per-rule Lean budget excludes library builds. Only reuse a cache you trust.
 
 With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](quint-messages.md). To install only Quint, in any directory, run:
 
@@ -26,7 +30,7 @@ vergo setup -quint -lean=false -guide=false
 | `-quint` | Also installs Quint 0.35.0. |
 | `-guide=false` | Leaves out the skill. Use this in CI. |
 | `-lean=false` | Leaves out Lean and the proof library. It still writes the skill and the section in `AGENTS.md` or `CLAUDE.md`. |
-| `-library=false` | Leaves out the proof library. The first proof that needs it builds it. Use this in CI. |
+| `-library=false` | Leaves out the proof library. The first proof that needs it builds it. |
 
 Running it again is safe. It does only what is still missing.
 

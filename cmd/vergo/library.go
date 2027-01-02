@@ -151,7 +151,7 @@ func moduleLibraries() libraries {
 			continue
 		}
 		root := interfaces.Functions[0]
-		contract, err := ruleContract(root, ruleRestrictions{}, p.JoinedTexts()...)
+		contract, err := ruleContract(root, initialRestrictions(p, root), p.JoinedTexts()...)
 		if err != nil {
 			continue
 		}
@@ -175,7 +175,9 @@ func mentionsRules(dir string) bool {
 			return nil
 		}
 		text, _ := os.ReadFile(path)
-		if found = bytes.Contains(text, []byte("func Rule")); found {
+		// A comment or whitespace can separate func and the name.
+		// Let the typed loader decide whether a candidate is a rule.
+		if found = bytes.Contains(text, []byte("Rule")); found {
 			return filepath.SkipAll
 		}
 		return nil

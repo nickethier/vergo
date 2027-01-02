@@ -96,7 +96,7 @@ A proof covers the rule, not the whole program. Do not say that code is "verifie
 - [Test a service against a Quint model](references/models.md), for a protocol, a queue or anything that must survive crashes and lost messages
 - [Contracts and proofs in Lean](references/lean.md), only for what a Go rule cannot say
 
-If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo scan`, `rules` and `try` and tests against Quint models still work. Only proofs need it, and `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`.
+If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo scan`, `rules` and `try` and tests against Quint models still work. Only proofs need it, and `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`. To warm the proof library in CI, run `vergo setup -yes -guide=false` inside the module with its current rules. Other variants build on demand. Inspect cache hits and compilation times with `VERGO_LIBRARY_TRACE=1`.
 
 ## Copy a working example
 

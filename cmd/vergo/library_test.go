@@ -82,7 +82,7 @@ func TestModuleLibraries(t *testing.T) {
 	if got := names(); got != nil {
 		t.Errorf("without a rule: %v", got)
 	}
-	writeSetupFile(t, "a_test.go", "package a\n\nfunc RuleClean(s string) bool { return len(Clean(s)) >= 0 }\n\nfunc RuleBits(n uint8) bool { return n&1 <= 1 }\n")
+	writeSetupFile(t, "a_test.go", "package a\n\nfunc /* selected */ RuleClean(s string) bool { return len(Clean(s)) >= 0 }\n\nfunc\tRuleBits(n uint8) bool { return n&1 <= 1 }\n")
 	got := moduleLibraries()
 	for _, want := range []*proofLibrary{loopNeeds{trim: true}.module(), bitsModule} {
 		if !slices.Contains(got, want) {
