@@ -279,7 +279,8 @@ theorem high_pair (l : List Int) (i j : Nat) : 18446744073709551616 ≤ high l �
     · omega
   · left; omega
 
-/-- Whether to look at whether lists of numbers grow, and at the sum of two counters in opposite directions. -/
+/-- Whether to look at whether lists of numbers grow, at the sum of two counters in
+opposite directions, and at comparisons that a function returned. -/
 initialize growing : IO.Ref Bool ← IO.mkRef false
 
 /-! ### Trying the code on examples -/
@@ -1113,7 +1114,7 @@ partial def addCondition (p h : Expr) : PlaceM Unit := do
     if t.isConstOf ``Bool then
       let v? := if b.isConstOf ``Bool.true then some true else if b.isConstOf ``Bool.false then some false else none
       if let some v := v? then modify fun s => { s with flags := s.flags.push (a, v, h) }
-      if let (some v, (``Decidable.decide, #[q, _])) := (v?, a.getAppFnArgs) then
+      if let (some v, (``Decidable.decide, #[q, _]), true) := (v?, a.getAppFnArgs, ← growing.get) then
         addCondition (if v then q else mkNot q) (← here (mkAppM (if v then ``of_decide_eq_true else ``of_decide_eq_false) #[h]))
       return
     if t.isAppOfArity ``List 1 then
@@ -1130,7 +1131,7 @@ partial def addCondition (p h : Expr) : PlaceM Unit := do
       if t.isConstOf ``Bool then
         if b.isConstOf ``Bool.true then
           let h ← here (mkAppM ``is_false #[h]); modify fun s => { s with flags := s.flags.push (a, false, h) }
-          if let (``Decidable.decide, #[q, _]) := a.getAppFnArgs then addCondition (mkNot q) (← here (mkAppM ``of_decide_eq_false #[h]))
+          if let ((``Decidable.decide, #[q, _]), true) := (a.getAppFnArgs, ← growing.get) then addCondition (mkNot q) (← here (mkAppM ``of_decide_eq_false #[h]))
         if b.isConstOf ``Bool.false then
           let h ← here (mkAppM ``is_true #[h]); modify fun s => { s with flags := s.flags.push (a, true, h) }
         return
@@ -2723,7 +2724,7 @@ def insideRule (g : MVarId) : MetaM Unit := g.withContext do
     let whole ← instantiateMVars (← mkAppM ``start #[proof])
     g.assign whole
 
-/-- `inside_rule grow` also looks at whether lists of numbers grow, and at opposite counters. -/
+/-- `inside_rule grow` also looks at what `growing` says. -/
 elab "inside_rule" grow:(&" grow")? : tactic => do
   let g ← getMainGoal
   growing.set grow.isSome

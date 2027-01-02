@@ -49,8 +49,11 @@ theorem ite_same {α : Type} {c : Prop} [Decidable c] {a b x : α} (h : c → a 
   by_cases q : c
   · rw [if_pos q, h q]
   · rw [if_neg q, k q]
-theorem back_ite {α : Type} {F : α → α} {c : Prop} [Decidable c] {a b a' b' : α} (h : a = F a') (k : b = F b') : ite c a b = F (ite c a' b') := by
-  split <;> assumption
+theorem back_ite {α γ : Type} {F : α → γ} {c : Prop} {d d' : Decidable c} {a b : γ} {a' b' : α} (h : a = F a') (k : b = F b') :
+    @ite γ c d a b = F (@ite α c d' a' b') := by
+  by_cases q : c
+  · rw [if_pos q, if_pos q, h]
+  · rw [if_neg q, if_neg q, k]
 /-! ### A loop that changes each byte -/
 
 theorem copy_start (g : Byte → Byte) (s : List Byte) : s = (s.take 0).map g ++ s.drop 0 := by simp
@@ -226,7 +229,7 @@ def aboutCalls : Array String := #[
   | exhausted => exact absurd h he",
   "theorem _root_.RuleTwins.bind_both {α β : Type} {r : Vergo.Run α} {k k' : α → β} {p e : β} (h : ∀ x, k x = k' x) : Vergo.Run.bind r k p e = Vergo.Run.bind r k' p e := by
   rw [funext h]",
-  "theorem _root_.RuleTwins.back_bind {α β : Type} {F : β → β} {r : Vergo.Run α} {k k' : α → β} {p e p' e' : β} (h : ∀ x, k x = F (k' x)) (hp : p = F p') (he : e = F e') :
+  "theorem _root_.RuleTwins.back_bind {α β γ : Type} {F : β → γ} {r : Vergo.Run α} {k : α → γ} {k' : α → β} {p e : γ} {p' e' : β} (h : ∀ x, k x = F (k' x)) (hp : p = F p') (he : e = F e') :
     Vergo.Run.bind r k p e = F (Vergo.Run.bind r k' p' e') := by
   cases r with
   | done x => exact h x
@@ -269,6 +272,10 @@ structure Env where
 
 structure Made where
   twins : Array Twin := #[]
+  /-- The functions that read the results of settled calls, and what they read. -/
+  reads : Array (Twin × Expr) := #[]
+  /-- The theorem for a function that only repeats one in `reads`. -/
+  copies : Array (Twin × Option Expr) := #[]
   count : Nat := 0
 
 abbrev TwinM := StateRefT Made MetaM
@@ -311,13 +318,14 @@ def chain (p q : Expr) : MetaM Expr := mkEqTrans p q
 
 /-- `e = back e'`, where the two only differ in the states that come next. -/
 partial def backed (back e e' : Expr) : MetaM Expr := do
-  let α ← inferType e
+  let α ← inferType e'
+  let γ ← inferType e
   match e.getAppFnArgs, e'.getAppFnArgs with
-  | (``ite, #[_, c, d, a, b]), (``ite, #[_, _, _, a', b']) =>
-    return mkAppN (mkConst ``back_ite) #[α, back, c, d, a, b, a', b', ← backed back a a', ← backed back b b']
+  | (``ite, #[_, c, d, a, b]), (``ite, #[_, _, d', a', b']) =>
+    return mkAppN (mkConst ``back_ite) #[α, γ, back, c, d, d', a, b, a', b', ← backed back a a', ← backed back b b']
   | (`Vergo.Run.bind, #[β, _, r, k, p, x]), (`Vergo.Run.bind, #[_, _, _, k', p', x']) =>
     let h ← withLocalDeclD `bound β fun v => do mkLambdaFVars #[v] (← backed back (k.beta #[v]) (k'.beta #[v]))
-    return mkAppN (mkConst `RuleTwins.back_bind) #[β, α, back, r, k, k', p, x, p', x', h, ← backed back p p', ← backed back x x']
+    return mkAppN (mkConst `RuleTwins.back_bind) #[β, α, γ, back, r, k, k', p, x, p', x', h, ← backed back p p', ← backed back x x']
   | _, _ => mkExpectedTypeHint (← mkEqRefl e) (← mkEq e (.app back e'))
 
 /-- The states that come next in `e`. -/
@@ -325,6 +333,29 @@ def nextIn (next : Name) (n : Nat) (e : Expr) : MetaM (Array (Array Expr)) := do
   let out ← IO.mkRef (#[] : Array (Array Expr))
   e.forEach fun x => do if x.isAppOfArity next n then out.modify (·.push x.getAppArgs)
   out.get
+
+/-- The arguments of `call` that are not global, and all arguments with the numbers of these in their place. -/
+def patternOf (env : Env) (call : Expr) : Array Expr × Array Expr := Id.run do
+  let mut zs : Array Expr := #[]
+  let mut pattern := #[]
+  for a in call.getAppArgs.pop do
+    let (body, wrap) := if a.isAppOfArity ``List.map 4 && env.maps.any (mkConst · == a.getArg! 2) then (a.appArg!, fun x => mkApp a.appFn! x) else (a, id)
+    if env.globals.contains body then pattern := pattern.push a; continue
+    let i := (zs.idxOf? body).getD zs.size
+    if i == zs.size then zs := zs.push body
+    pattern := pattern.push (wrap (.bvar i))
+  return (zs, pattern)
+
+/-- The calls in `e` with the functions that read their results. -/
+def readsOf (e : Expr) : MetaM (Array (Expr × Expr)) := do
+  let out ← IO.mkRef (#[] : Array (Expr × Expr))
+  e.forEach fun x => do
+    if x.isApp && x.appFn!.isConst && isCall x.appArg! then unless (← out.get).contains (x.appArg!, x.appFn!) do out.modify (·.push (x.appArg!, x.appFn!))
+  out.get
+
+/-- The type of what a function returns. -/
+def stepOf (n : Name) : MetaM Name := do
+  forallTelescope (← getConstInfo n).type fun _ r => return r.getAppFn.constName!
 
 mutual
 
@@ -350,6 +381,10 @@ partial def normal (env : Env) (e : Expr) (calls := true) : TwinM (Expr × Expr)
         if !new.isEmpty then break
         for c in group do
           if let some t ← twinOf env c then if ← isNew (thms ++ new) t then new := new.push t
+        -- Calls of a function that is twice in the model.
+        for (c, read) in ← readsOf e do
+          unless group.contains c && new.isEmpty do continue
+          if let some t ← copyOf env c read then if ← isNew (thms ++ new) t then new := new.push t
     if new.isEmpty then break
     thms := thms ++ new
   let (e', p) ← prune #[] e
@@ -360,17 +395,100 @@ partial def twinOf (env : Env) (call : Expr) : TwinM (Option Expr) := do
   let args := call.getAppArgs
   unless args.back! == env.budget do return none
   let old := call.getAppFn.constName!
-  let mut zs : Array Expr := #[]
-  let mut pattern := #[]
-  for a in args.pop do
-    let (body, wrap) := if a.isAppOfArity ``List.map 4 && env.maps.any (mkConst · == a.getArg! 2) then (a.appArg!, fun x => mkApp a.appFn! x) else (a, id)
-    if env.globals.contains body then pattern := pattern.push a; continue
-    let i := (zs.idxOf? body).getD zs.size
-    if i == zs.size then zs := zs.push body
-    pattern := pattern.push (wrap (.bvar i))
+  let (_, pattern) := patternOf env call
   let twin ← twinFor env old pattern
   let some thm := twin.thm | return none
   return some (mkAppN (mkConst thm) twin.ctx)
+
+/-- If another function with the same code ran before, a theorem that `read call` is what that one returns. -/
+partial def copyOf (env : Env) (call read : Expr) : TwinM (Option Expr) := do
+  let some twin ← settled? env call | return none
+  if let some (_, h) := (← get).copies.find? fun (t, _) => t.old == twin.old && t.args == twin.args then return h
+  let Step ← stepOf twin.old
+  let mut found := none
+  for (t, r) in (← get).reads do
+      if found.isNone && t.old != twin.old && t.args == twin.args then
+        let S ← stepOf t.old
+        let named (e : Expr) : Expr := e.replace fun
+          | .const n us => if Step.isPrefixOf n then some (.const (n.replacePrefix Step S) us) else none
+          | _ => none
+        if S != Step && named twin.step == t.step && named twin.entry == t.entry && (← ctorTypes (Step ++ `next)) == (← ctorTypes (S ++ `next)) &&
+          (← ctorTypes (Step ++ `done)) == (← ctorTypes (S ++ `done)) then found := some (t, r)
+  let result ← match found with
+    | none => modify fun s => { s with reads := s.reads.push (twin, read) }; pure none
+    | some (t, r) => return some (← makeCopy env twin read t r)
+  modify fun s => { s with copies := s.copies.push (twin, result) }
+  return result
+
+/-- What is known about a call that has no simpler one. -/
+partial def settled? (env : Env) (call : Expr) : TwinM (Option Twin) := do
+  let ns := call.getAppFn.constName!.getPrefix
+  unless (← getEnv).contains (ns ++ `run) do return none
+  let (_, pattern) := patternOf env call
+  let some t := (← get).twins.find? fun t => t.old == call.getAppFn.constName! && t.args == pattern | return none
+  return if t.thm.isNone then some t else none
+
+partial def makeCopy (env : Env) (twin : Twin) (read : Expr) (to : Twin) (read' : Expr) : TwinM Expr := do
+  let name ← modifyGet fun s => (Name.mkSimple s!"Twin{s.count}", { s with count := s.count + 1 })
+  let (ns, ns') := (twin.old.getPrefix, to.old.getPrefix)
+  let (Step, Step') := (← stepOf twin.old, ← stepOf to.old)
+  let fields ← ctorTypes (Step ++ `next)
+  let results ← ctorTypes (Step ++ `done)
+  let arg (s : String) (n : Nat) : String := "".intercalate ((List.range n).map fun i => s!" {s}{i}")
+  let (next, done) := (arg "s" fields.size, arg "r" results.size)
+  runText s!"def {name}.back : {Step} → {Step'}\n  | .next{next} => .next{next}\n  | .done{done} => .done{done}\n  | .invalid => .invalid\n  | .panic => .panic\n  | .exhausted => .exhausted"
+  let back := mkConst (name ++ `back)
+  let b := env.budget
+  let types ← arrowTypes twin.old
+  let n := twin.args.foldl (fun n a => max n a.looseBVarRange) 0
+  let mut zTypes := #[]
+  for i in [0:n] do
+    let some j := twin.args.findIdx? (· == .bvar i) | throwError "no type"
+    zTypes := zTypes.push types[j]!
+  withLocalDeclsDND (zTypes.mapIdx fun i t => (Name.mkSimple s!"z{i}", t)) fun zs => do
+  withLocalDeclsDND (fields.mapIdx fun i t => (Name.mkSimple s!"s{i}", t)) fun ss => do
+    let all (xs : Array Expr) (p : Expr) : MetaM Expr := mkForallFVars (env.ctx ++ zs ++ xs) p
+    let call (ns : Name) (t : Twin) (f : Name) (more : Nat) (fuel : Bool := false) : MetaM Expr := do
+      let args := t.args.map (·.instantiate zs)
+      let size := (← arrowTypes (ns ++ f)).size
+      return mkAppN (mkConst (ns ++ f)) (if fuel || size > args.size + more then args.push b else args)
+    for (f, xs) in #[(`entry, #[]), (`step, ss)] do
+      let (x, y) := (mkAppN (← call ns twin f xs.size) xs, mkAppN (← call ns' to f xs.size) xs)
+      let open_ (e : Expr) : MetaM Expr := return ((← getConstInfoDefn e.getAppFn.constName!).value.beta e.getAppArgs)
+      let h ← backed back (← open_ y) (← open_ x)
+      prove (name ++ f.appendAfter "_eq") (← all xs (← mkEq y (.app back x))) (← mkLambdaFVars (env.ctx ++ zs ++ xs) h)
+    let (r, r') := (← call ns twin `run (fields.size + 1), ← call ns' to `run (fields.size + 1))
+    let type ← withLocalDeclD `k (mkConst ``Nat) fun k => do
+      all #[k] (← mkForallFVars ss (← mkEq (mkAppN r' (#[k] ++ ss)) (.app back (mkAppN r (#[k] ++ ss)))))
+    let vars ← namesOf (env.ctx ++ zs)
+    let states ← namesOf ss
+    let unders := " ".intercalate (ss.toList.map fun _ => "_")
+    proveBy (name ++ `run_eq) type s!"  intro {vars} k
+  induction k with
+  | zero => intros; rfl
+  | succ k ih =>
+    intro {states}
+    have h := {name}.step_eq {vars} {states}
+    simp only [{ns}.run, {ns'}.run]
+    rw [h]
+    generalize {ns}.step {" ".intercalate (← (← call ns twin `step fields.size).getAppArgs.toList.mapM (nameOf ·))} {states} = v
+    cases v <;> first | rfl | exact ih {unders}"
+    let (i, i') := (← call ns twin `implementation 0 true, ← call ns' to `implementation 0 true)
+    let type ← all #[] (← mkEq (.app read i) (.app read' i'))
+    proveBy (name ++ `same) type s!"  intro {vars}
+  simp only [{ns}.implementation, {ns'}.implementation]
+  rw [{name}.entry_eq {vars}]
+  generalize {ns}.entry {" ".intercalate (← (← call ns twin `entry 0).getAppArgs.toList.mapM (nameOf ·))} = v
+  cases v with
+  | next{next} =>
+    show {read.constName!} ({ns}.run ..) = {read'.constName!} ({ns'}.run ..)
+    rw [{name}.run_eq {vars}]
+    generalize {ns}.run .. = v
+    cases v <;> rfl
+  | _ => rfl"
+  let h := mkAppN (mkConst (name ++ `same)) env.ctx
+  modify fun s => { s with copies := s.copies.push (twin, some h) }
+  return h
 
 partial def twinFor (env : Env) (old : Name) (pattern : Array Expr) : TwinM Twin := do
   if let some t := (← get).twins.find? fun t => t.old == old && t.args == pattern then return t
