@@ -1,0 +1,21 @@
+6ac4eaa99e672b31d166d276042df38d4076379713ac7d934da49ab4b793a39f  internal/certificate/check.go  certificate/check.go
+163d771e1c03a1aa65fc2902747dc5683de1575fd8d4d5d9d7141c310cb2fbfa  internal/certificate/extension.go  certificate/extension.go
+04882a27838eb9595a276a59fc6fc5cbfc2a695ef4ba2cbf52a3c17995688519  internal/certificate/kernel.go  certificate/kernel.go
+0f95dcfc4908a07aade4c5d4e1db259bc15d1c5b28ccb924bfc85afb8fab0553  internal/certificate/paths.go  certificate/paths.go
+cd750db3e8016168eb74acb96f4ccc46dd905f72c08487142f9cbad1175e1966  internal/certificate/format/extension.go  certificate/format/extension.go
+f2c43d6f3b00f75c6a072c9b23b81251f030c336abadefbb77179f682a15f994  internal/certificate/format/format.go  certificate/format/format.go
+655ee24c902205c611bd7fbae2a20ffeed26d31f6ca9a3b9863cf25442e141eb  internal/logic/canonical.go  logic/canonical.go
+43a8128d3531ff1be684c81b8fa306301c833ce6272a3203c2270411164f768d  internal/logic/closure.go  logic/closure.go
+9ba047ae8c6d95483a146cd91601be9373ea9e458f8fd2f71f78b8dbf355f16c  internal/logic/codec.go  logic/codec.go
+9b018b6c186a9a46d3039a31b110ef07fa18ac2394a8b916ac1b2c88af75732b  internal/logic/eval.go  logic/eval.go
+982eeefda252bb3b6419b1fac8673346ffabe1eafabc3061641a7bcb877acf09  internal/logic/extension.go  logic/extension.go
+d139d46635d39b376d5cd2b3af871a3cf16555bd280f51d604e4b6706ffb9887  internal/logic/logic.go  logic/logic.go
+d62d0724434f237709f58746d4ad5e292cde5db145298195fb2791760dce2c0c  internal/proofpath/path.go  proofpath/path.go
+e1baf8933e5800e10a1a7411743fbed62af45236f73e5cd343e173fc7eb197b1  internal/bitproof/blast.go  bitproof/blast.go
+6996889f4f724d5f3a1b0374662cf7c3d9fa68e19836224e3aa7bc708e34ff51  internal/bitproof/diagram.go  bitproof/diagram.go
+522af2f2075198accef6740105ce47d94dc588bbc90e585d1c5fcbec69c430b8  internal/bitproof/proof.go  bitproof/proof.go
+fa084166ccf17db0e9db929a0a46f53e659f39749c779d26fa5b8c7a6ce77f5e  internal/branch/branch.go  branch/branch.go
+de485332f9126cadc4f9794b43c2a7c7402c645d48bdea93320bf00c8a5bc153  examples/distributed/fenced/lease.go  fenced/lease.go
+5d2b6773d3e47c3ff65fb94a9bf79cc2ae173cbd072b56d6185223d6c724bea4  examples/distributed/fenced/kernel/kernel.go  fenced/kernel/kernel.go
+cc70fb423b6a80af1e427c4ef0de5532ae16c61f055ca18fb3794a76d7916af3  stop 3 Accept edit of examples/distributed/fenced/lease.go  fencedmiss/lease.go
+d65f2b3a7d5a7829f936802774d033c1cdeeb24a5a24a0cb4e3bb69c4fa4aa89  stop 3 Accept edit of examples/distributed/fenced/kernel/kernel.go  fencedmiss/kernel/kernel.go
