@@ -413,7 +413,7 @@ vergo TestErrorRules 81
 vergo TestEscapeRules 75
 vergo TestExportStandaloneRegression 22
 vergo TestFalseAddressRules 230
-vergo TestFalsePrefixRules 300
+vergo TestFalsePrefixRules 230
 vergo TestFalseRulesAreNotProved 32
 vergo TestFalseSchemeRules 500
 vergo TestFalseSeveralLoopRules 206
