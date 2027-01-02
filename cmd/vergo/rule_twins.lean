@@ -298,6 +298,7 @@ def define (name : Name) (value : Expr) : MetaM Unit := do
   addAndCompile (.defnDecl { name, levelParams := [], type := ← inferType value, value, hints := .regular 1, safety := .safe })
 
 def prove (name : Name) (type value : Expr) : MetaM Unit := do
+  if (← instantiateMVars value).hasFVar then throwError "{name} depends on a local variable"
   addDecl (.thmDecl { name, levelParams := [], type := ← instantiateMVars type, value := ← instantiateMVars value })
 
 /-- Prove `type` with the tactics in `text`. -/
@@ -854,7 +855,8 @@ where
 /-- Write the shorter model of the rule. If there is none, this only says so to the next proof. -/
 elab "twin_rule" : command => do
   let before ← get
-  try liftTermElabM twinRule
+  -- An error that Lean finds later would not get here, and would fail the whole proof.
+  try liftTermElabM (withOptions (Elab.async.set · false) twinRule)
   catch ex =>
     set before
     if (← getOptions).getBool `vergo.show_twins then throw ex
