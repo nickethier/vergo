@@ -14,10 +14,7 @@ import (
 // Lean only finds the libraries that the list of imports names. An extra one
 // makes a library wait for nothing.
 func TestLibraryImports(t *testing.T) {
-	roots := libraries{loopNeeds{}.module(), loopNeeds{true, true, true}.module(), bitsModule, numberModule, convertModule, durationModule, recursionModule(loopNeeds{}.module())}
-	for _, l := range textLibraries {
-		roots = append(roots, l.library)
-	}
+	roots := allLibraries()
 	line := regexp.MustCompile(`(?m)^import (Rule\w+)$`)
 	seen := 0
 	for _, l := range roots.all() {
@@ -35,7 +32,7 @@ func TestLibraryImports(t *testing.T) {
 		}
 		seen++
 	}
-	if seen != 33 {
+	if seen != 68 {
 		t.Errorf("%d libraries", seen)
 	}
 }
@@ -91,5 +88,29 @@ func TestModuleLibraries(t *testing.T) {
 	}
 	if !slices.Contains(names(), "RuleCase") {
 		t.Errorf("RuleCase is missing in %v", names())
+	}
+}
+
+// Different loop imports give a different cache key even when the Lean
+// source is identical. An identical import must have just one build lock.
+func TestAllLibraryVariants(t *testing.T) {
+	all := allLibraries().all()
+	for _, l := range (libraries{bitsModule, wordsModule, listsModule, productModule, readersModule, numberModule,
+		convertModule, durationModule, calendarModule, timeModule, floatWidths[0].module, floatWidths[1].module}) {
+		if !slices.Contains(all, l) {
+			t.Errorf("missing %s", l.name)
+		}
+	}
+	for _, fold := range []bool{false, true} {
+		for _, trim := range []bool{false, true} {
+			for _, sort := range []bool{false, true} {
+				loop := loopNeeds{fold, trim, sort}.module()
+				for _, l := range (libraries{loop, insideModule(loop), endsModule(loop), recursionModule(loop)}) {
+					if !slices.Contains(all, l) {
+						t.Errorf("missing %s for %v", l.name, loopNeeds{fold, trim, sort})
+					}
+				}
+			}
+		}
 	}
 }

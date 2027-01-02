@@ -49,14 +49,17 @@ var agentFiles = []string{"AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md"}
 
 // The tests replace these.
 var (
-	leanRelease            = lean.ReleaseFor
-	quintRelease           = release.For
-	gointRelease           = release.GointFor
-	setupStdin   io.Reader = os.Stdin
-	setupStderr  io.Writer = os.Stderr
-	// setupLibraries are what most rules with loops need, and what the rules of
-	// this module need.
-	setupLibraries = func() libraries { return append(libraries{loopNeeds{}.module()}, moduleLibraries()...) }
+	leanRelease              = lean.ReleaseFor
+	quintRelease             = release.For
+	gointRelease             = release.GointFor
+	setupStdin     io.Reader = os.Stdin
+	setupStderr    io.Writer = os.Stderr
+	setupLibraries           = func(full bool) libraries {
+		if full {
+			return allLibraries()
+		}
+		return append(libraries{loopNeeds{}.module()}, moduleLibraries()...)
+	}
 )
 
 type setupReport struct {
@@ -99,9 +102,9 @@ type setupGoint struct {
 	release release.Goint
 }
 
-// setupLibrary is Vergo's proof library, which Lean compiles once for each
-// version of Vergo.
+// setupLibrary describes the selected parts, including transitive imports.
 type setupLibrary struct {
+	libraryBuild
 	// Status is present, planned, built, failed or missing.
 	Status string `json:"status"`
 	Path   string `json:"path"`
@@ -109,6 +112,8 @@ type setupLibrary struct {
 	Modules []string `json:"modules"`
 	BuildNS int64    `json:"build_ns,omitempty"`
 
+	Full  bool `json:"full"`
+	Parts int  `json:"parts"`
 	parts libraries
 }
 
@@ -134,8 +139,12 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	withQuint := f.Bool("quint", false, "install Quint")
 	withGuide := f.Bool("guide", true, "write the skill for coding agents")
 	withLibrary := f.Bool("library", true, "build the proof library")
+	full := f.Bool("all-libraries", false, "prebuild all proof library variants")
 	if err := f.Parse(args); err != nil {
 		return nil, "", moduleError("invalid_arguments", err)
+	}
+	if *full && (!*withLean || !*withLibrary) {
+		return nil, "", moduleError("invalid_arguments", errors.New("-all-libraries requires Lean and the proof library"))
 	}
 	if f.NArg() != 0 || !*withLean && !*withQuint && !*withGuide {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["setup"]))
@@ -147,7 +156,10 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 			return nil, "", err
 		}
 		if *withLibrary {
-			report.Library = planLibrary(report.Lean)
+			report.Library = planLibrary(report.Lean, *full)
+			if *full && report.Library == nil {
+				return nil, "", moduleError("setup_failed", errors.New("no user cache directory for the proof library"))
+			}
 		}
 	}
 	if *withQuint {
@@ -192,7 +204,7 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	if !installLean && !installQuint && !installGoint && !buildLibrary && len(report.Files) == 0 {
 		return report, report.summary(), nil
 	}
-	if !yes && !installLean && !installQuint && !installGoint && len(report.Files) == 0 && (asJSON || !isTerminal(setupStdin)) {
+	if !yes && !*full && !installLean && !installQuint && !installGoint && len(report.Files) == 0 && (asJSON || !isTerminal(setupStdin)) {
 		// Everything else is in place, and vergo verify builds the library too, so
 		// this is no reason to fail.
 		report.Library.Status = "missing"
@@ -301,14 +313,15 @@ func (l *setupLean) install() error {
 
 // planLibrary finds out whether the library is there already. It is nil if there
 // is no place to keep one.
-func planLibrary(l *setupLean) *setupLibrary {
-	parts := setupLibraries()
+func planLibrary(l *setupLean, full bool) *setupLibrary {
+	parts := setupLibraries(full)
 	dir, err := check.CacheDir()
 	if err != nil || len(parts) == 0 {
 		return nil
 	}
-	out := &setupLibrary{Status: "planned", Path: dir, parts: parts}
+	out := &setupLibrary{Status: "planned", Path: dir, Full: full, parts: parts}
 	for _, part := range parts.all() {
+		out.Parts++
 		out.Modules = append(out.Modules, part.name)
 	}
 	slices.Sort(out.Modules)
@@ -319,11 +332,12 @@ func planLibrary(l *setupLean) *setupLibrary {
 	return out
 }
 
-// build compiles the library. A failure is no error, because vergo verify tries
-// again when a rule needs it.
+// Default setup lets verify retry a failed build. An explicit full build
+// must leave a usable cache for the next process.
 func (l *setupLibrary) build() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	build := libraryProgress.measure()
 	fmt.Fprintln(setupStderr, "Building the proof library")
 	shown := ""
 	show := func() {
@@ -346,11 +360,18 @@ func (l *setupLibrary) build() error {
 		case <-tick.C:
 			show()
 		case err := <-done:
+			l.libraryBuild = build()
+			if l.Full && err == nil && !l.parts.kept() {
+				err = errors.New("could not read back all proof library parts from the cache")
+			}
 			switch {
 			case ctx.Err() != nil:
 				return errors.New("stopped. The proof library is not finished, and vergo verify will build the rest")
 			case err != nil:
 				l.Status = "failed"
+				if l.Full {
+					return fmt.Errorf("build full proof library: %w", err)
+				}
 				fmt.Fprintf(setupStderr, "The proof library could not be built: %s\n", shorten(err.Error()))
 			default:
 				l.Status = "built"
@@ -679,9 +700,13 @@ func (r *setupReport) plan() string {
 		}
 	}
 	if l := r.Library; l != nil && l.Status == "planned" {
-		fmt.Fprint(&out, "\n  Build Vergo's proof library for common loops and the rules found here\n")
-		fmt.Fprintf(&out, "    Into      %s (about 70 MB)\n", l.Path)
-		fmt.Fprint(&out, "    This takes a minute or two.\n")
+		fmt.Fprintf(&out, "\n  Build Vergo's proof library with Lean (%d parts, reusing cached parts)\n", l.Parts)
+		fmt.Fprintf(&out, "    Into      %s\n", l.Path)
+		if l.Full {
+			fmt.Fprintln(&out, "    All variants can take many minutes to build.")
+		} else {
+			fmt.Fprintln(&out, "    Prepare common loop proofs and parts inferred from this module's rules.")
+		}
 	}
 	if q := r.Quint; q != nil && q.Status == "planned" {
 		fmt.Fprintf(&out, "\n  Install Quint %s, which Vergo uses to test Go code against a model\n", q.Version)
@@ -754,8 +779,15 @@ func (r *setupReport) doneLines() string {
 		}
 		if l.Status == "built" || l.Status == "present" {
 			out += "Prepared modules: " + strings.Join(l.Modules, ", ") + "\n"
-			out += "Other proof variants build on demand. To warm the cache in CI, run vergo setup -yes -guide=false inside the module after adding rules.\n"
+			if l.Full {
+				out += fmt.Sprintf("All %d proof library parts are cached.\n", l.Parts)
+			} else {
+				out += fmt.Sprintf("Selected %d proof library parts for common loops and this module. Other parts, including variants for text, sorting and floats, build on demand.\n", l.Parts)
+				out += "To warm every variant for CI, run vergo setup -yes -guide=false -all-libraries.\n"
+			}
 		}
+	} else if r.Lean != nil {
+		out += "Verification builds missing proof library parts on demand. To prebuild them, run vergo setup -yes -guide=false -all-libraries.\n"
 	}
 	if r.Quint != nil {
 		line("Quint", r.Quint.setupTool)

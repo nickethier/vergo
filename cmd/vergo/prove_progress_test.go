@@ -97,8 +97,8 @@ func TestLibraryProgress(t *testing.T) {
 	if got := libraryProgress.status(); got != "" {
 		t.Errorf("nothing is being compiled, got %q", got)
 	}
-	libraryProgress.compiling(1)
-	defer libraryProgress.compiling(-1)
+	libraryProgress.begin("Second")
+	defer libraryProgress.end()
 	first.finished.Store(true)
 
 	log := logProgress(t)

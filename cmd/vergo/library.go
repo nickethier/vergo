@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
@@ -93,9 +95,9 @@ func (l *proofLibrary) build(ctx context.Context) (check.Compiled, error) {
 		module := check.Module{Name: l.name, Source: l.source()}
 		var kept bool
 		if compiled, kept, err = check.Cached(module, imports); err == nil && !kept {
-			libraryProgress.compiling(1)
+			libraryProgress.begin(l.name)
 			compiled, err = check.CompileCached(ctx, module, imports)
-			libraryProgress.compiling(-1)
+			libraryProgress.end()
 		}
 	}
 	if err != nil && ctx.Err() != nil {
@@ -123,6 +125,22 @@ func (ls libraries) kept() bool {
 		compiled[l] = c
 	}
 	return true
+}
+
+// allLibraries covers the detailed proof imports for any module. The
+// transitive imports are part of a Lean cache key, so each combination
+// needs its own loop module and its own dependents.
+func allLibraries() libraries {
+	out := libraries{listsModule, productModule, readersModule, numberModule,
+		convertModule, durationModule, calendarModule, timeModule}
+	for _, l := range textLibraries {
+		out = append(out, l.library)
+	}
+	for i := range 8 {
+		loop := loopNeeds{fold: i&1 != 0, trim: i&2 != 0, sort: i&4 != 0}.module()
+		out = append(out, insideModule(loop), endsModule(loop), recursionModule(loop))
+	}
+	return out
 }
 
 // moduleLibraries are what the proofs of the rules in this module import. It
@@ -190,9 +208,12 @@ func mentionsRules(dir string) bool {
 var libraryProgress buildProgress
 
 type buildProgress struct {
-	mu     sync.Mutex
-	needed map[*proofLibrary]bool
-	active int // libraries that Lean is compiling
+	mu      sync.Mutex
+	needed  map[*proofLibrary]bool
+	active  int // libraries that Lean is compiling
+	started time.Time
+	elapsed time.Duration
+	misses  []string
 }
 
 func (p *buildProgress) need(ls libraries) {
@@ -206,10 +227,45 @@ func (p *buildProgress) need(ls libraries) {
 	}
 }
 
-func (p *buildProgress) compiling(n int) {
+func (p *buildProgress) begin(name string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.active += n
+	if p.active == 0 {
+		p.started = time.Now()
+	}
+	p.active++
+	p.misses = append(p.misses, name)
+}
+
+func (p *buildProgress) end() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.active--
+	if p.active == 0 {
+		p.elapsed += time.Since(p.started)
+	}
+}
+
+// libraryBuild measures wall time with at least one part compiling. Parts
+// can build concurrently with each other and with a different rule's proof.
+type libraryBuild struct {
+	Elapsed time.Duration `json:"compile_ns"`
+	Misses  []string      `json:"cache_misses,omitempty"`
+}
+
+// measure starts at a command boundary. Read the result after joining both
+// the speculative loop builds and any libraries requested by the proofs.
+func (p *buildProgress) measure() func() libraryBuild {
+	p.mu.Lock()
+	start, first := p.elapsed, len(p.misses)
+	p.mu.Unlock()
+	return func() libraryBuild {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		names := slices.Clone(p.misses[first:])
+		slices.Sort(names)
+		return libraryBuild{Elapsed: p.elapsed - start, Misses: names}
+	}
 }
 
 // status is empty while Lean compiles no library.
