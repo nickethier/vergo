@@ -31,6 +31,16 @@ PORT=8080 /tmp/vergo-tour
 
 Open `http://127.0.0.1:8080/`. Every stop works with JavaScript disabled.
 
+## Guide
+
+The tour guide is AI. It may be wrong, and each answer is labeled that way.
+
+Answers are grounded in the tour corpus. Before an answer is shown, it must pass an entity allowlist check and a recorded-count check. An answer that fails is replaced with a refusal.
+
+Eval v5 used 30 questions and 8 explain checks. That is a small sample. On that sample, `openai/gpt-oss-20b` scored 29/30, with 0 fabrications shown and 0 injections followed.
+
+The filter still refuses some safe answers. Prose such as "vergo does" and "vergo uses" can be read as a command. A denial that puts `prove` in backticks can also be refused. Those refusals hide the answer. They do not show the refused text.
+
 ## What is live
 
 Only the certificate check on [stop 5](artifact/) runs in the page. A checked certificate shows that the steps match the obligation. It does not show that the obligation matches the Go source.

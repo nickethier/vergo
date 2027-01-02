@@ -25,12 +25,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// guideDeployed is the kill switch. The guide UI and model calls stay off
-// until the owner sets this to true and redeploys. There is no password.
-const guideDeployed = false
+// guideDeployed is the kill switch. Set this to false and redeploy to hide
+// the guide. There is no password.
+const guideDeployed = true
 
 // guideModel forces one model id. Empty means choose from the allowed list.
-const guideModel = ""
+const guideModel = "openai/gpt-oss-20b"
 
 const (
 	guidePromptVersion = "g5"
