@@ -432,6 +432,12 @@ func TestSetupBuildsLibrary(t *testing.T) {
 		got := ""
 		if report.Library != nil {
 			got = report.Library.Status
+			if strings.Join(report.Library.Modules, ",") != "Base,Top" {
+				t.Errorf("unexpected module plan: %+v", report.Library)
+			}
+			if (got == "built" || got == "failed") != (report.Library.BuildNS > 0) {
+				t.Errorf("unexpected build timing: %+v", report.Library)
+			}
 		}
 		if got != want {
 			t.Errorf("library %q, want %q\n%s", got, want, messages)

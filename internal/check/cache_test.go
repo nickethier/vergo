@@ -113,3 +113,10 @@ func compileOrKeep(t *testing.T, m Module, imports ...Compiled) (Compiled, error
 	}
 	return c, err
 }
+
+func TestCacheLeanVersion(t *testing.T) {
+	m := Module{"Base", "def base := 42"}
+	if cacheName(m, nil, "Lean A") == cacheName(m, nil, "Lean B") {
+		t.Fatal("cache entry reused across Lean builds")
+	}
+}
