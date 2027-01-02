@@ -44,7 +44,7 @@ func TestMalformedCausalLog(t *testing.T) {
 		"cycle":          {{Node: "a", Seq: 1, Receive: "m", Send: "r"}, {Node: "b", Seq: 1, Send: "m", Receive: "r"}},
 		"backward":       {{Node: "a", Seq: 1, Receive: "m"}, {Node: "a", Seq: 2, Send: "m"}},
 	} {
-		r, err := executeMonitor(t, nil, log, MonitorConfig{})
+		r, err := executeMonitor(t, log, MonitorConfig{})
 		if err == nil || r.Status != StatusError {
 			t.Errorf("%s accepted: %+v", name, r)
 		}
@@ -53,7 +53,7 @@ func TestMalformedCausalLog(t *testing.T) {
 
 func TestMonitorRejectsAmbiguousSpec(t *testing.T) {
 	log := []CausalEvent{{Node: "a", Seq: 1, Event: Event{Tag: "Issue"}}}
-	_, err := executeMonitor(t, nil, log, MonitorConfig{Spec: "testdata/credits"})
+	_, err := executeMonitor(t, log, MonitorConfig{Spec: "testdata/credits"})
 	if err == nil || !strings.Contains(err.Error(), ".qnt") {
 		t.Fatalf("expected explicit .qnt requirement, got %v", err)
 	}
@@ -61,10 +61,11 @@ func TestMonitorRejectsAmbiguousSpec(t *testing.T) {
 
 func TestMonitorRequiresCompletedFold(t *testing.T) {
 	for _, raw := range []string{
-		"{}", `{"trace":[{"args":[]}]}`,
-		`{"trace":[{"args":[{"value":"prefixes"},{"kind":"int","value":2}]}]}`,
+		"", "{}", `{"vars":["prefixes"],"states":[{},{}]}`,
+		`{"vars":["prefixes"],"states":[{"prefixes":2},{"prefixes":"2"}]}`,
+		`{"vars":["prefixes","x"],"states":[{"prefixes":2,"x":1},{"prefixes":2,"x":1}]}`,
 	} {
-		if _, err := monitorCount(&quint.SimResult{Status: "simulated", RawJSON: []byte(raw)}, 2); err == nil {
+		if _, err := monitorCount(&quint.SimResult{Status: "simulated", Trace: []byte(raw)}, 2); err == nil {
 			t.Errorf("accepted %s", raw)
 		}
 	}
@@ -132,7 +133,6 @@ func checkWitness(t *testing.T, r Report, want []EventRef) {
 }
 
 func TestUnsafeInitialStateHasNoEventWitness(t *testing.T) {
-	requireRunner(t)
 	spec := filepath.Join(t.TempDir(), "unsafeInit.qnt")
 	const source = `module unsafeInit {
 		type State = int

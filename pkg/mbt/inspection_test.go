@@ -14,7 +14,6 @@ import (
 func TestCampaignInspection(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv(conformance.EnvArtifactDir, "")
-	t.Setenv("VERGO_QUINT_BIN", "must-not-run")
 	dir := t.TempDir()
 	t.Setenv(conformance.ReplayEnv, dir)
 	if err := os.WriteFile("spec.qnt", []byte("module counter {}"), 0600); err != nil {

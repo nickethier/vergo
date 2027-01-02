@@ -115,16 +115,6 @@ runs:
         path: ${{ steps.check.outputs.lean-dir }}
         key: vergo-lean-${{ steps.check.outputs.lean }}-${{ runner.os }}-${{ runner.arch }}
 
-    # Vergo checks the download against a fixed SHA-256.
-    - name: Install Quint
-      if: inputs.quint == 'true'
-      shell: bash
-      env:
-        VERGO: ${{ steps.check.outputs.bin }}/vergo
-      run: |
-        set -euo pipefail
-        "$VERGO" setup -yes -quint -lean=false -guide=false
-
     - name: Check the rules
       id: verify
       shell: bash
@@ -157,7 +147,11 @@ runs:
           echo "::warning title=Vergo::quint is true, but vergo.yaml has no check that uses a Quint model"
           exit 0
         fi
-        # A check with bmc_backend: apalache needs Java 21, which GitHub's runners have.
+        # A check with bmc_backend: apalache needs Quint, whose download Vergo compares
+        # with a fixed SHA-256, and Java 21, which GitHub's runners have.
+        if [ "$("$BIN/action" -needs-quint)" = true ]; then
+          "$BIN/vergo" setup -yes -quint -lean=false -guide=false
+        fi
         java="${JAVA_HOME_21_X64:-${JAVA_HOME_21_ARM64:-}}"
         if [ -z "${VERGO_JAVA_HOME:-}" ] && [ -n "$java" ]; then export VERGO_JAVA_HOME="$java"; fi
         report=$(mktemp "$RUNNER_TEMP/vergo-models.XXXXXX")

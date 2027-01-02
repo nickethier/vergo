@@ -17,8 +17,7 @@ The refund folder holds the fixed code. Its README shows the wrapping version
 and the input that breaks it. The deadline folder holds the buggy code.
 `vergo verify` fails until you change `r.Polls > 2` to `r.Polls >= 2`.
 
-Proofs need Lean. Model tests need Quint. `vergo setup` installs Lean.
-`vergo setup -quint -lean=false -guide=false` installs Quint.
+Proofs need Lean. Model tests need nothing else. `vergo setup` installs Lean.
 
 ## Rules and Lean contracts
 

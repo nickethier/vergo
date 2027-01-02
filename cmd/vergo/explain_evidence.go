@@ -29,6 +29,9 @@ func explainEvidence(root string, plan []plannedCheck, r verificationReport, loc
 		if c.Inputs.QuintVersion != "" {
 			fmt.Fprintf(&out, "  Quint %s\n", c.Inputs.QuintVersion)
 		}
+		if c.Inputs.GointVersion != "" {
+			fmt.Fprintf(&out, "  goint %s\n", c.Inputs.GointVersion)
+		}
 		if c.Engine == engineQuint {
 			var model quintReport
 			if json.Unmarshal(c.Report, &model) == nil && len(model.BMCObservations) == 0 {

@@ -7,7 +7,6 @@ import (
 
 // These tests run Quint once or twice each.
 func TestExplainUnsafeEvents(t *testing.T) {
-	requireQuint(t)
 	events := []CausalEvent{
 		{Node: "b", Seq: 1, Send: "m", Event: Event{Tag: "Issue"}},
 		{Node: "a", Seq: 1, Receive: "m", Event: Event{Tag: "Redeem"}},
@@ -41,7 +40,6 @@ The Redeem of node a makes safe in credits.qnt false. It is event 3 of 3. `
 }
 
 func TestExplainWrongEvents(t *testing.T) {
-	requireQuint(t)
 	for _, tc := range []struct{ name, spec, module, want string }{
 		{"monitor", "testdata/credits.qnt", "", "trace: credits.qnt does not accept the recorded event Isue: Name 'Isue' not found. Check the spelling, and that type Event has it"},
 		{"no monitor", counterSpec, "", "module counter in counter.qnt has to define safe"},
@@ -57,13 +55,12 @@ func TestExplainWrongEvents(t *testing.T) {
 	rec.Record(add(1, 1))
 	rec.Record(Event{Tag: "Add", Value: "one"})
 	_, err := Execute(t, rec, Config{Spec: counterSpec})
-	if err == nil || !strings.Contains(err.Error(), `counter.qnt does not accept the recorded event Add("one"): Couldn't unify`) {
+	if err == nil || !strings.Contains(err.Error(), `counter.qnt does not accept the recorded event Add("one"): this has the type str`) {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestExplainCallOrders(t *testing.T) {
-	requireQuint(t)
 	rec := NewRecorder()
 	rec.Record(add(1, 1))
 	first, second := rec.Begin(), rec.Begin()

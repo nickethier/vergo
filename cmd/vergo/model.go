@@ -114,22 +114,19 @@ func runModel(args []string, w io.Writer) error {
 	receipt["tier"], receipt["trust_boundary"] = tier, trust
 
 	err := func() error {
-		runner, err := quint.Resolve()
-		if err != nil {
-			return err
-		}
-		ver, err := runner.Version(ctx)
-		if err != nil {
-			return err
-		}
-		receipt["engine"] = "quint " + ver
+		engine := quint.Goint{}
+		receipt["engine"] = "goint " + quint.GointVersion
 		var bounded quint.BoundedChecker
 		if !sim {
-			var gointVersion string
-			if bounded, gointVersion, _, err = resolveBounded(backend, runner); err != nil {
+			var quintVersion string
+			var err error
+			if bounded, quintVersion, _, err = resolveBounded(backend); err != nil {
 				return err
 			}
-			receipt["backend"] = strings.TrimSpace(backend + " " + gointVersion)
+			receipt["backend"] = backend
+			if quintVersion != "" {
+				receipt["engine"] = "quint " + quintVersion
+			}
 		}
 		before, beforeFiles, err := quint.SpecClosureSHA256(*spec)
 		if err != nil {
@@ -137,7 +134,7 @@ func runModel(args []string, w io.Writer) error {
 		}
 		receipt["spec_sha256"] = before
 		receipt["spec_files_sha256"] = beforeFiles
-		if err := runner.Typecheck(ctx, *spec); err != nil {
+		if err := engine.Typecheck(ctx, *spec); err != nil {
 			return err
 		}
 		status := "error"
@@ -145,12 +142,12 @@ func runModel(args []string, w io.Writer) error {
 		var failure *quint.ModelFailure
 		if sim {
 			opts := quint.SimOpts{Spec: *spec, Main: *module, Invariant: *invariant, Samples: samples, MaxSteps: steps, Seed: seed, NameSteps: true}
-			result, err := runner.Simulate(ctx, opts)
+			result, err := engine.Simulate(ctx, opts)
 			if err != nil {
 				checkErr = err
 			} else {
 				failure = result.Failure
-				status, checkErr = checkModelGoals(ctx, runner, opts, result, goals, receipt, domain)
+				status, checkErr = checkModelGoals(ctx, opts, result, goals, receipt, domain)
 				if status == "simulated" && result.Longest == 0 {
 					status, checkErr = "vacuous_spec", errors.New(quint.NoSteps)
 				}
@@ -175,7 +172,7 @@ func runModel(args []string, w io.Writer) error {
 		}
 		receipt["status"] = status
 		if status == "refuted" {
-			saved, err := quint.SaveCounterexample(".", *spec, *module, *invariant, before, ver, failure)
+			saved, err := quint.SaveCounterexample(".", *spec, *module, *invariant, before, failure)
 			if err != nil {
 				return fmt.Errorf("Quint found an invariant violation but could not save the counterexample: %w", err)
 			}
@@ -213,12 +210,12 @@ func modelPassed(sim bool, invariant string, steps, samples int, seed any, goals
 	return text + "\n  This is a test of the model, not a proof, and it does not check Go code."
 }
 
-func checkModelGoals(ctx context.Context, runner *quint.Runner, opts quint.SimOpts, result *quint.SimResult, goals []string, receipt, domain map[string]any) (string, error) {
+func checkModelGoals(ctx context.Context, opts quint.SimOpts, result *quint.SimResult, goals []string, receipt, domain map[string]any) (string, error) {
 	domain["seed"] = result.Seed
 	if result.Status == "refuted" || len(goals) == 0 {
 		return result.Status, nil
 	}
-	results, err := runner.CheckObservations(ctx, opts.Spec, opts.Main, goals, opts.Samples, opts.MaxSteps, result.Seed)
+	results, err := quint.Goint{}.CheckObservations(ctx, opts.Spec, opts.Main, goals, opts.Samples, opts.MaxSteps, result.Seed)
 	if err != nil {
 		return "error", err
 	}

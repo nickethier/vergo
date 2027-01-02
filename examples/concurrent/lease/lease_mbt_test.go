@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/nickethier/vergo/examples/concurrent/lease"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
-	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 const (
@@ -120,16 +118,6 @@ func maps(m map[string]int64) map[string]int64 {
 	return out
 }
 
-func requireQuint(t *testing.T) {
-	t.Helper()
-	if _, err := quint.Resolve(); err != nil {
-		if got := os.Getenv("VERGO_REQUIRE_QUINT"); got == "1" {
-			t.Fatalf("Quint required: %v", err)
-		}
-		t.Skipf("Quint not available: %v", err)
-	}
-}
-
 func intVar(s itf.State, name string) int64 { return s.Vars[name].(*big.Int).Int64() }
 
 func anyState(tr *itf.Trace, pred func(itf.State) bool) bool {
@@ -159,7 +147,7 @@ func config(v lease.Variant) mbt.Config[state] {
 	return mbt.Config[state]{
 		Spec:           spec,
 		Invariant:      "safe",
-		Traces:         100,
+		Traces:         400,
 		MaxSteps:       30,
 		Seed:           "1",
 		RegressionsDir: "verify/regressions",
@@ -207,7 +195,6 @@ func TestLeaseMBT(t *testing.T) {
 }
 
 func TestLeaseNegativeControls(t *testing.T) {
-	requireQuint(t)
 	for name, v := range map[string]lease.Variant{
 		"unfenced write": lease.DefectUnfencedWrite,
 		"zombie renew":   lease.DefectZombieRenew,

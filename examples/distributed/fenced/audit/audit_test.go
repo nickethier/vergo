@@ -1,13 +1,9 @@
 package audit
 
 import (
-	"errors"
-	"os"
-	"os/exec"
 	"slices"
 	"testing"
 
-	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/trace"
 )
 
@@ -43,12 +39,6 @@ func TestCausalLinks(t *testing.T) {
 }
 
 func TestRecoveryMonitor(t *testing.T) {
-	if _, err := quint.Resolve(); err != nil {
-		if !errors.Is(err, exec.ErrNotFound) || os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
 	l := example(2, false)
 	cfg := l.Config()
 	cfg.Spec = "monitor.qnt"

@@ -171,7 +171,7 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 	cmd := exec.CommandContext(ctx, "go", append(args, cfg.Package)...)
 	cmd.Dir = root
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = mbtEnv(cfg, dir, req.Campaign)
+	cmd.Env = mbtEnv(cfg, dir)
 	operation := "replay"
 	if req.Campaign {
 		operation = "inspection"
@@ -200,15 +200,10 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 
 func exactTest(name string) string { return "^" + regexp.QuoteMeta(name) + "$" }
 
-// mbtEnv is the environment of a test that answers the request in dir. The
-// target decides whether a campaign requires Quint.
-func mbtEnv(cfg manifest.Target, dir string, campaign bool) []string {
+// mbtEnv is the environment of a test that answers the request in dir.
+func mbtEnv(cfg manifest.Target, dir string) []string {
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return (campaign && strings.HasPrefix(v, "VERGO_REQUIRE_QUINT=")) || strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
+		return strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
 	})
-	env = append(env, conformance.EnvTarget+"="+cfg.Name, conformance.ReplayEnv+"="+dir)
-	if campaign && cfg.QuintRequired() {
-		env = append(env, "VERGO_REQUIRE_QUINT=1")
-	}
-	return env
+	return append(env, conformance.EnvTarget+"="+cfg.Name, conformance.ReplayEnv+"="+dir)
 }

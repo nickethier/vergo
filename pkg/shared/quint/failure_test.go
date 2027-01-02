@@ -50,7 +50,7 @@ func TestModelFailure(t *testing.T) {
 	const seed = "18446744073709551615"
 	f := &ModelFailure{Mode: "sim", MaxSteps: 2, Samples: 6, Seed: seed, ITF: json.RawMessage(`{"#meta":{"format":"ITF","status":"violation"},"states":[{"n":{"#bigint":"18446744073709551615"}}]}`)}
 	save := func() (*Counterexample, error) {
-		return SaveCounterexample(root, "test's spec.qnt", "tiny", "safe", "abc", "0.35.0", f)
+		return SaveCounterexample(root, "test's spec.qnt", "tiny", "safe", "abc", f)
 	}
 	c, err := save()
 	if err != nil {

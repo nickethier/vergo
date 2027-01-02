@@ -31,9 +31,9 @@ func (r *Runner) CheckBMCObservation(ctx context.Context, opts BMCOpts, name str
 		return nil, errors.New("bounded observation requires a module, observation identifier and positive safety bound")
 	}
 	args := []string{"verify", "--backend=apalache", "--no-invariant", "--observation=" + name}
-	args = append(args, runFlags(opts.Main, "", 0, opts.MaxSteps, "")...)
+	args = append(args, verifyFlags(opts.Main, "", opts.MaxSteps)...)
 	op := fmt.Sprintf("Apalache observation %q", name)
-	out, err := r.runJSON(ctx, opts.Spec, op, args, "observed", "not observed", true)
+	out, err := r.runJSON(ctx, opts.Spec, op, args, "observed", "not observed")
 	if err != nil {
 		return nil, err
 	}

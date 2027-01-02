@@ -143,7 +143,6 @@ func TestTransferLinearizability(t *testing.T) {
 // TestTransferTraceNegativeControls shows real goroutine histories catching
 // defects that serial replay misses or reports only indirectly.
 func TestTransferTraceNegativeControls(t *testing.T) {
-	requireQuint(t)
 	for _, tc := range []struct {
 		name     string
 		defect   transfer.Defect

@@ -226,7 +226,7 @@ func (h *hunter) run(ctx context.Context, req conformance.ReplayRequest, limit t
 	}
 	cmd := exec.CommandContext(ctx, h.bin, "-test.run", exactTest(h.test), "-test.timeout", "0")
 	cmd.Dir, cmd.WaitDelay = h.pkgDir, 5*time.Second
-	cmd.Env = mbtEnv(h.cfg, dir, true)
+	cmd.Env = mbtEnv(h.cfg, dir)
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	if err := cmd.Start(); err != nil {

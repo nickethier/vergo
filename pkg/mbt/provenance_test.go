@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"os"
 	"strings"
 	"testing"
 
@@ -35,7 +34,6 @@ func TestSavedTraceIdentity(t *testing.T) {
 	// The plain go test path has no manifest selector. Identity still
 	// includes the test, projection, module, invariant and spec closure.
 	t.Setenv(conformance.EnvTarget, "")
-	t.Setenv("VERGO_QUINT_BIN", "missing")
 	artifacts := t.TempDir()
 	t.Setenv(conformance.EnvArtifactDir, artifacts)
 	report := mbt.Run(t, cfg)
@@ -97,12 +95,6 @@ func TestSavedTraceIdentity(t *testing.T) {
 }
 
 func TestHistoricalCasesCannotSatisfyDefaultGeneratedGate(t *testing.T) {
-	if _, err := quint.Resolve(); err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
 	dir := t.TempDir()
 	cfg := config(counter())
 	cfg.RegressionsDir = dir
@@ -130,7 +122,6 @@ func TestHistoricalCasesCannotSatisfyDefaultGeneratedGate(t *testing.T) {
 }
 
 func TestOfflineSavedSources(t *testing.T) {
-	t.Setenv("VERGO_QUINT_BIN", "missing")
 	artifacts := t.TempDir()
 	t.Setenv(conformance.EnvArtifactDir, artifacts)
 	cfg := config(counter())

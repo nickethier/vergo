@@ -9,12 +9,13 @@ import (
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 func TestQuintReceiptRequiresExactBounds(t *testing.T) {
 	p := plannedCheck{
 		target: manifest.Target{Mode: "both", MaxSteps: 10, BMCMaxSteps: 4, Samples: 30, Seed: "42", Invariant: "safe"},
-		check:  verificationCheck{Completed: true, Status: "checked_bounded", Inputs: &verificationInputs{QuintVersion: "0.35.0", GointVersion: "0.4.0", SpecSHA256: "abc"}},
+		check:  verificationCheck{Completed: true, Status: "checked_bounded", Inputs: &verificationInputs{GointVersion: "0.4.0", SpecSHA256: "abc"}},
 	}
 	for name, edit := range map[string]func(*quintReport){
 		"original":         nil,
@@ -30,7 +31,7 @@ func TestQuintReceiptRequiresExactBounds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := quintReport{
 				Domain: "quint_specification", Mode: "both", Status: "checked_bounded", Invariant: "safe",
-				Seed: "42", QuintVersion: "0.35.0", GointVersion: "0.4.0", SpecSHA256: "abc",
+				Seed: "42", GointVersion: "0.4.0", SpecSHA256: "abc",
 				Simulation: &quintSimulation{Status: "simulated", Samples: 30, MaxSteps: 10, Seed: "42"},
 				BMC:        &quintBMC{Status: "checked_bounded", Backend: "goint", MaxSteps: 4},
 			}
@@ -60,12 +61,12 @@ func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
 	files["events.log"], files["regs/x.itf.json"] = digest([]byte("event")), digest([]byte(savedCase))
 	p := plannedCheck{testDir: root,
 		target: manifest.Target{Package: ".", Tests: []string{"TestMonitor", "TestMBT"}},
-		check:  verificationCheck{Completed: true, Status: "conformance_passed", Inputs: &verificationInputs{QuintVersion: "0.35.0", Files: files}},
+		check:  verificationCheck{Completed: true, Status: "conformance_passed", Inputs: &verificationInputs{GointVersion: quint.GointVersion, Files: files}},
 	}
 	report := conformanceReport{
-		Domain: "go_conformance", TrustBoundary: conformanceTrustBoundary, Package: ".", Race: true, Tests: p.target.Tests, Status: "conformance_passed", QuintVersion: "0.35.0",
+		Domain: "go_conformance", TrustBoundary: conformanceTrustBoundary, Package: ".", Race: true, Tests: p.target.Tests, Status: "conformance_passed", GointVersion: quint.GointVersion,
 		Artifacts: []conformance.Artifact{
-			{Version: 1, Kind: "trace", Method: "causal_monitor", Module: "main", Nodes: 2, Test: "TestMonitor", Status: "conformance_passed", Spec: "main.qnt", SpecSHA256: sum, QuintVersion: "0.35.0", Ops: 2, Segments: 1, TraceFiles: map[string]string{"events.log": files["events.log"]}},
+			{Version: 1, Kind: "trace", Method: "causal_monitor", Module: "main", Nodes: 2, Test: "TestMonitor", Status: "conformance_passed", Spec: "main.qnt", SpecSHA256: sum, GointVersion: quint.GointVersion, Ops: 2, Segments: 1, TraceFiles: map[string]string{"events.log": files["events.log"]}},
 			{Version: 1, Kind: "mbt", Method: "mbt", SavedTraces: 1, UniqueTraces: 1, Test: "TestMBT", Status: "conformance_passed", TracesRun: 1, PassedTraces: 1,
 				TraceDirs: map[string][]string{"regs": {"x.itf.json"}}, TraceFiles: map[string]string{"regs/x.itf.json": files["regs/x.itf.json"]},
 				Coverage: []conformance.CoverageEntry{{Name: "retry", Scope: "saved", MinTraces: 1, ReachedTraces: 1, Passed: true}}},

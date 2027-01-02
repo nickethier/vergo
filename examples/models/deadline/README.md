@@ -25,7 +25,7 @@ the Go code. `vergo.yaml` checks the model, then the code against it.
 
 ## Run
 
-You need Quint, which `vergo setup -quint` installs. From this directory:
+From this directory:
 
 ```sh
 vergo verify

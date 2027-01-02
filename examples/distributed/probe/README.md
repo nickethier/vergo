@@ -13,17 +13,17 @@ go build -o ./vergo ./cmd/vergo
 ./vergo plan probe-protocol probe-conformance
 ./vergo verify probe-protocol probe-conformance
 ./vergo status probe-protocol probe-conformance --json --full
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/probe
+go test -race -count=1 ./examples/distributed/probe
 ```
 
-Use Quint 0.35.0 with its Rust evaluator. The simulation and conformance
+The simulation and conformance
 targets each use seed 42, 80 traces and a maximum of 36 steps. Simulation
 checks the invariant and requires witnesses of a response, a timeout, a
 late reply and an exact tie. The Go campaign separately checks generated
 coverage and a historical case. These are sampled model and conformance
 results. Neither establishes eventual delivery.
 
-The saved case and malformed packet checks also run without Quint.
+The saved case and malformed packet checks do not run the model.
 
 ```sh
 ./vergo replay -target probe-conformance examples/distributed/probe/verify/regressions/late.itf.json

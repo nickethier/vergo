@@ -76,7 +76,7 @@ module plain {
 
 ## Helper checks
 
-Run `VERGO_REQUIRE_QUINT=1 go test ./specs`. The small `kit.qnt` harness
+Run `go test ./specs`. The small `kit.qnt` harness
 requires a witness where the duplicate goes first. Its invariant checks
 packet identity and payload, plus concrete partition, crash and fencing
 cases. Check it to depth three with
@@ -111,8 +111,8 @@ the deadline may still have pending work. Use independent observations
 for submission, recovery with a pending deadline and completion after
 recovery. Check corresponding Go coverage separately when adapting to MBT.
 
-Run `VERGO_REQUIRE_QUINT=1 go test -count=1 -run TestBoundedResponse ./specs`
-for seeded Rust simulations and those three observations. To explore all
+Run `go test -count=1 -run TestBoundedResponse ./specs`
+for seeded simulations and those three observations. To explore all
 schedules through five steps, run from the repository root
 
 ```sh

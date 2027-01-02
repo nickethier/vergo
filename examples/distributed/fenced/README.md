@@ -20,12 +20,12 @@ writes that require exactly-once effects need their own request identity.
 
 ## Reproduce
 
-Use Go 1.26+, a race-capable toolchain, Lean from the repository's
-`lean-toolchain`, Quint 0.35.0 and goint 0.4.0. Run from the repository root.
+Use Go 1.26+, a race-capable toolchain, and Lean from the repository's
+`lean-toolchain`. Run from the repository root.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/fenced/...
+go test -race -count=1 ./examples/distributed/fenced/...
 targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress fenced-issuer fenced-recovery fenced-joint"
 ./vergo plan $targets
 ./vergo verify $targets
@@ -35,7 +35,7 @@ targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-pro
 
 The [manifest](../../../vergo.yaml) runs ten checks for these eight targets.
 Use the same binary for verification and status. To run just the saved
-cases without installing Quint, use
+cases, use
 `go test -run '^Test(Fenced|Resource|Joint)Regression$' ./examples/distributed/fenced`.
 
 ## What each check covers
@@ -113,9 +113,9 @@ cases without installing Quint, use
 
 ## Negative controls
 
-[Model controls](model_test.go) constrain Quint's choices in temporary
+[Model controls](model_test.go) constrain the model's choices in temporary
 copies of the protocol. Run them with
-`VERGO_REQUIRE_QUINT=1 go test -run '^TestFencedModel$' ./examples/distributed/fenced`.
+`go test -run '^TestFencedModel$' ./examples/distributed/fenced`.
 Each clean simulation must reach its specified outcome. The mutant must
 refute `safe` at the final delivery with the expected ITF state. These
 deterministic examples cover longer schedules than the bounded check.

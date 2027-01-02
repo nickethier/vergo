@@ -32,7 +32,7 @@ The tag is also the version of the [GitHub Action](github-action.md), which buil
 - The tag is a semantic version, and its commit is on main.
 - `go.mod` requires the library in version `vX.Y.Z`.
 - `pkg/vX.Y.Z` exists and is on the same commit.
-- Vergo CI and Vergo Nightly have passed on that commit. Vergo CI includes the `library` job, which tests the library on Go 1.25 and fails if it gets a requirement.
+- Vergo CI and Vergo Nightly have passed on that commit. Vergo CI includes the `library` job, which tests the library on Go 1.25 and fails if it gets another requirement than goint.
 - No issue with the label [`main-failure`](testing-and-ci.md#failures-on-main) is open. The hunt tries other functions every time, so a later run that passes does not settle what an earlier one found.
 
 ## Versions and Go releases

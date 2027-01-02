@@ -56,17 +56,10 @@ func hunt[S any](t *testing.T, cfg Config[S], dir string, req conformance.Hunt) 
 	if r.SpecSHA256, _, err = quint.SpecClosureSHA256(cfg.Spec); err != nil {
 		return r, err
 	}
-	runner, err := quint.Resolve()
-	if err != nil {
-		return r, err
-	}
-	if _, err := runner.Version(t.Context()); err != nil {
-		return r, err
-	}
 
 	start := time.Now()
 	ctx, cancel := context.WithDeadline(t.Context(), start.Add(req.Time))
-	// Quint works on the next batch while the code runs this one.
+	// goint works on the next batch while the code runs this one.
 	batches := make(chan batch)
 	finished := make(chan struct{})
 	defer func() { cancel(); <-finished }()
@@ -75,7 +68,7 @@ func hunt[S any](t *testing.T, cfg Config[S], dir string, req conformance.Hunt) 
 		defer close(batches)
 		for i := range int64(1 << 40) {
 			b := batch{dir: filepath.Join(dir, fmt.Sprint("batch-", i))}
-			b.gen, b.err = runner.GenerateMBT(ctx, quint.GenerateOpts{
+			b.gen, b.err = quint.Goint{}.GenerateMBT(ctx, quint.GenerateOpts{
 				Spec: cfg.Spec, Main: cfg.Module, Invariant: cfg.Invariant, OutDir: b.dir,
 				Traces: huntRuns(i), MaxSteps: huntSteps(plan.MaxSteps, req.Steps, i), Seed: fmt.Sprint(req.Seed + i),
 			})

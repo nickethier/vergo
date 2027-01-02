@@ -18,7 +18,7 @@ CI does not run on pull requests. It runs on main after each merge, every night 
    |---|---|
    | Documentation, website | Nothing more. For the website, also `go test ./cmd/vergo -run Site` |
    | Commands, reports | All tests of the packages you touched, and the tests in `cmd/vergo` that cover the command |
-   | Quint side | The tests of the packages you touched, with Quint and `VERGO_REQUIRE_QUINT=1` |
+   | Quint side | The tests of the packages you touched. For the bounded check, with Quint, Java 21 and `VERGO_REQUIRE_QUINT=1` |
    | Prover, proof libraries | The rule tests of that feature, with Lean, and `go run ./internal/rulebench -native -run REGEXP` for the benchmark rules it should affect |
    | Compiler, models, contracts | The conformance suite and rule tests of the feature, with Lean, and the tests of `internal/core`. Compare the [frozen models](#tier-4--live-stdlib-proofs--real-world-corpus). [Hunt](#hunt-for-wrong-models) in the folders of `internal/hunt/testdata` near the feature, and in about 20 functions of your own that combine it with copies of structs, closures and helpers |
    | `stdlib/` | `go build -o /tmp/vergo ./cmd/vergo && sh scripts/verify-stdlib.sh /tmp/vergo` |
@@ -125,7 +125,7 @@ The `vergo` command and the [library for model tests](quint-testing.md) in `pkg`
 
 Code that both modules need is in `pkg/shared`. Other modules can import it, because Go has no way to share it with the command only, but it is not for them.
 
-These tests need goint too. `.github/workflows/install-quint.sh` installs both. Some tests compare goint with Apalache, which needs Java 21. Before the first such run on a machine, run `quint verify` once by itself. It downloads Apalache, and two downloads at the same time break each other.
+Vergo runs models with goint, which is a library. Its version is in `pkg/go.mod` and, as a test checks, in `GointVersion` in `pkg/shared/quint/goint.go`. It comes from [a fork](https://github.com/nickethier/goint), whose `FORK.md` says how it differs from the original. Only Apalache needs Quint, which `.github/workflows/install-quint.sh` installs, and Java 21. Tests that compare it with goint leave that part out without them, or fail with `VERGO_REQUIRE_QUINT=1`. Before the first such run on a machine, run `quint verify` once by itself. It downloads Apalache, and two downloads at the same time break each other.
 
 A new test joins a shard automatically. The `core-complete` job then fails unless every test ran exactly once across the shards. `internal/citest/seconds.txt` holds rough durations that keep the shards even. Update it from the times in the CI log when one shard runs much longer than the others, and give a new test of a minute or more its own line. A test requires the lines to be sorted by name.
 

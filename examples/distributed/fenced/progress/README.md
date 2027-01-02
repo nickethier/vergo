@@ -14,10 +14,10 @@ to the actions in [the scheduler](handoff.qnt). Only grant decisions
 count. Expiration preserves B's remaining budget. Rotation lets A go first
 at most once. The mutant removes this restriction.
 
-Run from the repository root with Quint 0.35.0 available.
+Run from the repository root.
 
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v -run TestLeaseContention ./examples/distributed/fenced/progress
+go test -race -count=1 -v -run TestLeaseContention ./examples/distributed/fenced/progress
 ```
 
 The test requires witnesses for B waiting, A holding a lease, the final
@@ -34,10 +34,8 @@ Assuming fairness of a particular grant could hide the defect. The
 [experimental temporal diagnostic](../../../../docs/quint-reference.md)
 checks whether B eventually receives a grant. It issues no receipt.
 
-It needs goint 0.4.0 as well.
-
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v -run TestLeaseProgress ./examples/distributed/fenced/progress
+go test -race -count=1 -v -run TestLeaseProgress ./examples/distributed/fenced/progress
 ```
 
 Both searches visit five states. There is no violation for rotation.

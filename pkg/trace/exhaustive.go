@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/nickethier/vergo/pkg/shared/conformance"
-	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 var errEventBudget = errors.New("exhaustive monitor event literals exceed 1 MiB")
@@ -97,7 +96,7 @@ func exhaustiveSource(header string, items []string, orders [][]int) string {
 	return b.String()
 }
 
-func (g *causalGraph) exhaustive(ctx context.Context, runner *quint.Runner, dir string, items []string, r Report) (Report, error) {
+func (g *causalGraph) exhaustive(ctx context.Context, dir string, items []string, r Report) (Report, error) {
 	header, err := monitorHeader(dir, r.Spec, r.Module)
 	if err != nil {
 		return r, err
@@ -114,7 +113,7 @@ func (g *causalGraph) exhaustive(ctx context.Context, runner *quint.Runner, dir 
 		if len(src) > limits.MaxSourceBytes {
 			return r.incomplete("exhaustive monitor source exceeds 2 MiB"), nil
 		}
-		sim, err := runCheck(ctx, runner, dir, src, 1, r)
+		sim, err := runCheck(ctx, dir, src, 1, r)
 		if err != nil {
 			if ctx.Err() != nil {
 				return r.incomplete(ctx.Err().Error()), nil
@@ -151,7 +150,7 @@ func (g *causalGraph) exhaustive(ctx context.Context, runner *quint.Runner, dir 
 			if prefix > 0 && r.Orders > 1 {
 				note = fmt.Sprintf("The events can have happened in this order. It is number %d of those that Vergo tried, and the ones before it were safe.", r.Orders)
 			}
-			r.explainUnsafe(ctx, runner, dir, events, note)
+			r.explainUnsafe(ctx, dir, events, note)
 			return r, nil
 		}
 		r.Orders += len(batch)

@@ -45,10 +45,10 @@ targets:
 
 	// A receipt computed with the old default bound must not validate.
 	p := plannedCheck{target: manifest.Target{Mode: "bmc", BMCMaxSteps: 23, Invariant: "ok"}, check: verificationCheck{
-		Status: "checked_bounded", Completed: true, Inputs: &verificationInputs{QuintVersion: "0.35.0", GointVersion: "0.4.0", SpecSHA256: "a"},
+		Status: "checked_bounded", Completed: true, Inputs: &verificationInputs{GointVersion: "0.4.0", SpecSHA256: "a"},
 	}}
 	for _, n := range []int{5, 23} {
-		rep := quintReport{Domain: "quint_specification", Status: "checked_bounded", Mode: "bmc", Invariant: "ok", SpecSHA256: "a", QuintVersion: "0.35.0", GointVersion: "0.4.0", BMC: &quintBMC{Status: "checked_bounded", Backend: "goint", MaxSteps: n}}
+		rep := quintReport{Domain: "quint_specification", Status: "checked_bounded", Mode: "bmc", Invariant: "ok", SpecSHA256: "a", GointVersion: "0.4.0", BMC: &quintBMC{Status: "checked_bounded", Backend: "goint", MaxSteps: n}}
 		rep.TrustBoundary = quintTrustBoundary("bmc", &rep)
 		p.check.Report, _ = json.Marshal(rep)
 		if p.validQuintReport() != (n == 23) {
@@ -163,7 +163,7 @@ func TestCampaignWarnings(t *testing.T) {
 }
 
 func TestArtifactScopes(t *testing.T) {
-	a := conformance.Artifact{Version: 1, Kind: "mbt", Method: "mbt", Test: "TestG", Spec: "m.qnt", SpecSHA256: "sum", QuintVersion: "0.35.0", MaxSteps: 5, MaxSamples: 3, GeneratedTraces: 3, UniqueTraces: 2, PassedTraces: 3, TracesRun: 3, Seed: "1", Coverage: []conformance.CoverageEntry{{Name: "gate", MinTraces: 2, ReachedTraces: 3, Passed: true, Scope: "generated"}}}
+	a := conformance.Artifact{Version: 1, Kind: "mbt", Method: "mbt", Test: "TestG", Spec: "m.qnt", SpecSHA256: "sum", GointVersion: "0.4.0", MaxSteps: 5, MaxSamples: 3, GeneratedTraces: 3, UniqueTraces: 2, PassedTraces: 3, TracesRun: 3, Seed: "1", Coverage: []conformance.CoverageEntry{{Name: "gate", MinTraces: 2, ReachedTraces: 3, Passed: true, Scope: "generated"}}}
 	if !consistentArtifact(a) {
 		t.Fatal("rejected generated campaign")
 	}
