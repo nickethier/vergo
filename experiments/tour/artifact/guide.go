@@ -560,8 +560,9 @@ func guideAsk(stop string, d pageData) template.HTML {
 	}
 	b.WriteString(`<p class="guide-label">` + html.EscapeString(label) + `</p>`)
 	b.WriteString(`<form method="post" action="/guide">`)
-	b.WriteString(`<input type="hidden" name="stop" value="` + stop + `">`)
-	b.WriteString(guideStateFields(d.tourState))
+	state := d.tourState
+	state.Stop = pick(stop, "0", "1", "2", "3", "4", "5", "6")
+	b.WriteString(guideStateFields(state))
 	b.WriteString(`<label for="guide-q-` + stop + `">Ask about this stop</label>`)
 	b.WriteString(`<input id="guide-q-` + stop + `" name="q" maxlength="300" required>`)
 	b.WriteString(`<button class="btn" type="submit">Ask</button>`)
@@ -586,7 +587,9 @@ func guideExplain(id string, d pageData) template.HTML {
 	var b strings.Builder
 	b.WriteString(`<form method="post" action="/guide/explain" class="guide-explain">`)
 	b.WriteString(`<input type="hidden" name="id" value="` + html.EscapeString(id) + `">`)
-	b.WriteString(guideStateFields(d.tourState))
+	state := d.tourState
+	state.Stop = explainStop(id)
+	b.WriteString(guideStateFields(state))
 	b.WriteString(`<button class="btn secondary" type="submit">Explain this output</button></form>`)
 	if d.HasGuide && d.Guide.Kind == id {
 		b.WriteString(`<div class="guide"><p class="guide-label">` + html.EscapeString(guideLabelFor(d.Guide.Model)) + `</p>`)
@@ -633,10 +636,8 @@ func guideSuggestions(stop string) []string {
 
 func guideAskPost(w http.ResponseWriter, r *http.Request) {
 	loadGuide()
-	stop := r.FormValue("stop")
-	if stop < "0" || stop > "6" {
-		stop = "0"
-	}
+	state := parseTourState(r.FormValue)
+	stop := state.Stop
 	if !guideOn() {
 		http.Redirect(w, r, "/#stop-"+stop, http.StatusSeeOther)
 		return
@@ -656,7 +657,6 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 		} else {
 			model = picked
 			guideChosenModel = picked
-			state := parseTourState(r.FormValue)
 			selection := guideVisibleSelection(state)
 			key := guideCacheKey(normalizeQuestion(q), stop, selection, guideData.Hash, guidePromptVersion, guideFilterVersion, picked)
 			if cached, cachedModel, hit := cachedGuide(key); hit {
@@ -714,9 +714,10 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 	}
 	stop, output, ok := explainOutput(id, d)
 	if !guideOn() || !ok {
-		http.Redirect(w, r, "/#stop-"+stop, http.StatusSeeOther)
+		http.Redirect(w, r, "/#stop-"+state.Stop, http.StatusSeeOther)
 		return
 	}
+	state.Stop = stop
 	answer := "The guide could not answer just now."
 	model := ""
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
@@ -744,14 +745,14 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 			} else if id == "stop1-gotest" {
 				question += " This output is the wrapping return. The fixed return is a different version."
 			}
-			prompt := assembleGuidePrompt(question, stop, chunks, output, selection)
+			prompt := assembleGuidePrompt(question, state.Stop, chunks, output, selection)
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			text, err := callGuideModel(ctx, prompt)
 			cancel()
 			if err != nil || strings.TrimSpace(text) == "" {
 				log.Printf("guide model error status=explain")
-			} else if tok, ok := groundedToken(text, stop, output); !ok || guideCountMismatch(text, output) || verdictConflict(text) {
-				answer = guideRefusal + " [stop " + stop + "]"
+			} else if tok, ok := groundedToken(text, state.Stop, output); !ok || guideCountMismatch(text, output) || verdictConflict(text) {
+				answer = guideRefusal + " [stop " + state.Stop + "]"
 				saveBlockedGuide(picked, text)
 				if !ok {
 					log.Printf("guide refused ungrounded=1 token=%q", tok)
@@ -764,7 +765,7 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	saved := saveGuideAnswer(stop, renderGuideHTML(answer), output, id, model)
+	saved := saveGuideAnswer(state.Stop, renderGuideHTML(answer), output, id, model)
 	http.Redirect(w, r, guideReturn(r, saved, "explain-"+id), http.StatusSeeOther)
 }
 
@@ -807,7 +808,7 @@ func guideQuestion(r *http.Request) string {
 
 func guideStateFields(s tourState) string {
 	var b strings.Builder
-	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "stage", "step"} {
+	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "stage", "step", "stop"} {
 		b.WriteString(`<input type="hidden" name="` + key + `" value="` + html.EscapeString(s.query().Get(key)) + `">`)
 	}
 	return b.String()
@@ -1488,6 +1489,21 @@ func readBlockedGuide() ([]guideBlockedRow, error) {
 	return out, rows.Err()
 }
 
+func explainStop(id string) string {
+	switch id {
+	case "stop0-trace":
+		return "0"
+	case "stop1-gotest", "stop1-try":
+		return "1"
+	case "stop3-gotest", "stop3-proof", "stop3-lean":
+		return "3"
+	case "stop5-reject":
+		return "5"
+	default:
+		return "0"
+	}
+}
+
 func explainOutput(id string, d pageData) (string, string, bool) {
 	switch id {
 	case "stop0-trace":
@@ -1506,6 +1522,9 @@ func explainOutput(id string, d pageData) (string, string, bool) {
 		}
 		return "1", d.B.Refund.WrapTests.Stdout, true
 	case "stop1-try":
+		if d.Refund == "fixed" {
+			return "1", d.B.Refund.FixedVerify.Stdout, true
+		}
 		return "1", d.B.Refund.WrapTry.Stdout, true
 	case "stop3-gotest":
 		return "3", d.Proof.GoTest.Stdout, true

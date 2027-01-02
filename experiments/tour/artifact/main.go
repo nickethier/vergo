@@ -207,6 +207,7 @@ type tourState struct {
 	Acquire string
 	Fence   string
 	Edit    string
+	Stop    string
 }
 
 type pageData struct {
@@ -301,7 +302,7 @@ func main() {
 	mux.HandleFunc("POST /guide/explain", guideExplainPost)
 	mux.HandleFunc("GET /guide/models", guideModels)
 	mux.HandleFunc("GET /checker", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/?cert="+url.QueryEscape(r.URL.Query().Get("cert"))+"#checker-steps", http.StatusSeeOther)
+		http.Redirect(w, r, "/?cert="+url.QueryEscape(knownCert(r.URL.Query().Get("cert")))+"#checker-steps", http.StatusSeeOther)
 	})
 
 	port := os.Getenv("PORT")
@@ -994,6 +995,7 @@ func parseTourState(get func(string) string) tourState {
 		Acquire: pick(get("acquire"), "yes", "no"),
 		Fence:   pick(get("fence"), "on", "off"),
 		Edit:    pick(get("edit"), "orig", "miss"),
+		Stop:    pick(get("stop"), "0", "1", "2", "3", "4", "5", "6"),
 	}
 	steps := tour.Messages.Original.Steps
 	if s.Res == "bug" {
@@ -1038,6 +1040,7 @@ func (s tourState) query() url.Values {
 	q.Set("acquire", s.Acquire)
 	q.Set("fence", s.Fence)
 	q.Set("edit", s.Edit)
+	q.Set("stop", s.Stop)
 	return q
 }
 
@@ -1058,6 +1061,8 @@ func atoi(s string) int {
 	return n
 }
 
+// clampStep keeps a replay step inside the recorded range.
+// A step below 0 becomes 0. A step past the last recorded step becomes that last step.
 func clampStep(n, max int) int {
 	constrain.NoPanic()
 	if max < 0 {

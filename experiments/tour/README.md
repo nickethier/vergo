@@ -31,6 +31,8 @@ PORT=8080 /tmp/vergo-tour
 
 Open `http://127.0.0.1:8080/`. Every stop works with JavaScript disabled.
 
+A replay `step` below 0 is shown as step 0. A `step` past the last recorded step is shown as that last step.
+
 ## Guide
 
 The tour guide is AI. It may be wrong, and each answer is labeled that way.
