@@ -15,11 +15,21 @@ permissions:
 
 jobs:
   hunt:
-    name: hunt for wrong models (go 1.27.5)
+    name: ${{ matrix.name }} (go 1.27.5)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
+    # The functions of earlier hunts only grow in number. Add a part when one
+    # takes more than half of the time limit.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: hunt for wrong models
+          - { name: earlier hunts 1/3, part: 1, parts: 3 }
+          - { name: earlier hunts 2/3, part: 2, parts: 3 }
+          - { name: earlier hunts 3/3, part: 3, parts: 3 }
     concurrency:
-      group: hunt-${{ github.workflow }}-${{ github.ref }}
+      group: hunt-${{ github.workflow }}-${{ github.ref }}-${{ matrix.name }}
       cancel-in-progress: false
     env:
       GOTOOLCHAIN: local
@@ -51,14 +61,24 @@ jobs:
         run: sh .github/workflows/enable-386.sh
 
       - name: Build the hunt
-        id: build
         run: go build -o "$RUNNER_TEMP/hunt" ./internal/hunt
 
       - name: Compare the functions of earlier hunts
+        if: ${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
         run: |
           failed=0
+          i=0
           for dir in internal/hunt/testdata/*/; do
-            "$RUNNER_TEMP/hunt" -dir "$dir" > hunt.txt && continue
+            i=$((i + 1))
+            [ $((i % PARTS + 1)) -eq "$PART" ] || continue
+            start=$SECONDS
+            status=0
+            "$RUNNER_TEMP/hunt" -dir "$dir" > hunt.txt || status=$?
+            echo "$((SECONDS - start))s $dir"
+            [ "$status" -ne 0 ] || continue
             failed=1
             echo "::error::The hunt failed in $dir"
             grep -A3 ^WRONG hunt.txt || tail -20 hunt.txt
@@ -66,7 +86,7 @@ jobs:
           exit "$failed"
 
       - name: Compare new functions
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !matrix.part }}
         env:
           SEED: ${{ github.run_id }}000
         run: |
