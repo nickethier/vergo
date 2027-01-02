@@ -39,6 +39,18 @@ func Late() (deferred, body time.Time) {
 	return body, body
 }
 
+// Defers returns the times of an argument of defer, of the body, and of two
+// deferred calls, of which the second runs first.
+func Defers() (argument, body, last, first time.Time) {
+	defer func() { last = time.Now() }()
+	defer func(t time.Time) { argument, first = t, time.Now() }(time.Now())
+	body = time.Now()
+	return
+}
+
+// Later calls read after Go has evaluated t.
+func Later(read func() time.Time, t time.Time) (time.Time, time.Time) { return t, read() }
+
 type Clock interface{ Now() time.Time }
 type Service struct {
 	now func() time.Time
@@ -119,9 +131,39 @@ func RuleFalseHelperOrder(_ bool) bool {
 	a := time.Now().UnixNano()
 	return s.End >= a
 }
+func RuleFalseLiteralKeys(_ bool) bool {
+	l := []time.Time{1: time.Now(), 0: time.Now()}
+	return !l[1].Before(l[0])
+}
+func RuleFalseDeferOrder(_ bool) bool {
+	_, _, last, first := Defers()
+	return !first.Before(last)
+}
+func RuleFalseCallback(_ bool) bool {
+	t, read := Later(time.Now, time.Now())
+	return read.UnixNano() <= t.UnixNano()
+}
+func RuleFalseGoto(skip bool) bool {
+	var b time.Time
+	a := time.Now()
+	if skip {
+		goto last
+	}
+	b = time.Now()
+	goto end
+last:
+	b = time.Now()
+end:
+	return !a.Before(b)
+}
+func RuleFalseManyCalls(_ bool) bool {
+	a, b, c, d := Defers()
+	e, f, g, h := Defers()
+	return a.Equal(h) && b.Equal(g) && c.Equal(f) && d.Equal(e)
+}
 `
 
-func TestClockRules(t *testing.T) { proveRules(t, clockSource, clockTests, 21) }
+func TestClockRules(t *testing.T) { proveRules(t, clockSource, clockTests, 26) }
 
 // The premise is about calls of time.Now that one run can reach, in the order of a
 // run.
