@@ -14,20 +14,20 @@ import (
 func TestBoundedWitnessReceipt(t *testing.T) {
 	const state = `"vars":["x"],"states":[{"#meta":{"index":0},"x":{"#bigint":"0"}}]}`
 	t.Run("apalache", func(t *testing.T) {
-		checkWitnessReceipt(t, quint.BackendApalache, "", `{"#meta":{"format":"ITF","varTypes":{"x":"Int"}},`+state)
+		checkWitnessReceipt(t, quint.BackendApalache, "0.35.0", `{"#meta":{"format":"ITF","varTypes":{"x":"Int"}},`+state)
 	})
 	t.Run("goint", func(t *testing.T) {
-		checkWitnessReceipt(t, quint.BackendGoint, "0.4.0", `{"#meta":{"format":"ITF","format-description":"x","description":"Created by goint","source":"m.qnt","status":"observed"},`+state)
+		checkWitnessReceipt(t, quint.BackendGoint, "", `{"#meta":{"format":"ITF","format-description":"x","description":"Created by goint","source":"m.qnt","status":"observed"},`+state)
 	})
 }
 
-func checkWitnessReceipt(t *testing.T, backend, gointVersion, initial string) {
+func checkWitnessReceipt(t *testing.T, backend, quintVersion, initial string) {
 	root := t.TempDir()
 	path, sum, err := saveWitness(root, []byte(initial))
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &verificationInputs{QuintVersion: "0.35.0", GointVersion: gointVersion, SpecSHA256: "closure", Files: map[string]string{path: sum}}
+	in := &verificationInputs{QuintVersion: quintVersion, GointVersion: "0.4.0", SpecSHA256: "closure", Files: map[string]string{path: sum}}
 	p := plannedCheck{target: manifest.Target{Mode: "bmc", Module: "main", Invariant: "safe", BMCMaxSteps: 3, BMCBackend: backend, BMCObservations: []string{"start"}},
 		check: verificationCheck{Completed: true, Status: "checked_bounded", Inputs: in}}
 	for name, edit := range map[string]func(*boundedObservation){
@@ -101,7 +101,7 @@ targets:
 		t.Fatal(err, c.Error, string(c.Report))
 	}
 	w := r.BMCObservations[0]
-	if !w.Reached || w.Step == nil || *w.Step != 1 || w.MaxSteps != 2 || w.Backend != backend || r.BMC.Backend != backend || (r.GointVersion != "") != (backend == quint.BackendGoint) || r.Simulation.MaxSteps != 5 || r.BMC.MaxSteps != 2 {
+	if !w.Reached || w.Step == nil || *w.Step != 1 || w.MaxSteps != 2 || w.Backend != backend || r.BMC.Backend != backend || r.GointVersion != quint.GointVersion || (r.QuintVersion != "") != (backend == quint.BackendApalache) || r.Simulation.MaxSteps != 5 || r.BMC.MaxSteps != 2 {
 		t.Fatal(w, r)
 	}
 	for _, mode := range []checkMode{explainRecorded, readEvidence} {

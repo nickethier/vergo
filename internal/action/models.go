@@ -13,6 +13,7 @@ import (
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
+	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 const (
@@ -51,24 +52,25 @@ type modelCheck struct {
 func (c modelCheck) passed() bool { return c.ErrorCode == "" && c.Error == "" }
 
 // modelTargets lists the Quint checks in vergo.yaml, and the targets that they
-// need. A module without vergo.yaml has none.
-func modelTargets(root string) ([]string, error) {
+// need. apalache says whether one of them needs Quint, for Apalache. A module
+// without vergo.yaml has none.
+func modelTargets(root string) (ids []string, apalache bool, err error) {
 	f, err := manifest.Load(root)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", manifest.Filename, err)
+		return nil, false, fmt.Errorf("%s: %w", manifest.Filename, err)
 	}
-	var ids []string
 	for _, t := range f.Targets {
 		if t.Engine == quintEngine || t.Engine == goEngine {
 			ids = append(ids, t.Name)
 			ids = append(ids, t.LinkedTargets()...)
+			apalache = apalache || t.BMCBackend == quint.BackendApalache
 		}
 	}
 	slices.Sort(ids)
-	return slices.Compact(ids), nil
+	return slices.Compact(ids), apalache, nil
 }
 
 // readModels reads the result of the Quint checks.

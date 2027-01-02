@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -50,15 +49,6 @@ const modelTestSpec = `module tiny {
 }`
 
 func TestModelQuint(t *testing.T) {
-	runner, err := quint.Resolve()
-	if err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
-	requireBackend(t, quint.BackendGoint)
-	t.Setenv("VERGO_QUINT_BIN", runner.Bin)
 	t.Chdir(t.TempDir())
 	for _, tc := range []struct {
 		name, command, spec, invariant, observe, status, tier string
@@ -81,7 +71,7 @@ func TestModelQuint(t *testing.T) {
 			command, backend, _ := strings.Cut(tc.command, " ")
 			wantBackend := ""
 			if command == "verify" {
-				wantBackend = "goint 0.4.0"
+				wantBackend = quint.BackendGoint
 			}
 			if backend != "" {
 				requireBackend(t, quint.BackendApalache)
@@ -120,7 +110,7 @@ func TestModelQuint(t *testing.T) {
 			if (err != nil) != wantFailure || (got.Error != "") != wantFailure || got.Status != tc.status || got.Tier != tc.tier {
 				t.Fatalf("want %s/%s, got %s (run error: %v)", tc.status, tc.tier, &out, err)
 			}
-			if got.Version != 1 || got.Action != "model_"+command || !strings.HasPrefix(got.Engine, "quint ") || got.Backend != wantBackend || got.SHA != digest([]byte(tc.spec)) || got.Spec != spec || got.Module != "tiny" || got.Invariant != tc.invariant || !strings.Contains(got.TrustBoundary, "Go conformance") {
+			if got.Version != 1 || got.Action != "model_"+command || !strings.HasPrefix(got.Engine, map[bool]string{true: "quint ", false: "goint "}[wantBackend == quint.BackendApalache]) || got.Backend != wantBackend || got.SHA != digest([]byte(tc.spec)) || got.Spec != spec || got.Module != "tiny" || got.Invariant != tc.invariant || !strings.Contains(got.TrustBoundary, "Go conformance") {
 				t.Fatalf("incorrect receipt metadata: %s", &out)
 			}
 			wantDomain := map[string]any{"max_steps": float64(3)}
@@ -170,32 +160,8 @@ func TestModelObservationSeed(t *testing.T) {
 	if err := os.WriteFile(spec, []byte(modelTestSpec), 0600); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "quint")
-	const script = `#!/bin/sh
-case "$1" in
- --version) echo 0.35.0; exit 0;;
- typecheck) exit 0;;
-esac
-for arg; do
- case "$arg" in
-  --out=*) out=${arg#--out=};;
-  --seed=*) seed=${arg#--seed=};;
-  --observation=*) observe=yes;;
- esac
-done
-if [ "$observe" = yes ]; then
- [ "$seed" = 18446744073709551615 ] || exit 2
- echo '{"status":"observed"}' > "$out"
-else
- echo '{"status":"ok","seed":18446744073709551615}' > "$out"
-fi
-`
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("VERGO_QUINT_BIN", bin)
 	var buf bytes.Buffer
-	if err := runModel([]string{"sim", "-spec", spec, "-invariant", "good", "-observe", "first,second", "--json"}, &buf); err != nil {
+	if err := runModel([]string{"sim", "-spec", spec, "-invariant", "good", "-observe", "first,second", "-seed", "18446744073709551615", "--json"}, &buf); err != nil {
 		t.Fatal(err)
 	}
 	var receipt struct {
@@ -208,7 +174,6 @@ fi
 }
 
 func TestModelText(t *testing.T) {
-	requireQuint(t)
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("tiny.qnt", []byte(strings.Replace(modelTestSpec, "val first", "val number = x\n  val failing = Map(0 -> true, 1 -> true).get(x)\n  val first", 1)), 0o600); err != nil {
 		t.Fatal(err)
@@ -227,8 +192,7 @@ func TestModelText(t *testing.T) {
 	if out, err := model("bad"); out != "" || !strings.Contains(err, "1  step()  x = 1   <-- the invariant is false here") || !strings.Contains(err, "Run it again: vergo model sim") {
 		t.Error(out, err)
 	}
-	// Quint prints nothing about an error in the middle of a run.
-	if _, err := model("number"); !strings.Contains(err, "Expected boolean. Check that the invariant") {
+	if _, err := model("number"); !strings.Contains(err, "number must be true or false in every state: this has the type int") {
 		t.Error(err)
 	}
 	if _, err := model("failing"); !strings.Contains(err, "non-existing key") || !strings.Contains(err, "(tiny.qnt:8:") {
@@ -237,25 +201,11 @@ func TestModelText(t *testing.T) {
 }
 
 func TestModelRefutationWithoutWitness(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	const script = `#!/bin/sh
-case "$1" in
- --version) echo 0.35.0; exit 0;;
- typecheck) exit 0;;
-esac
-for arg; do
- case "$arg" in
-  --out=*) echo '{"status":"violation","seed":42}' > "${arg#--out=}";;
- esac
-done
-exit 1
-`
-	bin := filepath.Join(dir, "quint")
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+	t.Chdir(t.TempDir())
+	// A file takes the place of the folder for counterexamples.
+	if err := os.WriteFile(".vergo", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("VERGO_QUINT_BIN", bin)
 	if err := os.WriteFile("tiny.qnt", []byte(modelTestSpec), 0600); err != nil {
 		t.Fatal(err)
 	}

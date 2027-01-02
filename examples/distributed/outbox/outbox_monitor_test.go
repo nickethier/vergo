@@ -1,13 +1,11 @@
 package outbox
 
 import (
-	"os"
 	"strconv"
 	"testing"
 	"testing/synctest"
 
 	"github.com/nickethier/vergo/examples/concurrent/transfer"
-	"github.com/nickethier/vergo/pkg/shared/quint"
 	"github.com/nickethier/vergo/pkg/simnet"
 	"github.com/nickethier/vergo/pkg/trace"
 )
@@ -111,12 +109,6 @@ func TestOutboxMonitor(t *testing.T) {
 }
 
 func TestOutboxMonitorNegativeControls(t *testing.T) {
-	if _, err := quint.Resolve(); err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
 	for _, defect := range []Defect{DoubleApply, MissingSync} {
 		report, err := trace.ExecuteMonitor(t, history(t, defect), monitor)
 		if err != nil || report.Status != trace.StatusRefuted {

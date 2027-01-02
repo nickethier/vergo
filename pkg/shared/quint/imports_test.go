@@ -112,9 +112,8 @@ func TestClosureTracksInstanceThroughAlias(t *testing.T) {
 }
 
 func TestImportFieldsSimulation(t *testing.T) {
-	r, ctx := integrationRunner(t)
 	spec, _ := fieldsFixture(t)
-	got, err := r.Simulate(ctx, SimOpts{Spec: spec, Main: "fields", Invariant: "ok", Samples: 2, MaxSteps: 3, Seed: "1"})
+	got, err := Goint{}.Simulate(t.Context(), SimOpts{Spec: spec, Main: "fields", Invariant: "ok", Samples: 2, MaxSteps: 3, Seed: "1"})
 	if err != nil || got.Status != "simulated" {
 		t.Fatalf("fields simulation = %+v, %v", got, err)
 	}

@@ -8,7 +8,6 @@ import (
 )
 
 func TestQuintFromFieldReceipt(t *testing.T) {
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "shared/address.qnt", `module address { pure val source = "a" }`)
 	writeModuleFile(t, root, "spec/wire.qnt", `module wire {

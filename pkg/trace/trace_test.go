@@ -1,12 +1,9 @@
 package trace
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
-	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
@@ -58,18 +55,6 @@ func (c *racyCounter) Add(n int) int {
 	return c.v
 }
 
-func requireQuint(t *testing.T) *quint.Runner {
-	t.Helper()
-	runner, err := quint.Resolve()
-	if err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || !errors.Is(err, exec.ErrNotFound) {
-			t.Fatalf("Quint unavailable: %v", err)
-		}
-		t.Skipf("Quint unavailable: %v", err)
-	}
-	return runner
-}
-
 func TestSegmentOpsCutsAtQuiescentPoints(t *testing.T) {
 	ops := []Op{
 		{ID: 5, Invoke: 8, Return: 9},
@@ -114,7 +99,7 @@ func TestExecuteFailsClosedOnExcessOverlap(t *testing.T) {
 	for _, end := range ends {
 		end(add(1, 1))
 	}
-	report, err := execute(t, nil, rec, Config{Spec: counterSpec, MaxOverlap: 3})
+	report, err := execute(t, rec, Config{Spec: counterSpec, MaxOverlap: 3})
 	if err == nil || !strings.Contains(err.Error(), "MaxOverlap 3") {
 		t.Fatalf("err = %v, want MaxOverlap diagnostic", err)
 	}
@@ -124,7 +109,7 @@ func TestExecuteFailsClosedOnExcessOverlap(t *testing.T) {
 }
 
 func TestExecuteRejectsEmptyTraceUnlessAllowed(t *testing.T) {
-	if _, err := execute(t, nil, NewRecorder(), Config{Spec: counterSpec}); err == nil {
+	if _, err := execute(t, NewRecorder(), Config{Spec: counterSpec}); err == nil {
 		t.Fatal("empty trace accepted")
 	}
 }
@@ -274,7 +259,6 @@ func runRounds(rec *Recorder, add func(n int) int, rounds, workers, perWorker in
 }
 
 func TestCleanCounterIsLinearizable(t *testing.T) {
-	requireQuint(t)
 	dir := t.TempDir()
 	t.Setenv(conformance.EnvArtifactDir, dir)
 
@@ -294,13 +278,12 @@ func TestCleanCounterIsLinearizable(t *testing.T) {
 	if a.Method != MethodLinearizability || a.Module != "counter" || a.Nodes != 0 || a.MaxOverlap < 1 || a.MaxOverlap != report.MaxObservedOverlap {
 		t.Fatalf("linearizability evidence: %+v", a)
 	}
-	if a.Kind != "trace" || a.Status != StatusPassed || a.Ops != 48 || a.Segments != report.Segments || a.SpecSHA256 == "" || a.QuintVersion == "" {
+	if a.Kind != "trace" || a.Status != StatusPassed || a.Ops != 48 || a.Segments != report.Segments || a.SpecSHA256 == "" || a.GointVersion == "" {
 		t.Fatalf("artifact = %+v", a)
 	}
 }
 
 func TestLockGapLostUpdateIsRefuted(t *testing.T) {
-	requireQuint(t)
 	var arrived sync.WaitGroup
 	arrived.Add(2)
 	barrier := func() {
@@ -327,7 +310,6 @@ func TestLockGapLostUpdateIsRefuted(t *testing.T) {
 }
 
 func TestHangingCallIsRefuted(t *testing.T) {
-	requireQuint(t)
 	rec := NewRecorder()
 	var c counter
 	rec.Do(func() Event { return add(1, c.Add(1)) })
@@ -353,14 +335,13 @@ func TestUnfinishedBeginFailsClosed(t *testing.T) {
 	if rec.Open() != 1 {
 		t.Fatalf("Open() = %d, want 1", rec.Open())
 	}
-	_, err := execute(t, nil, rec, Config{Spec: counterSpec})
+	_, err := execute(t, rec, Config{Spec: counterSpec})
 	if err == nil || !strings.Contains(err.Error(), "unfinished Begin") {
 		t.Fatalf("expected unfinished Begin error, got %v", err)
 	}
 }
 
 func TestExecuteDetectsInconsistentTotals(t *testing.T) {
-	requireQuint(t)
 	rec := NewRecorder()
 	rec.Record(add(1, 1))
 	rec.Record(add(1, 5))
@@ -371,34 +352,32 @@ func TestExecuteDetectsInconsistentTotals(t *testing.T) {
 }
 
 func TestLinearizabilityRequiresCompleteSearch(t *testing.T) {
-	const config = `{"kind":"app","opcode":"Rec","args":[
-		{"kind":"str","value":"st"},{"kind":"int","value":1},
-		{"kind":"str","value":"done"},{"kind":"app","opcode":"Set","args":[]}
-	]}`
-	const complete = `{"trace":[{},{"kind":"app","opcode":"Rec","args":[
-		{"kind":"str","value":"segment"},{"kind":"int","value":1},
-		{"kind":"str","value":"linearized"},{"kind":"int","value":0},
-		{"kind":"str","value":"configs"},{"kind":"app","opcode":"Set","args":[` + config + `]}
-	]}]}`
+	const config = `{"st":{"#bigint":"1"},"done":{"#set":[]}}`
+	const initial = `{"segment":{"#bigint":"0"},"linearized":{"#bigint":"0"},"configs":{"#set":[]}},`
+	const complete = `{"vars":["segment","linearized","configs"],"states":[` + initial + `
+		{"segment":{"#bigint":"1"},"linearized":{"#bigint":"0"},"configs":{"#set":[` + config + `]}}]}`
+	last := func(from, to string) string {
+		i := strings.LastIndex(complete, from)
+		return complete[:i] + to + complete[i+len(from):]
+	}
 	check := func(raw string) error {
-		return checkCompletion(&quint.SimResult{Status: "simulated", RawJSON: []byte(raw)}, 1, 1)
+		return checkCompletion(&quint.SimResult{Status: "simulated", Trace: []byte(raw)}, 1, 1)
 	}
 	if err := check(complete); err != nil {
 		t.Fatal(err)
 	}
 	for name, raw := range map[string]string{
 		"missing trace":    `{}`,
-		"short trace":      strings.Replace(complete, `{},`, "", 1),
-		"unfinished":       strings.Replace(complete, `"value":1`, `"value":0`, 1),
-		"partial":          strings.Replace(complete, `"value":0`, `"value":1`, 1),
-		"duplicate name":   strings.Replace(complete, "linearized", "segment", 1),
-		"empty frontier":   strings.Replace(complete, config, "", 1),
-		"malformed config": strings.Replace(complete, config, "null", 1),
-		"missing state":    strings.Replace(complete, `{"kind":"str","value":"st"},{"kind":"int","value":1}`, `{"kind":"str","value":"st"},null`, 1),
-		"missing set args": strings.Replace(complete, `,"args":[]`, "", 1),
-		"extra key":        strings.Replace(complete, `{"kind":"str","value":"done"}`, `{"kind":"str","value":"extra"},{},{"kind":"str","value":"done"}`, 1),
-		"uncollapsed":      strings.Replace(complete, "[]", "[{}]", 1),
-		"wrong frontier":   strings.Replace(complete, "Set", "List", 1),
+		"short trace":      strings.Replace(complete, initial, "", 1),
+		"unfinished":       last(`"segment":{"#bigint":"1"}`, `"segment":{"#bigint":"0"}`),
+		"partial":          last(`"linearized":{"#bigint":"0"}`, `"linearized":{"#bigint":"1"}`),
+		"missing variable": last(`"linearized":{"#bigint":"0"},`, ""),
+		"empty frontier":   last(config, ""),
+		"malformed config": last(config, `"x"`),
+		"missing state":    last(`"st":{"#bigint":"1"},`, ""),
+		"extra key":        last(`"st"`, `"extra":1,"st"`),
+		"uncollapsed":      last(`"done":{"#set":[]}`, `"done":{"#set":[1]}`),
+		"wrong frontier":   last(`{"#set":[`+config+`]}`, `[`+config+`]`),
 	} {
 		if err := check(raw); err == nil {
 			t.Errorf("accepted %s", name)

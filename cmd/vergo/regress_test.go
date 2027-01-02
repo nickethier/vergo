@@ -69,7 +69,6 @@ targets:
 			t.Fatal(r, err)
 		}
 	}
-	t.Setenv("VERGO_REQUIRE_QUINT", "")
 	if _, msg, err := verifyModule(root, nil, false, nil); err != nil || !strings.Contains(msg, "tried 1 saved sequence, and none from the model") {
 		t.Fatal(msg, err)
 	}
@@ -121,7 +120,7 @@ func TestRegressSymlink(t *testing.T) {
 }
 
 func TestExhaustiveEvidence(t *testing.T) {
-	a := conformance.Artifact{Version: 1, Kind: "trace", Method: "causal_exhaustive", Module: "credit", Spec: "credit.qnt", SpecSHA256: "sum", QuintVersion: "0.35.0", Nodes: 2, Ops: 2, Segments: 1, Orders: 2, MaxOrders: 2, Exhausted: true, CausalSHA256: digest([]byte("graph"))}
+	a := conformance.Artifact{Version: 1, Kind: "trace", Method: "causal_exhaustive", Module: "credit", Spec: "credit.qnt", SpecSHA256: "sum", GointVersion: "0.4.0", Nodes: 2, Ops: 2, Segments: 1, Orders: 2, MaxOrders: 2, Exhausted: true, CausalSHA256: digest([]byte("graph"))}
 	limits := conformance.ExhaustiveLimits()
 	a.CausalLimits = &limits
 	if !consistentArtifact(a) {

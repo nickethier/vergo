@@ -15,29 +15,17 @@ import (
 	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
-func issuerRunner(t *testing.T) *quint.Runner {
-	t.Helper()
-	r, err := quint.Resolve()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) && os.Getenv("VERGO_REQUIRE_QUINT") != "1" && os.Getenv("VERGO_QUINT_BIN") == "" {
-			t.Skip(err)
-		}
-		t.Fatal(err)
-	}
-	return r
-}
-
 // boundedCheckers returns both engines for bounded checks. They share no code
 // but the model, so each test expects the same answer of them.
-func boundedCheckers(t *testing.T, r *quint.Runner) map[string]quint.BoundedChecker {
+func boundedCheckers(t *testing.T) map[string]quint.BoundedChecker {
 	t.Helper()
-	checkers := map[string]quint.BoundedChecker{}
-	g, err := quint.ResolveGoint()
-	switch {
-	case err == nil:
-		checkers[quint.BackendGoint] = g
-	case !errors.Is(err, exec.ErrNotFound) || os.Getenv("VERGO_REQUIRE_QUINT") == "1":
-		t.Fatal(err)
+	checkers := map[string]quint.BoundedChecker{quint.BackendGoint: quint.Goint{}}
+	r, err := quint.Resolve()
+	if err != nil {
+		if !errors.Is(err, exec.ErrNotFound) || os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
+			t.Fatal(err)
+		}
+		return checkers
 	}
 	java := "java"
 	if r.JavaHome != "" {
@@ -45,9 +33,6 @@ func boundedCheckers(t *testing.T, r *quint.Runner) map[string]quint.BoundedChec
 	}
 	if quint.JavaMajor(t.Context(), java, 5*time.Second) >= 21 {
 		checkers[quint.BackendApalache] = r
-	}
-	if len(checkers) == 0 {
-		t.Skip("neither goint nor Java 21 is here")
 	}
 	return checkers
 }
@@ -80,7 +65,6 @@ func issuerOptions(t *testing.T) quint.SimOpts {
 // The manifest requires safety and both witnesses through step nine.
 // Also check each goal just below and at its first reachable depth.
 func TestIssuerBMC(t *testing.T) {
-	r := issuerRunner(t)
 	opts := issuerOptions(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
@@ -88,7 +72,7 @@ func TestIssuerBMC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for engine, r := range boundedCheckers(t, r) {
+	for engine, r := range boundedCheckers(t) {
 		t.Run(engine, func(t *testing.T) {
 			safety, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, Invariant: opts.Invariant, MaxSteps: opts.MaxSteps, RequireSelectors: true})
 			if err != nil {

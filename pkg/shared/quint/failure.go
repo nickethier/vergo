@@ -98,7 +98,7 @@ func (f *ModelFailure) rerun(spec, module, invariant string) string {
 
 // SaveCounterexample archives a refutation including its exact ITF state
 // history and model configuration. A persistence error never clears a verdict.
-func SaveCounterexample(root, spec, module, invariant, digest, version string, f *ModelFailure) (*Counterexample, error) {
+func SaveCounterexample(root, spec, module, invariant, digest string, f *ModelFailure) (*Counterexample, error) {
 	if f == nil {
 		return nil, errors.New("missing Quint refutation")
 	}
@@ -125,17 +125,21 @@ func SaveCounterexample(root, spec, module, invariant, digest, version string, f
 	}
 	step := len(trace.States) - 1
 	c := &Counterexample{Step: step, State: trace.States[step], Rerun: f.rerun(spec, module, invariant)}
+	engine := GointVersion
+	if f.Backend == BackendApalache {
+		engine = ""
+	}
 	entry := struct {
 		Version      int    `json:"version"`
 		Kind         string `json:"kind"`
 		Spec         string `json:"spec"`
 		SpecSHA256   string `json:"spec_sha256"`
-		QuintVersion string `json:"quint_version"`
+		GointVersion string `json:"goint_version,omitempty"`
 		Module       string `json:"module"`
 		Invariant    string `json:"invariant"`
 		Rerun        string `json:"rerun"`
 		*ModelFailure
-	}{1, "quint_model", spec, digest, version, module, invariant, c.Rerun, f}
+	}{1, "quint_model", spec, digest, engine, module, invariant, c.Rerun, f}
 	data, err := json.MarshalIndent(entry, "", "  ")
 	if err != nil {
 		return nil, err

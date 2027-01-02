@@ -71,7 +71,6 @@ func TestRefundExample(t *testing.T) {
 }
 
 func TestDeadlineExample(t *testing.T) {
-	requireQuint(t)
 	src := exampleDir(t, "models", "deadline")
 	readme := readExampleFile(t, src, "README.md")
 	const mismatch = "pending   model false   code true"

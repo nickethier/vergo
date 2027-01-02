@@ -125,54 +125,9 @@ func TestInstall(t *testing.T) {
 	})
 }
 
-func TestInstallGoint(t *testing.T) {
-	const fake = "#!/bin/sh\necho goint 0.4.0\n"
-	for _, test := range []struct {
-		name, archive string
-		edit          func(*Goint)
-		want          string
-	}{
-		{"good", pack(t, "goint", fake), nil, ""},
-		{"wrong digest", pack(t, "goint", fake), func(g *Goint) { g.SHA256 = strings.Repeat("0", 64) }, "checksum is wrong"},
-		{"outside", pack(t, "../../evil", "x"), nil, "unpack goint"},
-		{"no program", pack(t, "other", fake), nil, "goint does not work"},
-		{"other version", pack(t, "goint", "#!/bin/sh\necho goint 0.5.0\n"), nil, "unsupported goint version"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "home")
-			t.Setenv("VERGO_HOME", root)
-			dir, err := quint.BundledGoint()
-			if err != nil {
-				t.Fatal(err)
-			}
-			g := Goint{File: serve(t, test.archive, "").CLI}
-			if test.edit != nil {
-				test.edit(&g)
-			}
-			err = g.Install(t.Context(), dir, nil)
-			left, _ := os.ReadDir(root)
-			if test.want != "" {
-				if err == nil || !strings.Contains(err.Error(), test.want) || len(left) != 0 {
-					t.Fatalf("got %v, want %q, left %v", err, test.want, left)
-				}
-				return
-			}
-			if err != nil || len(left) != 1 {
-				t.Fatalf("%v, left %v", err, left)
-			}
-			if _, err := quint.BundledGointRunner(dir).Version(t.Context()); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-}
-
 func TestReleases(t *testing.T) {
 	// The platforms in scripts/build-release.sh.
 	for _, platform := range []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"} {
-		if g, ok := GointFor(platform); !ok || len(g.SHA256) != 64 || g.Size < 1e6 || g.Unpacked < g.Size || !strings.Contains(g.URL, strings.Replace(platform, "/", "_", 1)) {
-			t.Errorf("goint on %s: %+v", platform, g)
-		}
 		r, ok := For(platform)
 		for _, f := range []install.File{r.CLI, r.Evaluator} {
 			if digest, err := hex.DecodeString(f.SHA256); !ok || err != nil || len(digest) != sha256.Size || f.Size < 9e5 || !strings.HasPrefix(f.URL, "https://") {

@@ -27,8 +27,8 @@ var moduleHelp = map[string]string{
 	"temporal": "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental diagnostic for finite models. No verification receipt.",
 	"regress":  "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nvergo regress update -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.\nSaved cases belong to one version of the model. After you change the model, update computes them again with the same actions and inputs, and keeps the result if the code passes. It changes nothing if the model no longer allows one of them.",
 
-	"doctor":  "vergo doctor [-require-lean] [--json]\nInspect Go, Lean 4.22.0, the workspace and module root. Outside a module it checks only the tools. Also shows whether Quint 0.35, goint 0.4.0 and Java 21 are there. They and Lean are optional, because only a part of Vergo needs each of them. Exits 1 if Go or the module does not work, and with -require-lean also if Lean does not.",
-	"setup":   "vergo setup [-yes] [-quint] [-lean=false] [-library=false | -all-libraries] [-guide=false] [--json]\nInstall Lean 4.22.0 for Vergo and write a skill for coding agents into the module, in .agents/skills/vergo with a link in .claude/skills. Adds a short section to an existing AGENTS.md or CLAUDE.md, or creates AGENTS.md if there is neither. Shows the plan and asks first. Does nothing without -yes if it cannot ask.\nLean goes to .vergo in your home directory, or to $VERGO_HOME. Only Vergo uses it: an existing Lean, elan and PATH stay as they are. Nothing is downloaded if Lean 4.22.0 already works.\nBy default Lean builds common loop support and parts inferred from this module's rules. Other parts build on demand. Use -all-libraries to cache every proof library variant for CI, or -library=false to defer all builds.\n-quint also installs Quint 0.35.0 there, for testing Go code against a model. It also installs goint 0.4.0, which checks every run of a model up to a bound. They need neither Node nor Java. Vergo prefers a quint on PATH to its own copy. An existing Quint and ~/.quint stay as they are.\n-lean=false or -guide=false leaves out that part.",
+	"doctor":  "vergo doctor [-require-lean] [--json]\nInspect Go, Lean 4.22.0, the workspace and module root. Outside a module it checks only the tools. Also shows whether Lean works, and Quint 0.35 and Java 21 for Apalache. They are optional, because only a part of Vergo needs each of them. Exits 1 if Go or the module does not work, and with -require-lean also if Lean does not.",
+	"setup":   "vergo setup [-yes] [-quint] [-lean=false] [-library=false | -all-libraries] [-guide=false] [--json]\nInstall Lean 4.22.0 for Vergo and write a skill for coding agents into the module, in .agents/skills/vergo with a link in .claude/skills. Adds a short section to an existing AGENTS.md or CLAUDE.md, or creates AGENTS.md if there is neither. Shows the plan and asks first. Does nothing without -yes if it cannot ask.\nLean goes to .vergo in your home directory, or to $VERGO_HOME. Only Vergo uses it: an existing Lean, elan and PATH stay as they are. Nothing is downloaded if Lean 4.22.0 already works.\nBy default Lean builds common loop support and parts inferred from this module's rules. Other parts build on demand. Use -all-libraries to cache every proof library variant for CI, or -library=false to defer all builds.\n-quint also installs Quint 0.35.0 there. Only checks of a model with bmc_backend: apalache need it, and Java 21. Vergo runs all other models itself. Vergo prefers a quint on PATH to its own copy. An existing Quint and ~/.quint stay as they are.\n-lean=false or -guide=false leaves out that part.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all] [--all-blockers] [--generated] [--json]\nFind the functions most worth a rule and suggest a Go rule for each. If few of them have a model, also suggests rules that only vergo try can test. Summarizes what blocks the others. Needs no Lean and does not run your code.\nWith --all, also list every function with its first blocker. With --all-blockers and one function, list everything that blocks it, in its own code and in what it calls. That takes seconds. For a package, the lists are quick estimates. Functions in generated files are only counted, unless you add --generated or name one. --json always reports every function, without suggestions.",
 	"rules":   "vergo rules [-run REGEXP] [--all-blockers] [./...] [--json]\nList functions named RuleXxx in _test.go files. A rule takes the inputs to cover and returns a single bool. Reports whether Vergo can model each one. Does not run Lean or prove anything.\nA blocked rule shows the first thing that Vergo cannot model. With --all-blockers, list everything that blocks it, which can take up to half a minute for each blocked rule. Exits 1 if a RuleXxx function has another signature.",
@@ -288,31 +288,9 @@ func doctorModule(root string, args []string) (any, string, error) {
 		info["GOWORK"] = "none"
 	}
 	// Quint is optional: report readiness but never fail doctor for it.
+	info["goint"] = quint.GointVersion
 	quintLine := inspectQuint(info)
-	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nVergo    %s\nWorkspace %s\nLean     %s\nQuint    %s\ngoint    %s\nJava 21  %s. Only checks with bmc_backend: apalache need it.", moduleLine, info["GOVERSION"], info["GOOS"], info["GOARCH"], vergoLine, info["GOWORK"], leanLine, quintLine, inspectGoint(info), info["apalache_java21"]), err
-}
-
-// inspectGoint does the same as inspectQuint for goint.
-func inspectGoint(info map[string]string) string {
-	const use = "Only the bounded check and temporal checks of Quint models need it."
-	info["goint"] = "unavailable"
-	g, err := quint.ResolveGoint()
-	if errors.Is(err, exec.ErrNotFound) && os.Getenv("VERGO_GOINT_BIN") == "" {
-		return "unavailable. " + use + " Run vergo setup -quint to install it."
-	}
-	if err == nil {
-		info["goint_bin"] = g.Bin
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		var version string
-		if version, err = g.Version(ctx); err == nil {
-			info["goint"] = version
-			return version
-		}
-		err = fmt.Errorf("%s does not work: %w", g.Bin, err)
-	}
-	info["goint_error"] = err.Error()
-	return fmt.Sprintf("unavailable. %s %.500s", use, strings.Join(strings.Fields(err.Error()), " "))
+	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nVergo    %s\nWorkspace %s\nLean     %s\nModels   goint %s is built in\nQuint    %s\nJava 21  %s. Only checks with bmc_backend: apalache need it.", moduleLine, info["GOVERSION"], info["GOOS"], info["GOARCH"], vergoLine, info["GOWORK"], leanLine, quint.GointVersion, quintLine, info["apalache_java21"]), err
 }
 
 // inspectQuint records optional Quint and Java readiness in info. It returns a
@@ -327,7 +305,7 @@ func inspectQuint(info map[string]string) string {
 	if quint.JavaMajor(context.Background(), javaBin, 5*time.Second) >= 21 {
 		info["apalache_java21"] = "available"
 	}
-	const use = "Only tests of Go code against a Quint model need it."
+	const use = "Only checks with bmc_backend: apalache need it."
 	runner, err := quint.Resolve()
 	if errors.Is(err, exec.ErrNotFound) && os.Getenv("VERGO_QUINT_BIN") == "" {
 		return "unavailable. " + use + " Run vergo setup -quint to install it."

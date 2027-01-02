@@ -60,9 +60,10 @@ func run() error {
 	allowUnproved := flag.Bool("allow-unproved", false, "pass when rules are not proved but none is broken")
 	models := flag.String("models", "", "output of vergo verify --json --full for the Quint checks")
 	list := flag.Bool("list-models", false, "print the names of the Quint checks in vergo.yaml, then exit")
+	needsQuint := flag.Bool("needs-quint", false, "print whether a check in vergo.yaml uses Apalache, which needs Quint, then exit")
 	flag.Parse()
 
-	if *list {
+	if *list || *needsQuint {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
@@ -71,7 +72,11 @@ func run() error {
 		if err != nil {
 			return nil // the check of the rules reports this
 		}
-		ids, err := modelTargets(root)
+		ids, apalache, err := modelTargets(root)
+		if *needsQuint {
+			fmt.Println(apalache)
+			return err
+		}
 		for _, id := range ids {
 			fmt.Println(id)
 		}
@@ -99,7 +104,7 @@ func run() error {
 		if err := s.readModels(*models); err != nil {
 			return err
 		}
-	} else if ids, err := modelTargets(root); err == nil {
+	} else if ids, _, err := modelTargets(root); err == nil {
 		s.modelsSkipped = len(ids) != 0
 	}
 	s.compare(repository{root})

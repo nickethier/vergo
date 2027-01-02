@@ -25,11 +25,7 @@ func outlineSteps(o *Outline) []string {
 }
 
 func TestReadOutline(t *testing.T) {
-	data, err := os.ReadFile("testdata/steps.ir.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	o, err := readOutline(data)
+	o, err := Goint{}.Outline(t.Context(), "testdata/steps.qnt", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +51,7 @@ func TestReadOutline(t *testing.T) {
 		}
 	}
 	slices.Sort(types)
-	want := "by: int; job: { id: int, owner: str }; jobs: Set[{ id: int, owner: str }]; mode: Idle | Busy(int); more: Set[int]; seen: str -> int; x: int"
+	want := "by: int; job: { id: int, owner: str }; jobs: Set[{ id: int, owner: str }]; mode: Busy(int) | Idle; more: Set[int]; seen: str -> int; x: int"
 	if got := strings.Join(types, "; "); got != want {
 		t.Fatalf("got types %s\nwant      %s", got, want)
 	}
@@ -63,31 +59,25 @@ func TestReadOutline(t *testing.T) {
 		t.Fatalf("got %+v", o)
 	}
 	// A trace could not name these steps, or a handler could not read them.
-	for step, want := range map[string]string{"silent": "no action name", "mixed": `"inc" can run with different`} {
-		changed := strings.Replace(string(data), `"name":"step"}}`, fmt.Sprintf(`"name":%q}}`, step), 1)
-		if changed == string(data) {
-			t.Fatal("no step selector in the fixture")
-		}
-		if _, err := readOutline([]byte(changed)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%s: got error %v", step, err)
-		}
+	data, err := os.ReadFile("testdata/steps.qnt")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []string{"", "{}", strings.Replace(string(data), `"errors":[]`, `"errors":[{}]`, 1)} {
-		if _, err := readOutline([]byte(bad)); err == nil {
-			t.Fatal("accepted an unusable compilation")
+	for step, want := range map[string]string{"silent": "no action name", "mixed": `"inc" can run with different`} {
+		changed := strings.Replace(strings.Replace(string(data), "action step ", "action before ", 1), "action "+step+" ", "action step ", 1)
+		if !strings.Contains(changed, "action step ") {
+			t.Fatalf("no action %s in the fixture", step)
+		}
+		spec := writeFile(t, filepath.Join(t.TempDir(), "steps.qnt"), changed, 0o600)
+		if _, err := (Goint{}).Outline(t.Context(), spec, "", ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: got error %v", step, err)
 		}
 	}
 }
 
-// The outline predicts what Quint records. Compare it with real traces.
+// The outline predicts what traces record. Compare it with real traces.
 func TestOutlineMatchesTraces(t *testing.T) {
-	r, err := Resolve()
-	if err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
+	r := Goint{}
 	for _, spec := range []string{
 		"testdata/steps.qnt",
 		"../../../examples/distributed/outbox/verify/outbox.qnt",
