@@ -36,6 +36,9 @@ func (s *blockState) recordArithmetic(inst ssa.Instruction, e *Expr) {
 func (s *blockState) prepare(j int) (*Node, bool, error) {
 	l, b, env := s.l, s.block, s.env
 	inst := b.Instrs[j]
+	if l.innerMaps {
+		l.loseInner(env, inst)
+	}
 	if err := l.checkNilUse(env, inst); err != nil {
 		return nil, false, err
 	}

@@ -763,7 +763,7 @@ func (l *lowering) heldMapStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		if held == nil || !l.p.heldMap(held.Type) {
 			return nil, false, nil
 		}
-		env[v] = l.field(held, heldEntries)
+		env[v], env[heldAt{v}] = l.field(held, heldEntries), held
 		return nil, true, nil
 	case *ssa.Field:
 		if !isGoMap(v.Type()) {
@@ -877,14 +877,19 @@ func (l *lowering) heldMapStep(b *ssa.BasicBlock, j int, env bindings, checks []
 	return nil, true, l.fail(inst, "unsupported write to a map in a struct field")
 }
 
-// heldValue returns both parts of the map that v came from.
+// heldAt is the key in bindings of both parts of the map that a load found in a
+// field. The field can get another map later, and the loaded one stays the same.
+type heldAt struct{ ssa.Value }
+
+// heldValue returns both parts of the map that v came from. It returns nil if the
+// path does not know them, as in a loop after the load.
 func (l *lowering) heldValue(env bindings, v ssa.Value) *Expr {
 	held, inner := l.innerHeld(env, v)
 	if inner {
 		return held
 	}
-	if addr := fieldOfMap(v); addr != nil {
-		held = l.localLoad(env, addr)
+	if fieldOfMap(v) != nil {
+		held = env[heldAt{v}]
 	} else if f, ok := v.(*ssa.Field); ok {
 		if p := l.value(env, f.X); p != nil {
 			held = l.goField(p, f.Field)
