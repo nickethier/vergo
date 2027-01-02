@@ -83,26 +83,33 @@ type baselineStep struct {
 }
 type baselineRecord struct {
 	proofbench.Case
-	Pass       string         `json:"pass"`
-	Go         string         `json:"go"`
-	Lean       string         `json:"lean"`
-	Platform   string         `json:"platform"`
-	Status     string         `json:"status"`
-	Detail     string         `json:"detail"`
-	Before     int            `json:"cache_files_before"`
-	After      int            `json:"cache_files_after"`
-	Load       int64          `json:"load_ns"`
-	Try        int64          `json:"try_ns"`
-	Prove      int64          `json:"prove_ns"`
-	Wall       int64          `json:"wall_ns"`
-	Prelude    int64          `json:"prelude_ns"`
-	Modules    []baselineStep `json:"modules"`
-	ModelBytes int            `json:"model_bytes"`
+	Pass        string         `json:"pass"`
+	Go          string         `json:"go"`
+	Lean        string         `json:"lean"`
+	Platform    string         `json:"platform"`
+	Status      string         `json:"status"`
+	Detail      string         `json:"detail"`
+	Before      int            `json:"cache_files_before"`
+	After       int            `json:"cache_files_after"`
+	Load        int64          `json:"load_ns"`
+	Try         int64          `json:"try_ns"`
+	Prove       int64          `json:"prove_ns"`
+	Wall        int64          `json:"wall_ns"`
+	Prelude     int64          `json:"prelude_ns"`
+	Modules     []baselineStep `json:"modules"`
+	ModelBytes  int            `json:"model_bytes"`
+	ReasonCode  string         `json:"reason_code,omitempty"`
+	ReasonStep  string         `json:"reason_step,omitempty"`
+	Assumptions []string       `json:"assumptions,omitempty"`
 }
 
 // Measure one rule at a time, with no other rules prebuilding libraries.
 // This follows verifyRules' try-first policy. A broken input can avoid Lean.
 func (r *baselineRecord) measure(t *testing.T) error {
+	return r.measureWithin(t, ruleTimeLimit)
+}
+
+func (r *baselineRecord) measureWithin(t *testing.T, limit time.Duration) error {
 	dir, err := filepath.Abs(filepath.Join("../..", r.Dir))
 	if err != nil {
 		return err
@@ -150,7 +157,7 @@ func (r *baselineRecord) measure(t *testing.T) error {
 		}
 		last = now
 	}
-	p.proveWithin(t.Context(), ruleTimeLimit, rule, func(name string) {
+	p.proveWithin(t.Context(), limit, rule, func(name string) {
 		end(time.Now())
 		r.Modules = append(r.Modules, baselineStep{Name: name})
 	})
@@ -159,7 +166,9 @@ func (r *baselineRecord) measure(t *testing.T) error {
 	r.Prove = done.Sub(tried).Nanoseconds()
 	r.Wall = done.Sub(start).Nanoseconds()
 	r.Status = p.Status
+	r.Assumptions = p.Assumptions
 	if p.Reason != nil {
+		r.ReasonCode, r.ReasonStep = p.Reason.Code, p.Reason.Step
 		r.Detail = fmt.Sprintf("%+v", p.Reason)
 	}
 	if hung && p.Status != ruleProved {

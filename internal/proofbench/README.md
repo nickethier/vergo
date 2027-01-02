@@ -30,6 +30,20 @@ The harness loads one rule per call. This deliberately excludes parallel prebuil
 
 Load includes package loading, SSA construction and semantic lowering. Try includes the native runner. Prove includes source generation, per-module Lean execution and any fallback. The prelude ends at the first callback. Each module interval ends at the next callback or return. Audit also includes final inspection and cleanup. These boundaries do not distinguish Lean import, elaboration, tactics and kernel time inside a production module.
 
+### Comparing proof budgets
+
+The [retry fixtures](testdata/retry/retry.go) isolate a collector that mutates a map and slice, unsigned encoded length and a local host classifier. Use a clean checkout on Linux and a quiet machine. Record the machine and checkout alongside the output. Pin the same Go and Lean versions across comparisons.
+
+```sh
+out=$(mktemp -d)
+go test -count=1 ./internal/proofbench/testdata/retry
+GOMAXPROCS=2 LEAN_NUM_THREADS=1 VERGO_RETRY_OUT="$out/retry.jsonl" go test -v -count=1 -timeout=60m ./cmd/vergo -run '^TestRetryBaseline$'
+```
+
+This uses the E1 production proof path, with an isolated Vergo cache and the existing Go build cache. Trial zero primes all six rules at the default budget. Only the first case starts with an empty library cache. To measure the effect of a previous setup, use `VERGO_RETRY_WARM=1` with the same trusted cache as setup. The output records this choice. Each of two warm trials measures the default two minutes and a separate four-minute retry, even if the default succeeded. Keep failures and compare the same rule across budgets. The longer budget does not change the CLI default. The reductions may finish well within both budgets.
+
+Each JSON line records the revision, runtime versions, platform, process limit, trial, budget, cache file counts, result and E1 intervals. `library_wait_ns` is the sum of library callbacks through project installation, included in `prove_ns`. It can include cache reads. The Proof module includes Lean elaboration and search together. Reporting separate tactic timings would need instrumentation inside Lean. A deliberately false variant must produce a counterexample. Check the recorded reason and assumptions before comparing outcomes.
+
 ### E2–4 controlled scalar comparison
 
 The runner compiles the Lean worker once outside the timed path. Launch uses a one-line import and a ping. The process imports Lean and initializes a base environment for the requests. It does more work at startup than a minimal Lean command. A wrong proposition must fail comparison before all six matched pairs pass definitional equality. Each subsequent request starts with the same base environment. Trials alternate the order of the two encodings.
