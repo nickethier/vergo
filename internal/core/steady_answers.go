@@ -1,7 +1,7 @@
 package core
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"go/types"
@@ -212,41 +212,50 @@ func (b *bodyValidator) validateSteady() error {
 	return nil
 }
 
-// SharedCopies finds functions of net/url that root calls in several places, and
-// whose code is the same. The model has such a function once, at the first place.
-// The result has the namespaces of the other places, each with that of the first.
+// SharedCopies finds functions that the code calls in several places, and whose
+// own code is the same there. The model has such a function once, at the first
+// place. The result has the namespaces of the other places, each with that of the
+// first. Only rules with steady answers share functions, because url.Parse is large
+// and published proofs depend on where the other models have their functions.
 func SharedCopies(root *Program) map[string]string {
 	if !root.reachesSteady() {
 		return nil
 	}
-	type copied struct {
-		p    *Program
-		path string
-		text []byte
-	}
-	var firsts []*copied
-	shared := map[string]string{}
-	text := func(c *copied) []byte {
-		if c.text == nil {
-			c.text, _ = json.Marshal(c.p)
+	sums := map[*Program][sha256.Size]byte{}
+	var sum func(p *Program) ([sha256.Size]byte, bool)
+	sum = func(p *Program) ([sha256.Size]byte, bool) {
+		if s, ok := sums[p]; ok {
+			return s, true
 		}
-		return c.text
+		own := *p
+		own.Callees = nil
+		text, err := json.Marshal(&own)
+		if err != nil {
+			return [sha256.Size]byte{}, false
+		}
+		for _, q := range p.Callees {
+			s, ok := sum(q)
+			if !ok {
+				return s, false
+			}
+			text = append(text, s[:]...)
+		}
+		sums[p] = sha256.Sum256(text)
+		return sums[p], true
 	}
+	firsts, shared := map[[sha256.Size]byte]string{}, map[string]string{}
 	var visit func(p *Program, prefix string)
 	visit = func(p *Program, prefix string) {
 		for i, q := range p.RenderedCallees() {
-			c := &copied{p: q, path: prefix + CalleeNamespace(i)}
-			if q.Package != addressPackage || !q.reachesSteady() {
-				visit(q, c.path+".")
+			path := prefix + CalleeNamespace(i)
+			s, ok := sum(q)
+			if first := firsts[s]; ok && first != "" {
+				shared[path] = first
 				continue
 			}
-			j := slices.IndexFunc(firsts, func(f *copied) bool {
-				return f.p == q || f.p.Function == q.Function && len(text(f)) != 0 && bytes.Equal(text(f), text(c))
-			})
-			if j < 0 {
-				firsts = append(firsts, c)
-			} else {
-				shared[c.path] = firsts[j].path
+			visit(q, path+".")
+			if ok {
+				firsts[s] = path
 			}
 		}
 	}
