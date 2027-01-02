@@ -90,7 +90,7 @@ var copyPaths = regexp.MustCompile(`\bCallee\d+(\.Callee\d+)*`)
 func firstPlace(shared map[string]string, path string) string {
 	for end := len(path); end > 0; end = strings.LastIndexByte(path[:end], '.') {
 		if first := shared[path[:end]]; first != "" {
-			return first + path[end:]
+			return firstPlace(shared, first+path[end:])
 		}
 	}
 	return path

@@ -212,11 +212,13 @@ func (b *bodyValidator) validateSteady() error {
 	return nil
 }
 
-// SharedCopies finds functions that the code calls in several places, and whose
-// own code is the same there. The model has such a function once, at the first
+// SharedCopies finds functions of net/url that the code calls in several places,
+// and whose code is the same there. The model has such a function once, at the first
 // place. The result has the namespaces of the other places, each with that of the
 // first. Only rules with steady answers share functions, because url.Parse is large
-// and published proofs depend on where the other models have their functions.
+// and published proofs depend on where the other models have their functions. The
+// small functions stay where they are, as the libraries of the rule prover look for
+// them there.
 func SharedCopies(root *Program) map[string]string {
 	if !root.reachesSteady() {
 		return nil
@@ -248,6 +250,10 @@ func SharedCopies(root *Program) map[string]string {
 	visit = func(p *Program, prefix string) {
 		for i, q := range p.RenderedCallees() {
 			path := prefix + CalleeNamespace(i)
+			if q.Package != addressPackage || len(q.Callees) == 0 {
+				visit(q, path+".")
+				continue
+			}
 			s, ok := sum(q)
 			if first := firsts[s]; ok && first != "" {
 				shared[path] = first
