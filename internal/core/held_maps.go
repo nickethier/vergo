@@ -150,7 +150,13 @@ func findMapUses(root *ssa.Function, code *codeIndex, inner bool) *mapUses {
 		for inst := range instructions(f) {
 			if m := writtenMap(inst); m != nil {
 				if _, local := m.(*ssa.MakeMap); !local {
-					t := m.Type().Underlying().(*types.Map)
+					t, ok := m.Type().Underlying().(*types.Map)
+					if !ok {
+						// A map type parameter still has its interface constraint.
+						// Leave this graph to the copy with concrete types.
+						u.generic = true
+						return u
+					}
 					if !u.isWritten(t) {
 						u.written = append(u.written, t)
 					}
