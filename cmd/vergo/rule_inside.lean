@@ -1113,6 +1113,8 @@ partial def addCondition (p h : Expr) : PlaceM Unit := do
     if t.isConstOf ``Bool then
       let v? := if b.isConstOf ``Bool.true then some true else if b.isConstOf ``Bool.false then some false else none
       if let some v := v? then modify fun s => { s with flags := s.flags.push (a, v, h) }
+      if let (some v, (``Decidable.decide, #[q, _])) := (v?, a.getAppFnArgs) then
+        addCondition (if v then q else mkNot q) (← here (mkAppM (if v then ``of_decide_eq_true else ``of_decide_eq_false) #[h]))
       return
     if t.isAppOfArity ``List 1 then
       let known := closedList b
@@ -1128,6 +1130,7 @@ partial def addCondition (p h : Expr) : PlaceM Unit := do
       if t.isConstOf ``Bool then
         if b.isConstOf ``Bool.true then
           let h ← here (mkAppM ``is_false #[h]); modify fun s => { s with flags := s.flags.push (a, false, h) }
+          if let (``Decidable.decide, #[q, _]) := a.getAppFnArgs then addCondition (mkNot q) (← here (mkAppM ``of_decide_eq_false #[h]))
         if b.isConstOf ``Bool.false then
           let h ← here (mkAppM ``is_true #[h]); modify fun s => { s with flags := s.flags.push (a, true, h) }
         return
