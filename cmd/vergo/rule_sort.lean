@@ -24,6 +24,11 @@ theorem perm_nil {α : Type} {ys : List α} (h : ys.Perm []) : ys = [] := h.eq_n
 
 theorem perm_single {α : Type} {ys : List α} {x : α} (h : ys.Perm [x]) : ys = [x] := h.eq_singleton
 
+/-- A singleton keeps its exact element, including NaN payload and zero sign. -/
+theorem same_single {α : Type} {xs ys : List α} (h : ys.Perm xs) (one : xs.length = 1) : ys = xs := by
+  obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp one
+  exact perm_single h
+
 theorem getD_get {α : Type} {l : List α} {i : Nat} (h : i < l.length) (d : α) : (l[i]?).getD d = l[i] := by
   rw [List.getElem?_eq_getElem h]; rfl
 
@@ -279,6 +284,34 @@ theorem place32_name (n : Nat) : (if n < 2147483648 then (n : Int) else ((214748
 theorem none64_name (n : Nat) : (9218868437227405312 < n % 9223372036854775808) = none64 n := rfl
 theorem none32_name (n : Nat) : (2139095040 < n % 2147483648) = none32 n := rfl
 
+/-- The ascending order of float64 values puts NaNs first. The two zeros
+have the same rank, but need not have the same bits. -/
+def before64 (a b : BitVec 64) : Prop :=
+  none64 a.toNat ∨ ¬ none64 b.toNat ∧ place64 a.toNat ≤ place64 b.toNat
+
+theorem ordered64 {r : BitVec 64 → BitVec 64 → Prop} {ys : List (BitVec 64)}
+    (h : ys.Pairwise r) (step : ∀ a b, r a b → before64 a b) : ys.Pairwise before64 :=
+  h.imp fun {a b} => step a b
+
+/-- A non-NaN at the earlier index rules out a NaN at every later index.
+The indices may coincide, even if the sort is unstable. -/
+theorem ranks64 {ys : List (BitVec 64)} (h : ys.Pairwise before64) (i j : Nat) (d e : BitVec 64)
+    : ¬ i ≤ j ∨ ¬ j < ys.length ∨
+    none64 ((ys[i]?).getD d).toNat ∨
+      ¬ none64 ((ys[j]?).getD e).toNat ∧ place64 ((ys[i]?).getD d).toNat ≤ place64 ((ys[j]?).getD e).toNat := by
+  by_cases le : i ≤ j
+  case neg => exact .inl le
+  right
+  by_cases hj : j < ys.length
+  case neg => exact .inl hj
+  right
+  rcases Nat.eq_or_lt_of_le le with rfl | lt
+  · rw [getD_get hj, getD_get hj]
+    by_cases hn : none64 (ys[i]'hj).toNat
+    · exact .inl hn
+    · exact .inr ⟨hn, Int.le_refl _⟩
+  · exact ordered_two h d e hj lt
+
 /-! ### Search -/
 
 /-- Close a goal about finitely many strings or numbers after the splits. -/
@@ -505,7 +538,7 @@ def aboutCompact (s : Sorted) : TacticM (Array Expr) := do
 /-- What is known about a sorted list: it has the elements of the original, and
 it is in order if the comparison is an order. If the original was in that order
 before and no elements are tied, nothing has changed. -/
-partial def about (s : Sorted) : TacticM (Array Expr) := do
+partial def about (s : Sorted) (floats := false) : TacticM (Array Expr) := do
   if s.kind == "compact" then return ← aboutCompact s
   let perm ← permOf s
   let mut out := #[perm, ← mkAppM ``same_length #[perm]]
@@ -533,8 +566,15 @@ partial def about (s : Sorted) : TacticM (Array Expr) := do
     return out
   let some h ← inOrder? s | return out
   let h' ← plainOrder h
-  out := out.push h'
   let r := (← inferType h').getArg! 1
+  -- Prove the implication for the actual comparator. A custom comparison
+  -- of the same type need not order floats in ascending order.
+  if floats && s.type.isAppOfArity ``BitVec 1 && s.type.appArg!.nat? == some 64 then
+    let goal := forElements s.type 2 fun xs => do
+      mkArrow (mkApp2 r xs[0]! xs[1]!).headBeta (mkApp2 (mkConst ``before64) xs[0]! xs[1]!)
+    if let some step ← attempt? goal `(tactic| (simp only [before64, place64_name, none64_name]; grind)) then
+      return out.push (← mkAppM ``ordered64 #[h', step])
+  out := out.push h'
   let some (before, _, _) := (← ordered).find? fun (_, r', l) => l == s.original && r' == r | return out
   let before ← mkExpectedTypeHint before (← mkAppM ``List.Pairwise #[r, s.original])
   let same? ← untied? s.type r
@@ -543,7 +583,7 @@ partial def about (s : Sorted) : TacticM (Array Expr) := do
 
 /-- Put a variable in place of each sorted list and say what is known about it.
 The comparison itself is then out of the way. -/
-elab "sort_start" : tactic => do
+def sortStart (floats : Bool) : TacticM Unit := do
   let g ← getMainGoal
   let target ← instantiateMVars (← g.getType)
   let opened ← g.withContext (openSorts target)
@@ -551,12 +591,21 @@ elab "sort_start" : tactic => do
   if (sortedLists (← allTerms)).isEmpty then throwError "no sorted list"
   for _ in [0:16] do
     let some s := (sortedLists (← allTerms))[0]? | return
-    for h in ← withMainContext (about s) do learn (pure h)
+    for h in ← withMainContext (about s floats) do learn (pure h)
     let g ← getMainGoal
     replaceMainGoal [← g.withContext do
       let facts ← (← getLCtx).decls.toArray.reduceOption.filterM fun d =>
         if d.isImplementationDetail then return false else isProp d.type
       return (← g.generalizeHyp #[{ expr := s.list, xName? := some (← mkFreshUserName `ys) }] (facts.map (·.fvarId))).2.2]
+
+elab "sort_start" : tactic => sortStart false
+
+/-- Keep sign bits folded while splitting on the guards in the Go code. -/
+elab "sort_float_start" : tactic => do
+  sortStart true
+  unless (← withMainContext ordered).any (fun (_, r, _) => r.isConstOf ``before64) do
+    throwError "no ascending float64 order"
+  evalTactic (← `(tactic| try simp only [place64_name, none64_name] at *))
 
 /-- The sorted lists that have a name, each with that name. -/
 def named : MetaM (Array (Expr × Expr)) := do
@@ -649,7 +698,7 @@ elab "sort_facts" : tactic => do
           let ((_, i, d), (_, j, _)) := (at_[m]!, at_[k]!)
           if let some same ← linear? (← withMainContext <| mkEq i j) then
             learn (mkAppM ``at_same #[l, d, same])
-  for (h, _, l) in ← orderedParts lists do
+  for (h, r, l) in ← orderedParts lists do
     let places := reads (← allTerms) l
     unless 1 < places.size && places.size ≤ 6 do continue
     for k in [:places.size] do
@@ -659,6 +708,9 @@ elab "sort_facts" : tactic => do
     for (_, i, d) in places do
       for (_, j, e) in places do
         if i == j then continue
+        if r.isConstOf ``before64 then
+          learn (mkAppM ``ranks64 #[h, i, j, d, e])
+          continue
         -- Two indexes in the wrong order give nothing.
         if (← linear? (← withMainContext <| mkAppM ``LE.le #[j, i])).isSome then continue
         let n ← withMainContext <| mkAppM ``List.length #[l]
@@ -672,6 +724,12 @@ elab "sort_facts" : tactic => do
           let fact ← mkAppM ``ordered_places #[h, i, j, n, d, e, ← mkEqRefl n]
           mkExpectedTypeHint fact (textsBefore (← Core.betaReduce (← instantiateMVars (← inferType fact))))
   for d in ← withMainContext (known ``List.Perm 3) do
+    let (ys, xs) := (d.type.getArg! 1, d.type.getArg! 2)
+    if lists.any (fun (_, r, l) => l == ys && r.isConstOf ``before64) && !(reads terms xs).isEmpty then
+      let one ← withMainContext do mkEq (← mkAppM ``List.length #[xs]) (mkNatLit 1)
+      if let some proof ← linear? one then
+        replaceBy (mkAppM ``same_single #[d.toExpr, proof])
+        return
     let some m := keysOf? (d.type.getArg! 2) | continue
     for (_, i, z) in reads (← allTerms) (d.type.getArg! 1) do
       learn (mkAppOptM ``key_place #[none, none, none, none, m, none, d.toExpr, i, z])
@@ -738,5 +796,10 @@ macro "sort_rule" : tactic => `(tactic| first
   | ((try add_facts) <;> sort_settle; done)
   | ((try add_facts) <;> sort_places <;> first | (exfalso; omega) | (sort_settle; done))
   | ((try sort_members) <;> first | done | grind))
+
+/-- Expose NaN tests to the arithmetic solver only after collecting position
+facts. They are comparisons on the bits, unlike numeric equality on floats. -/
+macro "sort_float_finish" : tactic => `(tactic| (
+  (try omega) <;> (try sort_facts) <;> (try simp only [none64] at *) <;> omega))
 
 end RuleSort

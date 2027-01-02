@@ -292,3 +292,41 @@ func Rule_X(i int) bool {return true}
 		t.Fatalf("unexpected held inputs: %+v", h)
 	}
 }
+
+// The alias survives the sort. On two zeros the stores leave [2, 1], so
+// using the order of the sorted slice after the writes would prove a lie.
+func TestSortedAliasWrite(t *testing.T) {
+	dir := rulesModule(t, map[string]string{"pay_test.go": `package pay
+
+import (
+	"math"
+	"slices"
+)
+
+func Changed(xs []float64) []float64 {
+	ys := slices.Clone(xs)
+	alias := ys
+	slices.Sort(ys)
+	if len(alias) > 1 {
+		alias[0] = 2
+		alias[1] = 1
+	}
+	return ys
+}
+
+func RuleFalseAlias(xs []float64) bool {
+	ys := Changed(xs)
+	return len(ys) < 2 || math.IsNaN(ys[0]) || ys[0] <= ys[1]
+}
+`})
+	report, err := Rules(dir, nil, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ruleSummary(report); !slices.Equal(got, []string{"pay.RuleFalseAlias blocked"}) {
+		t.Fatalf("got %q", got)
+	}
+	if issue := report.Rules[0].Issue; !strings.Contains(issue.Message, "store to a slice that something else may read") {
+		t.Fatalf("unexpected blocker: %+v", issue)
+	}
+}

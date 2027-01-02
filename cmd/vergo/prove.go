@@ -911,7 +911,16 @@ func sortsLists(model string) bool { return strings.Contains(model, "namespace V
 // is known about them in place of the comparison that sorts them.
 func sortedLists(model, contract string) string {
 	result := caseResult(model, contract) + ", decide_eq_true_eq"
-	return `  | attempt (
+	var floats string
+	if usesFloats(model) {
+		floats = `  | attempt (
+      sort_float_start
+      (try simp only [` + result + `] at *)
+      (try add_facts)
+      (repeat' split) <;> (try simp only [` + result + `] at *) <;> sort_float_finish)
+`
+	}
+	return floats + `  | attempt (
       sort_start
       (try simp only [` + result + `] at *)
       (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> sort_rule)
