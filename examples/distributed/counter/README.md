@@ -19,4 +19,4 @@ vergo verify counter-model counter-go
 
 To see a failure, change the `if` in `Server.Receive` to `if true`. The test
 then counts a repeated request twice. The steps of such a run are kept in
-`testdata/counter`, so the test finds this bug also without Quint.
+`testdata/counter`, so the test finds this bug before it tries new runs.

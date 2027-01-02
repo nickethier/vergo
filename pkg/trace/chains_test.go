@@ -81,7 +81,6 @@ func TestCausalChains(t *testing.T) {
 }
 
 func TestCausalChainMonitor(t *testing.T) {
-	runner := requireRunner(t)
 	// In the faulty log b issues twice then redeems three times. Only the
 	// last order (all b before all a) overdraws the balance. This violation
 	// occurs in the second batch and later credits repair the final balance.
@@ -102,7 +101,7 @@ func TestCausalChainMonitor(t *testing.T) {
 					events[i].Event.Tag = "Redeem"
 				}
 			}
-			r, err := executeMonitor(t, runner, events, cfg)
+			r, err := executeMonitor(t, events, cfg)
 			if err != nil || r.Status != tc.status || r.Orders != tc.limit || r.Exhausted != (tc.status == StatusPassed) {
 				t.Fatalf("cap %d: %+v %v", tc.limit, r, err)
 			}

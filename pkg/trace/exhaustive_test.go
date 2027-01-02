@@ -12,7 +12,6 @@ import (
 )
 
 func TestOrderSensitive(t *testing.T) {
-	requireRunner(t)
 	events := []CausalEvent{
 		{Node: "a", Seq: 1, Event: Event{Tag: "Issue"}},
 		{Node: "b", Seq: 1, Event: Event{Tag: "Redeem"}},
@@ -181,7 +180,7 @@ func TestExplorationLimits(t *testing.T) {
 	for _, cfg := range []MonitorConfig{
 		{MaxOrders: 1}, {Exhaustive: true, MaxOrders: 1}, {Exhaustive: true, FinalSeq: f}, {Exhaustive: true, FinalSeq: f, MaxOrders: 4097},
 	} {
-		r, err := executeMonitor(t, nil, events, cfg)
+		r, err := executeMonitor(t, events, cfg)
 		if err == nil || r.Status != StatusError {
 			t.Fatalf("accepted config %+v", cfg)
 		}
@@ -189,7 +188,7 @@ func TestExplorationLimits(t *testing.T) {
 	cfg := MonitorConfig{FinalSeq: f, Exhaustive: true, MaxOrders: 1}
 	events[0].Event.Value = strings.Repeat("a", 1<<20)
 	for _, log := range [][]CausalEvent{events, make([]CausalEvent, 65)} {
-		r, err := executeMonitor(t, nil, log, cfg)
+		r, err := executeMonitor(t, log, cfg)
 		if err != nil || r.Status != StatusInconclusive || r.Exhausted || r.Orders != 0 {
 			t.Fatalf("budget %+v %v", r, err)
 		}
@@ -197,7 +196,6 @@ func TestExplorationLimits(t *testing.T) {
 }
 
 func TestBatchBoundary(t *testing.T) {
-	requireRunner(t)
 	// 6! / (2! 2!) = 180 orders. Exactly 30 begin with the only
 	// redemption and are unsafe, all in the second batch.
 	var events []CausalEvent
@@ -219,10 +217,10 @@ func TestBatchBoundary(t *testing.T) {
 }
 
 func TestMonitorRejectsTruncatedOrContradictoryVerdict(t *testing.T) {
-	const st = `{"kind":"app","opcode":"Rec","args":[{"kind":"str","value":"prefixes"},{"kind":"int","value":2}]}`
-	other := strings.ReplaceAll(st, "2", "1")
+	const st = `{"prefixes":{"#bigint":"2"}}`
+	other := strings.Replace(st, "2", "1", 1)
 	for _, states := range []string{st, st + "," + other, other + "," + st, st + "," + st + "," + st} {
-		if _, err := monitorCount(&quint.SimResult{Status: "simulated", RawJSON: []byte(`{"trace":[` + states + `]}`)}, 2); err == nil {
+		if _, err := monitorCount(&quint.SimResult{Status: "simulated", Trace: []byte(`{"vars":["prefixes"],"states":[` + states + `]}`)}, 2); err == nil {
 			t.Errorf("accepted %s", states)
 		}
 	}
@@ -238,14 +236,13 @@ func TestCanceledExploration(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	r, err := g.exhaustive(ctx, nil, t.TempDir(), items, cfg.report())
+	r, err := g.exhaustive(ctx, t.TempDir(), items, cfg.report())
 	if err != nil || r.Status != StatusInconclusive || r.Orders != 0 || r.Exhausted || r.Diagnosis != context.Canceled.Error() {
 		t.Fatalf("canceled: %+v, %v", r, err)
 	}
 }
 
 func TestCausalPackedSchedule(t *testing.T) {
-	runner := requireRunner(t)
 	// Verify every digit across the Go/Quint boundary, including index 63
 	// and a final index zero that has no representation in the integer.
 	events, cfg := (chainCase{nodes: 64, length: 1, limit: 1}).log()
@@ -257,7 +254,7 @@ func TestCausalPackedSchedule(t *testing.T) {
 			events[i-1].Receive = events[i].Node
 		}
 	}
-	r, err := executeMonitor(t, runner, events, cfg)
+	r, err := executeMonitor(t, events, cfg)
 	if err != nil || r.Status != StatusPassed || r.Orders != 1 || !r.Exhausted {
 		t.Fatalf("packed schedule: %+v %v", r, err)
 	}

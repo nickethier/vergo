@@ -9,8 +9,7 @@ transmission ID so the scheduler can deliver copies out of order.
 
 ## Run from the repository root
 
-Use the Go version in `go.mod`, Lean from `lean-toolchain`, Quint 0.35 and
-goint 0.4.0. Run both CLI commands with the same built binary.
+Use the Go version in `go.mod` and Lean from `lean-toolchain`. Run both CLI commands with the same built binary.
 
 ```sh
 go install ./cmd/vergo
@@ -18,11 +17,11 @@ vergo plan outbox-protocol outbox-conformance
 vergo verify
 vergo status
 vergo replay -target outbox-conformance -test TestOutboxMBT examples/distributed/outbox/verify/regressions/recovery.itf.json
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./examples/distributed/outbox
+go test -race -count=1 -v ./examples/distributed/outbox
 ```
 
-Without Quint, `go test -run TestOutboxRegression ./examples/distributed/outbox`
-still checks the saved schedule and mutants. For a local measurement of one
+`go test -run TestOutboxRegression ./examples/distributed/outbox` checks only the
+saved schedule and mutants. For a local measurement of one
 bubble per 11-step replay, run `go test -count=1 -v -run TestOutboxReplayTiming ./examples/distributed/outbox`.
 This includes node startup, comparisons and teardown. It excludes parsing
 and trace generation.

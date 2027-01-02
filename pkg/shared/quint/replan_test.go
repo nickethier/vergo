@@ -1,7 +1,6 @@
 package quint
 
 import (
-	"math/big"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,7 +23,7 @@ module queue {
 module main { import queue(LIMIT = 3).* }
 `
 
-func planned(tr *itf.Trace) []PlannedStep {
+func stepsOf(tr *itf.Trace) []PlannedStep {
 	var steps []PlannedStep
 	for _, s := range tr.States[1:] {
 		p := PlannedStep{s.Action, map[string]any{}}
@@ -45,7 +44,7 @@ func actions(tr *itf.Trace) string {
 }
 
 func TestReplan(t *testing.T) {
-	r, _ := integrationRunner(t)
+	r := Goint{}
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "main.qnt"), instanceModel, 0o600)
 	for _, tc := range []struct{ name, spec, main string }{
@@ -63,7 +62,7 @@ func TestReplan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			steps := planned(want)
+			steps := stepsOf(want)
 			all := []int{0, 1, 2, 3, 4, 5, 6, 7}[:len(steps)]
 			got, err := r.Replan(t.Context(), ReplanOpts{
 				Spec: tc.spec, Main: tc.main, OutDir: t.TempDir(), Steps: steps, Plans: [][]int{all, all[:2]}, Samples: 60, Seed: "1",
@@ -97,43 +96,18 @@ func TestReplan(t *testing.T) {
 	}
 }
 
-func TestReplanRefusesModel(t *testing.T) {
-	r, _ := integrationRunner(t)
-	for name, tc := range map[string]struct{ step, want string }{
-		"step uses init": {"any { inc, init }", "uses init or step"},
-		"name taken":     {"any { inc, vergoPlanned }", "names that start with vergoPlan"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			spec := writeFile(t, filepath.Join(t.TempDir(), "m.qnt"), "module m {\n var x: int\n action init = x' = 0\n action inc = x' = x + 1\n action vergoPlanned = x' = x\n action step = "+tc.step+"\n}\n", 0o600)
-			_, err := r.Replan(t.Context(), ReplanOpts{Spec: spec, OutDir: t.TempDir(), Steps: []PlannedStep{{Action: "inc"}}, Plans: [][]int{{0}}, Samples: 1, Seed: "1"})
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("got %v, want %q", err, tc.want)
-			}
-		})
-	}
-}
-
-func TestLiteral(t *testing.T) {
-	n := big.NewInt(-3)
-	for _, tc := range []struct {
-		value any
-		want  string
-	}{
-		{[]any{n, n}, "List(-3, -3)"},
-		{itf.Set{}, "Set()"},
-		{itf.Tuple{Elements: []any{n, "a"}}, `(-3, "a")`},
-		{itf.Map{Entries: []itf.MapEntry{{Key: n, Value: true}}}, "Set((-3, true)).setToMap()"},
-		{map[string]any{"b": n, "a": itf.Variant{Tag: "Idle", Value: itf.Tuple{}}}, "{ a: Idle, b: -3 }"},
-		{itf.Variant{Tag: "Busy", Value: n}, "Busy(-3)"},
-		{"a\"b", ""},
-		{map[string]any{"a b": n}, ""},
-		{itf.Tuple{Elements: []any{n}}, ""},
-		{3.5, ""},
-	} {
-		got, err := literal(tc.value, 0)
-		if got != tc.want || (err == nil) != (tc.want != "") {
-			t.Errorf("literal(%v) = %q, %v; want %q", tc.value, got, err, tc.want)
+// A step that breaks the invariant ends a run, and a plan that the model does
+// not allow gives none.
+func TestReplanLimits(t *testing.T) {
+	spec := writeFile(t, filepath.Join(t.TempDir(), "m.qnt"), "module m {\n var x: int\n action init = x' = 0\n action inc = x' = x + 1\n action dec = all { x > 1, x' = x - 1 }\n action step = any { inc, dec }\n val small = x < 2\n}\n", 0o600)
+	for plan, want := range map[string]int{"inc": 1, "inc inc": 0, "dec": 0} {
+		opts := ReplanOpts{Spec: spec, Invariant: "small", OutDir: t.TempDir(), Plans: [][]int{nil}, Samples: 1, Seed: "1"}
+		for i, name := range strings.Fields(plan) {
+			opts.Steps = append(opts.Steps, PlannedStep{Action: name})
+			opts.Plans[0] = append(opts.Plans[0], i)
+		}
+		if got, err := (Goint{}).Replan(t.Context(), opts); err != nil || len(got.TraceFiles) != want {
+			t.Errorf("%s: %+v, %v", plan, got, err)
 		}
 	}
 }

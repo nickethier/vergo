@@ -70,13 +70,13 @@ This option needs v0.3.0 or newer.
           quint: true
 ```
 
-The action installs Quint and runs each `quint` and `go-conformance` target in `vergo.yaml`, with the targets they need. [`vergo connect`](quint-testing.md#connect-your-own-model) creates these targets for a model.
+The action runs each `quint` and `go-conformance` target in `vergo.yaml`, with the targets they need. [`vergo connect`](quint-testing.md#connect-your-own-model) creates these targets for a model.
 
 - When your code and the model disagree, the summary shows the steps that led there. The check fails, also with `allow-unproved`.
 - Model actions that no run reached are listed as never tested. This does not fail the check.
 - If a pull request changes a model, `vergo.yaml` or a test that drives your code, the summary names the file. A weaker model is easier to pass.
 
-The runs are the same each time if the seed is fixed, as it is in what `vergo connect` writes. The race detector needs a C compiler, and a bounded check with `bmc_backend: apalache` needs Java 21. GitHub's Linux runners have both.
+The runs are the same each time if the seed is fixed, as it is in what `vergo connect` writes. The race detector needs a C compiler, and a bounded check with `bmc_backend: apalache` needs Quint, which the action then installs, and Java 21. GitHub's Linux runners have the compiler and Java.
 
 ## Pull requests from forks
 

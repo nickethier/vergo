@@ -10,8 +10,8 @@ Start with `scan`, which suggests a rule, and `try`, which looks for an input th
 | `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
 | `vergo try` | Look for inputs that break them, without Lean. Also for code that Vergo cannot model | [Rules in Go](rules.md) |
 | `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
-| `vergo setup` | Install Lean, build the proof library and write a skill for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
-| `vergo doctor` | Check your Go, Lean and module setup, and whether Quint, goint and Java are there. Exits 1 without Lean only with `-require-lean` | |
+| `vergo setup` | Install Lean, build the proof library and write a skill for coding agents. `-quint` also installs Quint, for Apalache | [Setup](setup.md) |
+| `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there for Apalache. Exits 1 without Lean only with `-require-lean` | |
 | `vergo version` | Show the installed version | |
 
 ## Scalar proofs
@@ -61,7 +61,7 @@ The [native conformance guide](native-conformance.md) covers these.
 
 ### Test a Go service against a Quint model
 
-Start with the [distributed systems overview](quint-messages.md). The [Quint testing guide](quint-testing.md) takes you through your first model, and the [reference](quint-reference.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
+Start with the [distributed systems overview](quint-messages.md). The [Quint testing guide](quint-testing.md) takes you through your first model, and the [reference](quint-reference.md) has the details. Vergo runs the models itself. Up to v0.5.0 it needs [Quint](setup.md#the-quint-install).
 
 | Command | What it does |
 | --- | --- |

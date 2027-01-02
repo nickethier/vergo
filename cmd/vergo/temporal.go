@@ -32,17 +32,9 @@ func temporalModule(args []string) (any, string, error) {
 	if f.Parse(args) != nil || f.NArg() != 0 || opts.Spec == "" || opts.Temporal == "" || *timeout <= 0 {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["temporal"]))
 	}
-	runner, err := quint.Resolve()
-	if err != nil {
-		return nil, "", err
-	}
-	goint, err := quint.ResolveGoint()
-	if err != nil {
-		return nil, "", err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	result, err := goint.VerifyTemporal(ctx, runner, opts)
+	result, err := quint.Goint{}.VerifyTemporal(ctx, opts)
 	r := temporalReport{result, temporalScope, timeout.String()}
 	msg := fmt.Sprintf("%s\n%s (%s) init=%s step=%s property=%s timeout=%s", r.Scope, r.Spec, r.Main, r.Init, r.Step, r.Temporal, r.Timeout)
 	if r.Formula != "" {

@@ -22,7 +22,7 @@ func TestEmitAndReadDir(t *testing.T) {
 		Status:       "conformance_passed",
 		Spec:         "verify/lease.qnt",
 		SpecSHA256:   "abc",
-		QuintVersion: "0.35.0",
+		GointVersion: "0.35.0",
 		Seed:         "1",
 		TracesRun:    50,
 		PassedTraces: 50,

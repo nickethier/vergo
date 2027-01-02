@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs Quint and goint.
+# Installs Quint, which runs Apalache for the checks with bmc_backend: apalache.
 # Quint 0.35.0 discovers the evaluator via GitHub's rate-limited release API.
 # Populate its cache from the matching Linux x64 release before running tests.
 set -eu
@@ -19,13 +19,3 @@ printf '%s  %s\n' "$sha256" "$archive" | sha256sum -c -
 mkdir -p "$dest"
 tar -xzf "$archive" -C "$dest" quint_evaluator
 chmod +x "$dest/quint_evaluator"
-
-# goint checks every run of a model up to a bound, and temporal properties.
-version=0.4.0
-sha256=dd724a1495f3f7a7126bba3f5e687bf610ba43af3aeb5eb3972696180421996c
-archive="$RUNNER_TEMP/goint.tar.gz"
-curl -fsSL --retry 4 --connect-timeout 15 --max-time 120 \
-  "https://github.com/ymmt2005/goint/releases/download/v$version/goint_linux_amd64.tar.gz" \
-  -o "$archive"
-printf '%s  %s\n' "$sha256" "$archive" | sha256sum -c -
-tar -xzf "$archive" -C "$RUNNER_TEMP/quint/node_modules/.bin" goint

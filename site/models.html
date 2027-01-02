@@ -33,7 +33,7 @@
 <main id="main" class="band paper">
 <div class="wrap guide">
 <nav class="toc" aria-label="On this page">
-  <a href="#install">Install Quint</a>
+  <a href="#install">Install Vergo</a>
   <a href="#code">Start with code</a>
   <a href="#model">Write a model</a>
   <a href="#connect">Connect it</a>
@@ -52,12 +52,12 @@
 <p>This is testing, not proof. To prove one function right for every input, use <a href="guide.html">rules</a>. <a href="choose.html">Rules, models or both</a> helps you pick.</p>
 
 <section id="install">
-<h2>Install Quint</h2>
-<p>A model is a short description of how a system should behave, written so that a computer can run it. Vergo uses models written in <a href="https://quint-lang.org">Quint</a>. This installs Vergo, and then a copy of Quint that only Vergo uses.</p>
+<h2>Install Vergo</h2>
+<p>A model is a short description of how a system should behave, written so that a computer can run it. Vergo uses models written in <a href="https://quint-lang.org">Quint</a>. Vergo v0.5.0 runs them with a copy of Quint that only Vergo uses, and the second command installs it. Newer versions have everything built in and do not need that command.</p>
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo setup -quint -lean=false -guide=false</code></pre></div>
 <p>Setup supports Linux and macOS. It shows its plan and asks first. Quint is a download of up to 140 MB. It needs neither Node nor Java, and this guide does not need Lean.</p>
-<p class="note">This guide needs Vergo v0.5.0 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
+<p class="note">This guide needs Vergo v0.5.0 or newer. <code>vergo version</code> shows yours. The random runs on this page are those of the next version. v0.5.0 finds the same two bugs with other runs. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
 </section>
 
 <section id="code">
@@ -320,24 +320,18 @@ func TestSeatMBT(t *testing.T) {
 ✓ seat-model: random runs of the model found no violation
 …
 ✗ seat-go: the code and the model disagree
-  22 of 50 sequences of steps failed. This is the first:
+  25 of 50 sequences of steps failed. This is the first:
 …
-    1  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
-    2  wait()            minutes = 5
+    1  wait()            (no change)
+    2  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
     3  release()         holder = "", minutes = 0
-    4  wait()            (no change)
-    5  wait()            (no change)
-    6  wait()            (no change)
-    7  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
-    8  wait()            minutes = 5
-    9  paid(who: "bob")  paying loses "bob"   &lt;-- they differ here
+    4  paid(who: "bob")  paying loses "bob"   &lt;-- they differ here
 …
-  After step 9:
-    holder   model "ann"   code ""
-    owner    model ""      code "bob"
+  After step 4:
+    owner   model ""   code "bob"
 …
 1 of 2 targets passed.</code></pre>
-<p>Read the steps from top to bottom. Next to each step is what it changed in the model. Bob holds the seat and lets it go, but his payment is already on its way. Then Ann holds the seat. When Bob’s payment arrives, the code sells him the seat that Ann is paying for.</p>
+<p>Read the steps from top to bottom. Next to each step is what it changed in the model. Bob holds the seat and lets it go, but his payment is already on its way. When it arrives, the code sells him a seat that he no longer holds. Somebody else could be paying for it by then.</p>
 <p>The tests never tried a payment that comes late. The model has no special case for that. It only says that a payment can arrive at any time.</p>
 </section>
 
@@ -348,23 +342,24 @@ func TestSeatMBT(t *testing.T) {
 <div class="block"><pre id="fix-second" tabindex="0"><code data-lang="go">	if s.holder != customer {
 		return false // refund it
 	}</code></pre></div>
-<p>Now 47 of the 50 runs agree. Three do not.</p>
+<p>Now 43 of the 50 runs agree. Seven do not.</p>
 <pre id="run-second" class="out" tabindex="0"><code data-lang="console">$ vergo verify
 …
 ✗ seat-go: the code and the model disagree
-  3 of 50 sequences of steps failed. This is the first:
+  7 of 50 sequences of steps failed. This is the first:
 …
     1  wait()            (no change)
-    2  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
-    3  wait()            minutes = 5
-    4  release()         holder = "", minutes = 0
-    5  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
-    6  wait()            minutes = 5   &lt;-- they differ here
+    2  wait()            (no change)
+    3  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
+    4  wait()            minutes = 5
+    5  release()         holder = "", minutes = 0
+    6  hold(who: "ann")  holder = "ann", minutes = 10
+    7  wait()            minutes = 5   &lt;-- they differ here
 …
-  After step 6:
+  After step 7:
     holder   model "ann"   code ""
 …</code></pre>
-<p>Ann has held the seat for only five minutes, and the code has already taken it away. Bob let go of his hold, but the timer that <code>Hold</code> started for him kept running. It ends whatever hold it finds, and that is now Ann’s.</p>
+<p>Ann let the seat go and took it again. That hold is only five minutes old, and the code has already taken it away. The timer that the first <code>Hold</code> started kept running. It ends whatever hold it finds, and that is now the second one.</p>
 <p>This version has no timer. It stores when the hold ends, and looks at the clock when somebody asks.</p>
 <p class="name">seat.go</p>
 <div class="block"><pre id="seat-final" tabindex="0"><code data-lang="go">package box
@@ -431,7 +426,7 @@ func (s *Seat) current() string {
 ✓ seat-go: the code matched the model in every run
 …
   TestSeatMBT tried 50 sequences from the model, 39 of them different, with up to 25 steps each.
-  Required steps and events that it reached: hold in 50 sequences, paid in 50, release in 23, wait in 50.
+  Required steps and events that it reached: hold in 50 sequences, paid in 50, release in 28, wait in 50.
 …
 2 of 2 targets passed.</code></pre>
 <p>All 50 runs agree. The result also says how many runs used each action, so you can see what was tested.</p>

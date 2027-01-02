@@ -95,7 +95,7 @@ type Artifact struct {
 	SpecSHA256      string                 `json:"spec_sha256,omitempty"`
 	TraceDirs       map[string][]string    `json:"trace_dirs,omitempty"`
 	TraceFiles      map[string]string      `json:"trace_files,omitempty"`
-	QuintVersion    string                 `json:"quint_version,omitempty"`
+	GointVersion    string                 `json:"goint_version,omitempty"`
 	Seed            string                 `json:"seed,omitempty"`
 	TracesRun       int                    `json:"traces_run,omitempty"`
 	PassedTraces    int                    `json:"passed_traces,omitempty"`

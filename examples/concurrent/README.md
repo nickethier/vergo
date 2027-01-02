@@ -15,13 +15,8 @@ real goroutines, channels, contexts and `time.Now()` inside `testing/synctest`.
 go test -race ./examples/concurrent/...
 ```
 
-Without Quint, the generated-trace tests skip. `lease`'s `TestLeaseRegressionReplay` still runs,
-because it replays the saved `lease/verify/regressions/stale_write.itf.json`.
-Fail instead of skipping:
-
-```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/concurrent/...
-```
+`lease`'s `TestLeaseRegressionReplay` replays the saved
+`lease/verify/regressions/stale_write.itf.json` without running the model.
 
 The negative-control tests run each defect variant through `mbt.Execute` and require
 `Status == "mismatch"`. `TestLeaseNegativeControls` also requires an impossible coverage gate

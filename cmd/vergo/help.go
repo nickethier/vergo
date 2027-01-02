@@ -20,7 +20,6 @@ Rules written in Go. Standard proofs use Lean.
                                    select rules by name with -run REGEXP
 
 Go code tested against a Quint model, for services and protocols. Needs no Lean.
-  vergo setup -quint               install Quint
   vergo connect -spec FILE -invariant NAME
                                    write the test that connects your model to your code
   vergo model add                  list ready-made parts for a model, such as a network

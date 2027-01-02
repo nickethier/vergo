@@ -64,29 +64,17 @@ func scriptedModel(t *testing.T, steps []string, witness string) string {
   val safe =%s`, before, strings.Join(dispatch, ""), len(steps), witness, after)
 }
 
-func fencedRunner(t *testing.T) *quint.Runner {
-	t.Helper()
-	r, err := quint.Resolve()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) && os.Getenv("VERGO_REQUIRE_QUINT") != "1" && os.Getenv("VERGO_QUINT_BIN") == "" {
-			t.Skip(err)
-		}
-		t.Fatal(err)
-	}
-	return r
-}
-
 // boundedCheckers returns both engines for bounded checks. They share no code
 // but the model, so each test expects the same answer of them.
-func boundedCheckers(t *testing.T, r *quint.Runner) map[string]quint.BoundedChecker {
+func boundedCheckers(t *testing.T) map[string]quint.BoundedChecker {
 	t.Helper()
-	checkers := map[string]quint.BoundedChecker{}
-	g, err := quint.ResolveGoint()
-	switch {
-	case err == nil:
-		checkers[quint.BackendGoint] = g
-	case !errors.Is(err, exec.ErrNotFound) || os.Getenv("VERGO_REQUIRE_QUINT") == "1":
-		t.Fatal(err)
+	checkers := map[string]quint.BoundedChecker{quint.BackendGoint: quint.Goint{}}
+	r, err := quint.Resolve()
+	if err != nil {
+		if !errors.Is(err, exec.ErrNotFound) || os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
+			t.Fatal(err)
+		}
+		return checkers
 	}
 	java := "java"
 	if r.JavaHome != "" {
@@ -94,9 +82,6 @@ func boundedCheckers(t *testing.T, r *quint.Runner) map[string]quint.BoundedChec
 	}
 	if quint.JavaMajor(t.Context(), java, 5*time.Second) >= 21 {
 		checkers[quint.BackendApalache] = r
-	}
-	if len(checkers) == 0 {
-		t.Skip("neither goint nor Java 21 is here")
 	}
 	return checkers
 }
@@ -118,11 +103,10 @@ func TestRecoveryBMC(t *testing.T) {
 		!slices.Equal(target.BMCObservations, []string{goal}) || !slices.Equal(target.Observations, target.BMCObservations) {
 		t.Fatalf("unexpected recovery contract: %+v", target)
 	}
-	r := fencedRunner(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	opts := quint.BMCOpts{Spec: "verify/recovery.qnt", Main: target.Module, Invariant: target.Invariant, MaxSteps: 8, RequireSelectors: true}
-	for engine, r := range boundedCheckers(t, r) {
+	for engine, r := range boundedCheckers(t) {
 		t.Run(engine, func(t *testing.T) {
 			opts := opts
 			safety, err := r.VerifyBMC(ctx, opts)
@@ -159,7 +143,7 @@ func TestRecoveryBMC(t *testing.T) {
 }
 
 func TestFencedModel(t *testing.T) {
-	r := fencedRunner(t)
+	r := quint.Goint{}
 	const grantA = "acquire:a deliver:1 deliver:2 "
 	const eligible = "lease::canGrant(current, msg.src, now, ttl)"
 	const accepts = "lease::accepts(high, msg.token)"

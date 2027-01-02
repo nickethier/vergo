@@ -7,17 +7,15 @@ independently, or validate a history produced by the service.
 
 ## Start with the deadline example
 
-You need Go 1.26 or newer and nothing else. Install Vergo and Quint.
+You need Go 1.26 or newer and nothing else. Vergo runs Quint models itself.
 
 ```sh
 go install github.com/nickethier/vergo/cmd/vergo@latest
-vergo setup -quint -lean=false -guide=false
 ```
 
-[`vergo setup -quint`](setup.md#the-quint-install) shows what it downloads and
-asks first. It uses a Quint 0.35 that you already have. The `-quint` option
-and `vergo connect` need Vergo v0.3.0 or newer. Then clone this repository and
-run the example.
+Vergo v0.5.0 and older need [a copy of Quint](setup.md#the-quint-install) as
+well, which `vergo setup -quint -lean=false -guide=false` installs. Then clone
+this repository and run the example.
 
 ```sh
 git clone https://github.com/nickethier/vergo
@@ -29,7 +27,8 @@ The verification fails on purpose, on the second busy poll. The example already
 points `go.mod` at the library in this checkout.
 
 The library, `github.com/nickethier/vergo/pkg`, is a Go module of its own. It
-needs nothing but Go 1.25, so it adds no other requirement to your `go.mod`. Up
+needs Go 1.25 and one other module, the checker
+[goint](https://github.com/nickethier/goint), which runs the models. Up
 to v0.4.1 it was part of `github.com/nickethier/vergo`. If your `go.mod` still
 requires that, replace it. The import paths stay the same.
 
@@ -46,17 +45,16 @@ in the model. Below them are the two values that differ.
 
 ```text
 ✗ deadline-go: the code and the model disagree
-  13 of 20 sequences of steps failed. This is the first:
+  15 of 20 sequences of steps failed. This is the first:
 
        start              pending = false, polls = 0
     1  submit()           pending = true
-    2  poll(busy: true)   polls = 1
-    3  poll(busy: false)  pending = false, polls = 2
-    4  submit()           pending = true, polls = 0
-    5  poll(busy: true)   polls = 1
-    6  poll(busy: true)   pending = false, polls = 2   <-- they differ here
+    2  poll(busy: false)  pending = false, polls = 1
+    3  submit()           pending = true, polls = 0
+    4  poll(busy: true)   polls = 1
+    5  poll(busy: true)   pending = false, polls = 2   <-- they differ here
 
-  After step 6:
+  After step 5:
     pending   model false   code true
 ```
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -220,7 +219,7 @@ type Report struct {
 	SavedTraceDirs  map[string][]string
 	SavedTraceFiles map[string]string
 	SavedSources    map[string]SavedSource // indexed by the same paths as SavedTraceFiles
-	QuintVersion    string
+	GointVersion    string
 	Seed            string
 	TracesRun       int
 	PassedTraces    int
@@ -257,10 +256,10 @@ func Execute[S any](t *testing.T, cfg Config[S]) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	return execute(t, cfg, plan, nil)
+	return execute(t, cfg, plan)
 }
 
-func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quint.Runner) (report Report, err error) {
+func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan) (report Report, err error) {
 	t.Helper()
 	start := time.Now()
 	defer func() { report.TotalDuration = time.Since(start) }()
@@ -372,17 +371,8 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		report.SavedTraceDirs[dir] = members
 	}
 	if plan.Traces > 0 {
-		if runner == nil {
-			runner, err = quint.Resolve()
-			if err != nil {
-				return report, err
-			}
-		}
-		report.QuintVersion, err = runner.Version(t.Context())
-		if err != nil {
-			return report, err
-		}
-		generated, err := runner.GenerateMBT(t.Context(), quint.GenerateOpts{
+		report.GointVersion = quint.GointVersion
+		generated, err := quint.Goint{}.GenerateMBT(t.Context(), quint.GenerateOpts{
 			Spec: cfg.Spec, Main: cfg.Module, Invariant: cfg.Invariant, OutDir: t.TempDir(),
 			Traces: plan.Traces, MaxSamples: plan.MaxSamples, MaxSteps: plan.MaxSteps, Seed: plan.Seed,
 		})
@@ -502,9 +492,7 @@ func evalCoverageGate(traces []*itf.Trace, name string, pred func(*itf.Trace) bo
 }
 
 // Run executes a campaign and fails the test unless conformance and coverage pass.
-// When generation needs Quint and it is missing from PATH, Run replays
-// saved traces and checks Saved gates before skipping. VERGO_REQUIRE_QUINT=1
-// and explicit invalid VERGO_QUINT_BIN settings make absence a failure.
+// It needs no other program: the engine that runs the model is built in.
 func Run[S any](t *testing.T, cfg Config[S]) Report {
 	t.Helper()
 	cfg.autoSave = true
@@ -515,33 +503,7 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var runner *quint.Runner
-	if plan.Traces > 0 {
-		runner, err = quint.Resolve()
-		if err != nil {
-			if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
-				t.Fatalf("MBT requires Quint: %v", err)
-			}
-			if cfg.RegressionsDir != "" || cfg.TracesDir != "" {
-				savedCfg := cfg
-				savedCfg.SavedOnly = true
-				savedCfg.Traces, savedCfg.MaxSamples, savedCfg.MaxSteps, savedCfg.Seed = 0, 0, 0, ""
-				savedCfg.Require = make(map[string]CoverageGate)
-				for name, gate := range cfg.Require {
-					if gate.Scope == Saved {
-						savedCfg.Require[name] = gate
-					}
-				}
-				savedReport, savedErr := Execute(t, savedCfg)
-				if savedErr != nil || savedReport.Status != "conformance_passed" {
-					failCampaign(t, savedReport, savedErr)
-				}
-				t.Skipf("MBT replayed %d saved trace(s), skipped Quint generation: %v", savedReport.TracesRun, err)
-			}
-			t.Skipf("MBT requires Quint: %v", err)
-		}
-	}
-	report, err := execute(t, cfg, plan, runner)
+	report, err := execute(t, cfg, plan)
 	if err != nil && report.failure == nil {
 		report.failure = &conformance.Failure{Kind: conformance.FailSetup, Message: err.Error()}
 	}
@@ -611,7 +573,7 @@ func emitMBTArtifact(testName string, report Report, runErr error, seedFixed boo
 		TraceDirs:       report.SavedTraceDirs,
 		TraceFiles:      report.SavedTraceFiles,
 		Sources:         report.SavedSources,
-		QuintVersion:    report.QuintVersion,
+		GointVersion:    report.GointVersion,
 		Seed:            report.Seed,
 		TracesRun:       report.TracesRun,
 		PassedTraces:    report.PassedTraces,

@@ -13,7 +13,7 @@ checks after every step that they are in the state that a Quint model expects.
 
 ## Run it
 
-You need Quint, which `vergo setup -quint` installs. From this directory:
+From this directory:
 
 ```sh
 vergo verify

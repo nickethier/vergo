@@ -138,7 +138,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
   <div class="wrap see">
     <div>
       <h2>Some bugs need the wrong order of events</h2>
-      <p>This code lets a customer hold a seat for ten minutes. Its tests pass. Then Bob lets his seat go, Ann takes it, and five minutes later the timer from Bob’s hold takes the seat away from Ann.</p>
+      <p>This code lets a customer hold a seat for ten minutes. Its tests pass. Then Ann lets the seat go and takes it again, and five minutes later the timer from the first hold takes the seat away.</p>
       <p>A rule about one function cannot say that. A <strong>model</strong> can. You describe what should happen, and Vergo plays random runs of it against your real code, with late messages, crashes and waiting. After every step, the two must agree.</p>
       <p>These are tests, not proofs. They cover the runs that were tried.</p>
       <div class="go">
@@ -151,14 +151,14 @@ Proved means the rule holds for every input, according to Vergo's model of the c
         <caption class="skip">The run that finds the bug: who holds the seat after each step</caption>
         <thead><tr><th>What happens</th><th>Model</th><th>Your code</th></tr></thead>
         <tbody>
-          <tr><td>Bob holds the seat</td><td>Bob</td><td>Bob</td></tr>
-          <tr><td>Five minutes pass</td><td>Bob</td><td>Bob</td></tr>
-          <tr><td>Bob lets it go</td><td>Free</td><td>Free</td></tr>
           <tr><td>Ann holds the seat</td><td>Ann</td><td>Ann</td></tr>
+          <tr><td>Five minutes pass</td><td>Ann</td><td>Ann</td></tr>
+          <tr><td>Ann lets it go</td><td>Free</td><td>Free</td></tr>
+          <tr><td>Ann holds the seat again</td><td>Ann</td><td>Ann</td></tr>
           <tr class="off"><td>Five minutes pass</td><td>Ann</td><td>Free</td></tr>
         </tbody>
       </table>
-      <p class="name" style="margin-top:14px">Who holds the seat after each step. Vergo found this in 3 of 50 random runs.</p>
+      <p class="name" style="margin-top:14px">Who holds the seat after each step. Vergo found this in 7 of 50 random runs.</p>
       <p>The same method <a href="raft.html">tests hashicorp/raft</a>, with three real servers.</p>
     </div>
   </div>

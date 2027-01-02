@@ -19,10 +19,10 @@ appear in the generated runs.
 From the repository root:
 
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/concurrent/workqueue
+go test -race -count=1 ./examples/concurrent/workqueue
 ```
 
 ## Expected outcome
 
-The test passes when Quint is installed. Without Quint it skips. See
+The test passes. See
 [concurrent/README.md](../README.md).

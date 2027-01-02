@@ -133,7 +133,6 @@ func TestSiteModels(t *testing.T) {
 	}
 	block := func(id string) string { return siteBlock(t, string(page), id) }
 	readmeMatchesModelsGuide(t, block)
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	write := func(name, text string) { writeModuleFile(t, root, name, text+"\n") }
 	write("seat.go", block("seat-first"))

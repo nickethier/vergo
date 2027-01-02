@@ -10,7 +10,7 @@ import (
 )
 
 func TestBoundedResponse(t *testing.T) {
-	runner := kitRunner(t)
+	runner := quint.Goint{}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	const spec = "service.qnt"

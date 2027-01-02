@@ -14,7 +14,6 @@ import (
 func TestInspectMBT(t *testing.T) {
 	root := newMultiEngineModule(t)
 	t.Setenv("VERGO_QUINT_BIN", "must-not-run")
-	t.Setenv("VERGO_REQUIRE_QUINT", "")
 	writeModuleFile(t, root, "vergo.yaml", `version: 1
 targets:
   - name: model
@@ -46,8 +45,7 @@ targets:
 	writeModuleFile(t, root, "node/base.qnt", baseQnt)
 	writeModuleFile(t, root, "node/testdata/bounds", "3")
 	source := strings.Replace(brokenCampaign, `"context"`, `"context"; "os"`, 1)
-	source = strings.Replace(source, "mbt.Run(t,", `if os.Getenv("VERGO_REQUIRE_QUINT")!="1"{t.Fatal("wrong policy")}
- if err:=os.WriteFile("ran",nil,0600);err!=nil{t.Fatal(err)}
+	source = strings.Replace(source, "mbt.Run(t,", `if err:=os.WriteFile("ran",nil,0600);err!=nil{t.Fatal(err)}
  mbt.Run(t,`, 1)
 	source = strings.Replace(source, "return &driver{}", `panic("driver constructed")`, 1)
 	source = strings.Replace(source, `RegressionsDir:"saved"`, `RegressionsDir:"saved",Observe:[]string{"n"},Require:map[string]mbt.CoverageGate{"increment":mbt.Action("inc").AtLeast(1)}`, 1)

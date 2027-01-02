@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"os"
 	"testing"
 
 	"github.com/nickethier/vergo/examples/concurrent/transfer"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
-	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
 // Initial pool and ids; they must match verify/ledger.qnt.
@@ -87,16 +85,6 @@ func (d *driver) Snapshot(context.Context) (state, error) {
 	return out, nil
 }
 
-func requireQuint(t *testing.T) {
-	t.Helper()
-	if _, err := quint.Resolve(); err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
-			t.Fatalf("Quint required: %v", err)
-		}
-		t.Skipf("Quint not available: %v", err)
-	}
-}
-
 func intVar(s itf.State, name string) int64 { return s.Vars[name].(*big.Int).Int64() }
 
 func anyState(tr *itf.Trace, pred func(itf.State) bool) bool {
@@ -157,7 +145,6 @@ func TestTransferMBT(t *testing.T) {
 
 // TestTransferMBTNegativeControls shows what serial replay can and cannot see.
 func TestTransferMBTNegativeControls(t *testing.T) {
-	requireQuint(t)
 	for _, tc := range []struct {
 		name   string
 		defect transfer.Defect

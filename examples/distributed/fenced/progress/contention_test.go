@@ -2,9 +2,6 @@ package progress_test
 
 import (
 	"context"
-	"errors"
-	"os"
-	"os/exec"
 	"testing"
 	"time"
 
@@ -13,13 +10,7 @@ import (
 )
 
 func TestLeaseContention(t *testing.T) {
-	runner, err := quint.Resolve()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) && os.Getenv("VERGO_REQUIRE_QUINT") != "1" && os.Getenv("VERGO_QUINT_BIN") == "" {
-			t.Skip(err)
-		}
-		t.Fatal(err)
-	}
+	runner := quint.Goint{}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	const spec = "contention.qnt"

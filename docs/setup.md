@@ -18,7 +18,7 @@ In CI, run `vergo setup -yes -guide=false` inside each module after checking out
 
 Setup lists the selected module names. With `--json`, see `proof_library.modules` and, for a build, `proof_library.build_ns` (elapsed nanoseconds including cache lookups). Different variants may share a module name. Set `VERGO_LIBRARY_TRACE=1` for setup and verification to see the actual cache keys, hits, compilation times and save results on stderr. Keys depend on the Lean build, module name, source and compiled imports. Compilations can overlap, so their times do not add up to elapsed time. The per-rule Lean budget excludes library builds. Only reuse a cache you trust.
 
-With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](quint-messages.md). To install only Quint, in any directory, run:
+With `-quint` it also installs [Quint](#the-quint-install). Only models that you check with Apalache need it. Up to v0.5.0, [testing a Go service against a model](quint-messages.md) needs it too. To install only Quint, in any directory, run:
 
 ```sh
 vergo setup -quint -lean=false -guide=false
@@ -70,7 +70,7 @@ Vergo keeps compiled parts under `vergo/lean` in the user cache directory, usual
 
 ## The Quint install
 
-Only `vergo setup -quint` installs Quint. With it comes goint, which adds 3 MB to the download and 7 MB on disk. They need neither Node nor Java. The option needs Vergo v0.3.0 or newer.
+Vergo reads and runs Quint models with [goint](https://github.com/ymmt2005/goint), a checker written in Go that is [built in](https://github.com/nickethier/goint). You need Quint only for a bounded check with [`bmc_backend: apalache`](quint-reference.md#choose-the-engine-for-the-bounded-check), or with Vergo v0.5.0 and older, which run every model with it. Only `vergo setup -quint` installs Quint. It does not need Node. The option needs Vergo v0.3.0 or newer.
 
 | Platform | Download | On disk |
 | --- | --- | --- |
@@ -79,14 +79,13 @@ Only `vergo setup -quint` installs Quint. With it comes goint, which adds 3 MB t
 | macOS amd64 | 112 MB | 113 MB |
 | macOS arm64 | 100 MB | 101 MB |
 
-- **Location.** Quint goes to `.vergo/quint-0.35.0` in your home directory, or below `VERGO_HOME`. The directory holds the Quint command and its evaluator, which runs simulations. To uninstall, delete the directory.
+- **Location.** Quint goes to `.vergo/quint-0.35.0` in your home directory, or below `VERGO_HOME`. The directory holds the Quint command and its evaluator. To uninstall, delete the directory.
 - **Your own Quint stays as it is.** Setup does not touch `PATH`, `~/.quint` or `QUINT_HOME`. Vergo looks at `VERGO_QUINT_BIN` first, then for a `quint` on `PATH`, and then for its own copy. If one of the first two is Quint 0.35, setup uses it and downloads nothing.
 - **Another version on `PATH`.** Vergo does not silently skip it. It reports the version and stops. Setup still installs its own copy and prints the `VERGO_QUINT_BIN` setting that selects it.
 - **Integrity.** Both files come from the [official Quint releases](https://github.com/quint-co/quint/releases/tag/v0.35.0). Their sizes and SHA-256 are fixed in [Vergo's source](../internal/quint/release/release.go), and Vergo refuses anything else before running it. A failed or cancelled install leaves nothing behind.
-- **goint.** [goint](https://github.com/ymmt2005/goint) is a separate open-source checker for Quint models, written in Go. Vergo uses it for the bounded check (`mode: bmc` or `both`) and `vergo temporal`. It goes to `.vergo/goint-0.4.0`, and the same rules apply to its integrity. Vergo needs exactly this version. It looks at `VERGO_GOINT_BIN` first, then for its own copy, and then for a `goint` on `PATH`.
-- **Java.** You need Java 21 only if you choose Apalache for a bounded check, with [`bmc_backend: apalache`](quint-reference.md#choose-the-engine-for-the-bounded-check). Quint downloads Apalache at the first such check. Vergo's own copy of Quint keeps it in the same directory.
+- **Java.** Apalache needs Java 21. Quint downloads Apalache at the first such check. Vergo's own copy of Quint keeps it in the same directory.
 
-On other platforms, install Node and run `npm install -g @informalsystems/quint@0.35.0`. For goint, run `go install github.com/ymmt2005/goint/cmd/goint@v0.4.0` with Go 1.27.
+On other platforms, install Node and run `npm install -g @informalsystems/quint@0.35.0`.
 
 ## The skill for coding agents
 

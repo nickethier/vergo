@@ -12,9 +12,7 @@ import (
 	"github.com/nickethier/vergo/examples/concurrent/workqueue"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
-	"github.com/nickethier/vergo/pkg/shared/quint"
 	"math/big"
-	"os"
 )
 
 // Sizes must match WORKERS and CAPACITY in verify/workqueue.qnt.
@@ -220,16 +218,6 @@ func (d *driver) Snapshot(context.Context) (state, error) {
 
 func nonNil(s []string) []string { return append([]string{}, s...) }
 
-func requireQuint(t *testing.T) {
-	t.Helper()
-	if _, err := quint.Resolve(); err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
-			t.Fatalf("Quint required: %v", err)
-		}
-		t.Skipf("Quint not available: %v", err)
-	}
-}
-
 func intVar(s itf.State, name string) int64 { return s.Vars[name].(*big.Int).Int64() }
 
 func anyState(pred func(itf.State) bool) func(*itf.Trace) bool {
@@ -275,7 +263,6 @@ func TestWorkqueueMBT(t *testing.T) {
 // Each defect must be caught, and its bubble must still exit: Execute returning at all
 // shows Driver.Close stopped every goroutine the defect left behind.
 func TestWorkqueueNegativeControls(t *testing.T) {
-	requireQuint(t)
 	for name, v := range map[string]workqueue.Variant{
 		"cancel leak":        workqueue.DefectCancelLeak,
 		"drop on close":      workqueue.DefectDropOnClose,

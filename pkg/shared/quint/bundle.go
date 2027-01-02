@@ -48,22 +48,3 @@ func findBundled() (string, error) {
 	}
 	return exec.LookPath(BundledRunner(dir).Bin)
 }
-
-// ExportBundled lets child processes use Vergo's own Quint if Resolve would.
-// A module's tests may link an older Vergo library that looks only on PATH.
-func ExportBundled() error {
-	if os.Getenv("VERGO_QUINT_BIN") != "" {
-		return nil
-	}
-	if _, err := exec.LookPath("quint"); !errors.Is(err, exec.ErrNotFound) {
-		return nil
-	}
-	bin, err := findBundled()
-	if err != nil {
-		return nil // Resolve reports it to the commands that need Quint.
-	}
-	return errors.Join(
-		os.Setenv("VERGO_QUINT_BIN", bin),
-		os.Setenv("QUINT_HOME", filepath.Join(filepath.Dir(filepath.Dir(bin)), "home")),
-	)
-}

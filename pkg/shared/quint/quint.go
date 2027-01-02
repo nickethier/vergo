@@ -1,4 +1,5 @@
-// Package quint runs the Quint CLI and checks its machine-readable results.
+// Package quint checks Quint models. Goint does it inside this process. Runner
+// runs the Quint CLI, which only checks with Apalache need.
 //
 // This package is not for use by other modules. It is here because both the
 // vergo command and the library for model tests need it, and any release can
@@ -8,9 +9,7 @@ package quint
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -187,9 +186,8 @@ func SpecClosureSHA256(specPath string) (string, map[string]string, error) {
 		// Quint 0.35 reads the entry file verbatim. Its source resolver
 		// normalizes imported files to LF before parsing line comments.
 		// Keep hashing the exact bytes above.
-		if clean != absRoot && bytes.ContainsRune(data, '\r') {
-			data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-			data = bytes.ReplaceAll(data, []byte("\r"), []byte("\n"))
+		if clean != absRoot {
+			data = withLF(data)
 		}
 		imports, err := localImports(data)
 		if err != nil {
@@ -220,12 +218,12 @@ func SpecClosureSHA256(specPath string) (string, map[string]string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), files, nil
 }
 
-func randomSeed() (string, error) {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("generate random seed: %w", err)
+func withLF(data []byte) []byte {
+	if !bytes.ContainsRune(data, '\r') {
+		return data
 	}
-	return strconv.FormatUint(binary.LittleEndian.Uint64(b[:]), 10), nil
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	return bytes.ReplaceAll(data, []byte("\r"), []byte("\n"))
 }
 
 func (r *Runner) Version(ctx context.Context) (string, error) {
@@ -242,254 +240,6 @@ func (r *Runner) Version(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unsupported Quint version %q (install @informalsystems/quint@0.35.0)", version)
 	}
 	return version, nil
-}
-
-func (r *Runner) Typecheck(ctx context.Context, spec string) error {
-	spec, err := specPath(spec)
-	if err != nil {
-		return err
-	}
-	out, err := r.run(ctx, "", "typecheck", spec)
-	if err != nil {
-		if exit := new(exec.ExitError); errors.As(err, &exit) && strings.Contains(out.stderr, "Error [QNT") {
-			return fmt.Errorf("Quint cannot compile the model:\n%s", strings.TrimSpace(out.stderr))
-		}
-		return out.diagnostic("typecheck", err)
-	}
-	return nil
-}
-
-type GenerateOpts struct {
-	Spec, Main, Invariant, OutDir string
-	Traces, MaxSamples, MaxSteps  int
-	Seed                          string
-}
-
-type GenerateResult struct {
-	OutDir         string
-	TraceFiles     []string
-	Seed           string
-	Duration       time.Duration
-	Stdout, Stderr string
-}
-
-// GenerateMBT requires an output directory without existing ITF traces so that
-// stale or overwritten traces cannot be counted as results of this run.
-func (r *Runner) GenerateMBT(ctx context.Context, opts GenerateOpts) (*GenerateResult, error) {
-	spec, err := specPath(opts.Spec)
-	if err != nil {
-		return nil, err
-	}
-	if opts.OutDir == "" || opts.Traces <= 0 {
-		return nil, errors.New("Quint MBT requires an output directory and a positive trace count")
-	}
-	if strings.Contains(opts.OutDir, "{seq}") {
-		return nil, errors.New("Quint MBT output directory must not contain the {seq} placeholder")
-	}
-	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create Quint trace directory: %w", err)
-	}
-	entries, err := os.ReadDir(opts.OutDir)
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".itf.json") {
-			return nil, fmt.Errorf("Quint trace directory %q contains an existing ITF trace: %s", opts.OutDir, entry.Name())
-		}
-	}
-	seed := opts.Seed
-	if seed == "" {
-		seed, err = randomSeed()
-		if err != nil {
-			return nil, err
-		}
-	}
-	args := []string{"run", "--backend=rust", "--mbt", "--n-traces=" + strconv.Itoa(opts.Traces)}
-	args = append(args, runFlags(opts.Main, opts.Invariant, max(opts.MaxSamples, opts.Traces), opts.MaxSteps, seed)...)
-	args = append(args, "--out-itf="+filepath.Join(opts.OutDir, "trace_{seq}.itf.json"), spec)
-	out, err := r.run(ctx, "", args...)
-	if err != nil && strings.Contains(out.stderr, "Invariant violated") {
-		return nil, &InvariantError{Invariant: opts.Invariant, Trace: violatingTrace(opts.OutDir)}
-	}
-	if err != nil {
-		return nil, out.diagnostic("generate MBT traces", err)
-	}
-	files, err := listTraces(opts.OutDir)
-	if err != nil {
-		return nil, out.diagnostic("generate MBT traces", err)
-	}
-	if len(files) != opts.Traces {
-		return nil, out.diagnostic("generate MBT traces", fmt.Errorf("got %d ITF traces, want %d", len(files), opts.Traces))
-	}
-	return &GenerateResult{opts.OutDir, files, seed, out.duration, out.stdout, out.stderr}, nil
-}
-
-// InvariantError reports that the model broke its own invariant, so its
-// traces cannot be used as tests.
-type InvariantError struct {
-	Invariant string
-	Trace     string // The file with the steps, or empty.
-}
-
-func (e *InvariantError) Error() string {
-	return fmt.Sprintf("the model breaks its own invariant %s", e.Invariant)
-}
-
-// Quint numbers the traces from the most interesting one, so the first is a
-// shortest violation.
-func violatingTrace(dir string) string {
-	files, err := listTraces(dir)
-	if err != nil || len(files) == 0 {
-		return ""
-	}
-	data, err := os.ReadFile(files[0])
-	if err != nil {
-		return ""
-	}
-	var trace struct {
-		Meta struct{ Status string } `json:"#meta"`
-	}
-	if json.Unmarshal(data, &trace) != nil || trace.Meta.Status != "violation" {
-		return ""
-	}
-	return files[0]
-}
-
-func listTraces(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	bySeq := make(map[int]string)
-	var order []int
-	for _, entry := range entries {
-		stem, ok := strings.CutSuffix(entry.Name(), ".itf.json")
-		if !ok {
-			continue
-		}
-		seq, hasPrefix := strings.CutPrefix(stem, "trace_")
-		n, err := strconv.Atoi(seq)
-		if !hasPrefix || err != nil || n < 0 || !entry.Type().IsRegular() {
-			return nil, fmt.Errorf("unexpected Quint trace file %q", entry.Name())
-		}
-		if _, exists := bySeq[n]; exists {
-			return nil, fmt.Errorf("duplicate Quint trace sequence %d", n)
-		}
-		bySeq[n] = filepath.Join(dir, entry.Name())
-		order = append(order, n)
-	}
-	slices.Sort(order)
-	files := make([]string, 0, len(order))
-	for _, n := range order {
-		files = append(files, bySeq[n])
-	}
-	return files, nil
-}
-
-type SimOpts struct {
-	Spec, Main, Invariant string
-	Samples, MaxSteps     int
-	Seed                  string
-	NameSteps             bool // Record the action and picks of each step in a counterexample.
-}
-
-type SimResult struct {
-	Failure        *ModelFailure
-	Status         string
-	Seed           string
-	Duration       time.Duration
-	Violations     int
-	Longest        int // Steps of the longest run, or -1 if Quint did not say.
-	RawJSON        []byte
-	Stdout, Stderr string
-}
-
-// NoSteps explains a simulation whose Longest is 0. Its invariant was checked
-// in initial states only.
-const NoSteps = "no random run of the model took a step" + onlyInitial
-
-// StuckModel explains a bounded check whose result is Stuck.
-const StuckModel = "the model never takes a step" + onlyInitial
-
-const onlyInitial = `, so the invariant was only checked at the start.
-Every action of the model is impossible in its initial state. A common reason is a nondet in step that picks from a set which is still empty. That stops the actions that do not use it too. Move such a nondet into the action that needs it.`
-
-func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error) {
-	args := []string{"run", "--backend=rust"}
-	if opts.NameSteps {
-		args = append(args, "--mbt")
-	}
-	args = append(args, runFlags(opts.Main, opts.Invariant, opts.Samples, opts.MaxSteps, opts.Seed)...)
-	out, err := r.runJSON(ctx, opts.Spec, "simulation", args, "ok", "violation", false)
-	if err != nil {
-		return nil, err
-	}
-	// An explicit seed already binds the run. Otherwise require Quint to
-	// provide the seed before the caller can claim reproducible sampling.
-	if opts.Seed != "" {
-		out.seed = opts.Seed
-	} else if out.status == "ok" && strings.TrimSpace(out.seed) == "" {
-		return nil, errors.New("Quint simulation returned no seed")
-	}
-	var failure *ModelFailure
-	status, violations := "simulated", 0
-	if out.status == "violation" {
-		status, violations = "refuted", 1
-		failure = &ModelFailure{Mode: "sim", Seed: out.seed, Samples: opts.Samples, MaxSteps: opts.MaxSteps, ITF: out.itf, captureErr: out.captureErr}
-	}
-	return &SimResult{failure, status, out.seed, out.duration, violations, longestRun(out.raw), out.raw, out.stdout, out.stderr}, nil
-}
-
-// longestRun counts the steps of the trace in a result. Quint reports the
-// longest one if no run broke the invariant.
-func longestRun(raw []byte) int {
-	var result struct{ Trace []json.RawMessage }
-	if json.Unmarshal(raw, &result) != nil {
-		return -1
-	}
-	return len(result.Trace) - 1
-}
-
-type ObservationOpts struct {
-	Spec, Main, Observation string
-	Samples, MaxSteps       int
-	Seed                    string
-}
-
-type ObservationResult struct {
-	Name     string
-	Reached  bool
-	Seed     string
-	Duration time.Duration
-	RawJSON  []byte
-}
-
-func (r *Runner) CheckObservation(ctx context.Context, opts ObservationOpts) (*ObservationResult, error) {
-	if strings.TrimSpace(opts.Observation) == "" || strings.Contains(opts.Observation, ",") {
-		return nil, errors.New("Quint observation check requires one observation name")
-	}
-	args := []string{"run", "--backend=rust", "--observation=" + opts.Observation}
-	args = append(args, runFlags(opts.Main, "", opts.Samples, opts.MaxSteps, opts.Seed)...)
-	out, err := r.runJSON(ctx, opts.Spec, fmt.Sprintf("check observation %q", opts.Observation), args, "observed", "not observed", false)
-	if err != nil {
-		return nil, err
-	}
-	return &ObservationResult{opts.Observation, out.status == "observed", out.seed, out.duration, out.raw}, nil
-}
-
-// CheckObservations checks each goal separately; Quint otherwise reports success
-// when any of several observations is reached.
-func (r *Runner) CheckObservations(ctx context.Context, spec, main string, observations []string, samples, maxSteps int, seed string) ([]ObservationResult, error) {
-	results := make([]ObservationResult, 0, len(observations))
-	for _, name := range observations {
-		result, err := r.CheckObservation(ctx, ObservationOpts{spec, main, name, samples, maxSteps, seed})
-		if err != nil {
-			return nil, err
-		}
-		results = append(results, *result)
-	}
-	return results, nil
 }
 
 type BMCOpts struct {
@@ -510,8 +260,8 @@ func (r *Runner) VerifyBMC(ctx context.Context, opts BMCOpts) (*BMCResult, error
 	if opts.RequireSelectors && (!validBMCSelectors(opts.Main, opts.Invariant) || opts.MaxSteps <= 0) {
 		return nil, errors.New("bounded safety requires a module, invariant identifier and positive bound")
 	}
-	args := append([]string{"verify", "--backend=apalache"}, runFlags(opts.Main, opts.Invariant, 0, opts.MaxSteps, "")...)
-	out, err := r.runJSON(ctx, opts.Spec, "Apalache BMC", args, "ok", "violation", true)
+	args := append([]string{"verify", "--backend=apalache"}, verifyFlags(opts.Main, opts.Invariant, opts.MaxSteps)...)
+	out, err := r.runJSON(ctx, opts.Spec, "Apalache BMC", args, "ok", "violation")
 	if err != nil {
 		return nil, err
 	}
@@ -536,16 +286,10 @@ func specPath(spec string) (string, error) {
 	return filepath.Abs(spec)
 }
 
-func runFlags(main, invariant string, samples, steps int, seed string) []string {
+func verifyFlags(main, invariant string, steps int) []string {
 	var args []string
-	if samples > 0 {
-		args = append(args, "--max-samples="+strconv.Itoa(samples))
-	}
 	if steps > 0 {
 		args = append(args, "--max-steps="+strconv.Itoa(steps))
-	}
-	if seed != "" {
-		args = append(args, "--seed="+seed)
 	}
 	if main != "" {
 		args = append(args, "--main="+main)
@@ -640,11 +384,11 @@ type jsonOutput struct {
 	itf        json.RawMessage
 	captureErr error
 	commandOutput
-	status, seed string
-	raw          []byte
+	status string
+	raw    []byte
 }
 
-func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, success, failure string, isolate bool) (jsonOutput, error) {
+func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, success, failure string) (jsonOutput, error) {
 	spec, err := specPath(spec)
 	if err != nil {
 		return jsonOutput{}, err
@@ -660,15 +404,7 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	}
 	outputPath := filepath.Join(tmp, "result.json")
 	itfPath := filepath.Join(tmp, "counterexample.itf.json")
-	verify := args[0] == "verify"
-	if verify || failure == "violation" {
-		args = append(args, "--out-itf="+itfPath)
-	}
-	dir := ""
-	if isolate {
-		dir = tmp
-	}
-	out, runErr := r.run(ctx, dir, append(args, "--out="+outputPath, spec)...)
+	out, runErr := r.run(ctx, tmp, append(args, "--out-itf="+itfPath, "--out="+outputPath, spec)...)
 	expected := success
 	if runErr != nil {
 		var exit *exec.ExitError
@@ -679,28 +415,26 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	}
 	raw, err := os.ReadFile(outputPath)
 	if err != nil {
-		if isolate {
-			if err := r.needsJava(ctx); err != nil {
-				return jsonOutput{}, err
-			}
+		if err := r.needsJava(ctx); err != nil {
+			return jsonOutput{}, err
 		}
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("read result JSON (process: %v): %w", runErr, err))
 	}
-	status, seed, err := parseResult(raw)
+	status, err := parseResult(raw)
 	if err != nil {
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("invalid result JSON (process: %v): %w", runErr, err))
 	}
 	// Without a status, Quint did not get as far as running the model.
 	if status == "error" || status == "" {
-		if found := modelErrors(raw); found != nil {
+		if found := apalacheErrors(raw); found != nil {
 			return jsonOutput{}, found
 		}
 	}
 	if status != expected {
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("unexpected result status %q; want %q (process: %v)", status, expected, runErr))
 	}
-	result := jsonOutput{commandOutput: out, status: status, seed: seed, raw: raw}
-	if status == "violation" || (verify && status == "observed") {
+	result := jsonOutput{commandOutput: out, status: status, raw: raw}
+	if status == "violation" || status == "observed" {
 		if status == "observed" {
 			info, err := os.Lstat(itfPath)
 			if err != nil || !info.Mode().IsRegular() || info.Size() > MaxWitnessBytes {
@@ -709,41 +443,49 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 			}
 		}
 		result.itf, result.captureErr = os.ReadFile(itfPath)
-	} else if verify {
-		if _, err := os.Lstat(itfPath); !errors.Is(err, os.ErrNotExist) {
-			return jsonOutput{}, fmt.Errorf("%s: unexpected ITF output for %q", op, status)
-		}
+	} else if _, err := os.Lstat(itfPath); !errors.Is(err, os.ErrNotExist) {
+		return jsonOutput{}, fmt.Errorf("%s: unexpected ITF output for %q", op, status)
 	}
 	return result, nil
 }
 
-// ModelErrors says why Quint could not run a model.
-type ModelErrors struct{ List []ModelError }
-
-// ModelError is one of them. File is empty if Quint does not know the place.
-type ModelError struct {
-	Text      string
-	File      string
-	Line, Col int // Counted from one.
-}
-
-func (e *ModelErrors) Error() string {
-	var out []string
-	for _, m := range e.List {
-		text := m.Text
-		if m.File != "" {
-			text += fmt.Sprintf(" (%s:%d:%d)", filepath.Base(m.File), m.Line, m.Col)
-		} else if strings.HasSuffix(text, "Expected boolean") {
-			text += ". Check that the invariant is true or false in every state, and not a number for example"
-		}
-		out = append(out, text)
+// parseResult returns the top-level status. Reject an ambiguous one instead of
+// letting the JSON decoder accept the last value.
+func parseResult(raw []byte) (string, error) {
+	if !json.Valid(raw) {
+		return "", errors.New("malformed JSON")
 	}
-	return "Quint could not run the model: " + strings.Join(out, "\n")
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if token, _ := dec.Token(); token != json.Delim('{') {
+		return "", errors.New("expected an object")
+	}
+	status, seen := "", false
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return "", err
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return "", err
+		}
+		if key != "status" {
+			continue
+		}
+		if seen || value[0] != '"' {
+			return "", errors.New("invalid field \"status\"")
+		}
+		seen = true
+		if err := json.Unmarshal(value, &status); err != nil {
+			return "", err
+		}
+	}
+	return status, nil
 }
 
-// modelErrors reads why Quint stopped. Quint prints nothing if that happens in
-// the middle of a run.
-func modelErrors(raw []byte) *ModelErrors {
+// apalacheErrors reads why Quint stopped. Quint prints nothing if that happens
+// in the middle of a check.
+func apalacheErrors(raw []byte) *ModelErrors {
 	var result struct {
 		Errors []struct {
 			Explanation string
@@ -767,56 +509,4 @@ func modelErrors(raw []byte) *ModelErrors {
 		found.List = append(found.List, m)
 	}
 	return found
-}
-
-// Only the top-level status and seed are part of the runner's contract. Reject
-// ambiguous fields instead of letting the JSON decoder accept the last value.
-func parseResult(raw []byte) (status, seed string, err error) {
-	if !json.Valid(raw) {
-		return "", "", errors.New("malformed JSON")
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if token, _ := dec.Token(); token != json.Delim('{') {
-		return "", "", errors.New("expected an object")
-	}
-	seen := make(map[string]bool)
-	for dec.More() {
-		token, err := dec.Token()
-		if err != nil {
-			return "", "", err
-		}
-		key := token.(string)
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return "", "", err
-		}
-		var dst *string
-		switch key {
-		case "status":
-			dst = &status
-		case "seed":
-			dst = &seed
-		default:
-			continue
-		}
-		if seen[key] {
-			return "", "", fmt.Errorf("duplicate field %q", key)
-		}
-		seen[key] = true
-		if value[0] == '"' {
-			if err := json.Unmarshal(value, dst); err != nil {
-				return "", "", err
-			}
-			continue
-		}
-		if key == "seed" {
-			// Rust emits a u64. Preserve its decimal representation without a float conversion.
-			if _, err := strconv.ParseUint(string(value), 10, 64); err == nil {
-				seed = string(value)
-				continue
-			}
-		}
-		return "", "", fmt.Errorf("invalid field %q", key)
-	}
-	return status, seed, nil
 }
