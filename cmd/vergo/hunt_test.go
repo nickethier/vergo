@@ -37,7 +37,6 @@ func TestCounter(t *testing.T){
 
 func huntFixture(t *testing.T, bug string) string {
 	t.Helper()
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "vergo.yaml", `version: 1
 targets:

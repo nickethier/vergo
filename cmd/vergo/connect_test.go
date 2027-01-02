@@ -116,7 +116,6 @@ func TestConnectPlainNames(t *testing.T) {
 }
 
 func TestConnect(t *testing.T) {
-	requireQuint(t)
 	repo, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +170,7 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 		}
 	}
 	refused("there is no file pool.qnt", "-spec", "pool.qnt", "-invariant", "safe")
-	refused("type is int", append(args, "-invariant", "number")...)
+	refused("has the type int", append(args, "-invariant", "number")...)
 	refused("<-- the invariant is false here", append(args, "-invariant", "full")...)
 	refused(`no variable "size". It has free, users`, append(args, "-invariant", "safe", "-omit", "size")...)
 	refused("leaves no variable", append(args, "-invariant", "safe", "-omit", "users,free")...)

@@ -66,7 +66,7 @@ jobs:
           GOGC=400 go run ./internal/citest -timeout=15m
 
   # Libraries import the module in pkg, so it supports an older Go release than
-  # the command, and it must stay without requirements.
+  # the command, and goint must stay the only requirement.
   library:
     name: library for model tests (go 1.25.14)
     runs-on: ubuntu-latest
@@ -95,7 +95,8 @@ jobs:
         run: |
           set -eu
           go mod tidy -diff
-          test "$(go list -m all)" = github.com/nickethier/vergo/pkg
+          modules=$(go list -deps -test -f '{{with .Module}}{{.Path}}{{end}}' ./... | sort -u | paste -sd' ')
+          test "$modules" = "github.com/nickethier/goint github.com/nickethier/vergo/pkg"
           go vet ./...
           go test -count=1 ./...
 
@@ -142,7 +143,6 @@ jobs:
           export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$VERGO_JAVA_HOME/bin:$PATH"
           quint --version
-          goint --version
           java -version
           # Some tests compare goint with Apalache, which needs Java. The first
           # check downloads Apalache, so it must run alone.
@@ -157,7 +157,7 @@ jobs:
             ./cmd/vergo ./internal/quint/... ./internal/manifest \
             ./pkg/... ./specs ./examples/concurrent/... ./examples/distributed/...
 
-      - name: Check saved replay and optional skips without Quint
+      - name: Check that only Apalache needs Quint
         if: matrix.quint == 'absent'
         shell: bash
         run: |
@@ -168,54 +168,22 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestDeadlineExample|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestCounterMBT|TestPaymentMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestRecoveryWitness|TestRecoveryWitnessDiff|TestRecoveryBMC|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
+          go test -count=1 -v -run '^(TestDeadlineExample|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestCounterMBT|TestPaymentMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestRecoveryWitness|TestRecoveryWitnessDiff|TestRecoveryBMC|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
             ./cmd/vergo ./pkg/shared/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/counter ./examples/distributed/payment ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
-          grep -q '^--- PASS: TestInspectMBT ' "$log"
-          grep -q '^--- PASS: TestReplayTimeline ' "$log"
-          grep -q '^--- PASS: TestCampaignInspection ' "$log"
-          grep -q '^--- PASS: TestLocalImports ' "$log"
-          grep -q '^--- PASS: TestQuintTransitiveImportOutsideModule ' "$log"
-          grep -q '^--- SKIP: TestQuintFromFieldReceipt ' "$log"
-          grep -q '^--- SKIP: TestTemporalLargeCompilation ' "$log"
-          grep -q '^--- SKIP: TestIssuerSchedules ' "$log"
-          grep -q '^--- PASS: TestBoundedWitnessReceipt ' "$log"
-          grep -q '^--- PASS: TestBMCObservation ' "$log"
-          grep -q '^--- PASS: TestValidateWitnessITF ' "$log"
-          grep -q '^    --- SKIP: TestVerifyBoundedObservations/goint ' "$log"
           grep -q '^    --- SKIP: TestVerifyBoundedObservations/apalache ' "$log"
-          grep -q '^--- PASS: TestRecoveryWitness ' "$log"
-          grep -q '^--- PASS: TestRecoveryWitnessDiff ' "$log"
-          grep -q '^--- SKIP: TestRecoveryBMC ' "$log"
-          grep -q '^--- SKIP: TestIssuerBMC ' "$log"
-          grep -q '^--- PASS: TestCausalChains ' "$log"
-          grep -q '^--- SKIP: TestCausalChainMonitor ' "$log"
-          grep -q '^--- SKIP: TestFencedModel ' "$log"
-          grep -q '^--- SKIP: TestDeadlineExample ' "$log"
-          grep -q '^--- PASS: TestExplainModelAttribution ' "$log"
-          grep -q '^--- PASS: TestExplainBeforeFirstVerification ' "$log"
-          grep -q '^--- PASS: TestTemporalIncompleteNoReceipt ' "$log"
-          grep -q '^--- PASS: TestRegressWorkflow ' "$log"
-          grep -q '^--- PASS: TestLeaseRegressionReplay ' "$log"
-          grep -q '^--- PASS: TestJointRegression ' "$log"
-          grep -q '^--- SKIP: TestJointRecoveryMBT ' "$log"
-          grep -q '^--- PASS: TestResourceRegression ' "$log"
-          grep -q '^--- SKIP: TestResourceRecoveryMBT ' "$log"
-          grep -q '^--- PASS: TestFencedWriteGates ' "$log"
-          grep -q '^--- PASS: TestFencedRegression ' "$log"
-          grep -q '^--- SKIP: TestFencedMBT ' "$log"
-          grep -q '^--- SKIP: TestFencedMonitor ' "$log"
-          grep -q '^--- SKIP: TestLeaseContention ' "$log"
-          grep -q '^--- PASS: TestProbeRegression ' "$log"
-          grep -q '^--- SKIP: TestProbeMBT ' "$log"
-          grep -q '^--- PASS: TestOutboxRegression ' "$log"
-          grep -q '^--- SKIP: TestOutboxMBT ' "$log"
-          grep -q '^--- SKIP: TestOutboxMonitor ' "$log"
+          for test in TestDeadlineExample TestFencedMBT TestFencedMonitor TestIssuerBMC TestVerifyBoundedObservations/goint; do
+            grep -Eq "^ *--- PASS: $test " "$log"
+          done
+          # The campaign runs the inspect subtest itself, in another process.
+          if grep -E '^ *--- SKIP' "$log" | grep -Ev '/apalache |TestCampaignInspection/inspect '; then
+            echo "A test without Apalache was skipped" >&2
+            exit 1
+          fi
 
       - name: Compare a gRPC service with its model
         if: matrix.quint == 'required'
         run: |
           set -eu
-          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
           go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
           cd examples/distributed/grpc
           go mod verify
@@ -226,7 +194,6 @@ jobs:
         if: matrix.quint == 'required'
         run: |
           set -eu
-          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
           cd examples/distributed/raft
           go mod verify
           go vet ./...
@@ -242,20 +209,10 @@ jobs:
               go mod download
               go mod verify
               go vet ./...
+              go test -race -count=1 ./...
               if [ "${{ matrix.quint }}" = required ]; then
-                export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
-                export VERGO_REQUIRE_QUINT=1
-                go test -race -count=1 ./...
                 "$RUNNER_TEMP/vergo" verify
                 "$RUNNER_TEMP/vergo" status
-              else
-                log="$RUNNER_TEMP/$pilot-absent.log"
-                GOPROXY=off go test -race -v -count=1 ./... | tee "$log"
-                prefix=DNS
-                if [ "$pilot" = turn34c ]; then prefix=TURN; fi
-                grep -q "^--- PASS: Test${prefix}Wire " "$log"
-                grep -q "^--- PASS: Test${prefix}Replay " "$log"
-                grep -q "^--- SKIP: Test${prefix}MBT " "$log"
               fi
             )
           done
@@ -304,9 +261,6 @@ jobs:
       - name: Run self-verification and distributed conformance
         run: |
           set -eu
-          sh .github/workflows/install-quint.sh
-          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
-          export VERGO_REQUIRE_QUINT=1
           go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
           "$RUNNER_TEMP/vergo" verify
           "$RUNNER_TEMP/vergo" status

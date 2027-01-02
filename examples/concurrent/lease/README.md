@@ -19,11 +19,10 @@ model to reach expired leases and stale writes.
 From the repository root:
 
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/concurrent/lease
+go test -race -count=1 ./examples/concurrent/lease
 ```
 
 ## Expected outcome
 
-The test passes when Quint is installed. Without Quint it skips, except
-`TestLeaseRegressionReplay`, which replays a saved failure. See
+The test passes. `TestLeaseRegressionReplay` replays a saved failure. See
 [concurrent/README.md](../README.md).

@@ -328,11 +328,16 @@ func TestModels(t *testing.T) {
 		"other/o_test.go":     "package other\n",
 		"other/unchanged.qnt": "module u {}",
 	})
-	if ids, err := modelTargets(root); err != nil || strings.Join(ids, " ") != "g m" {
+	if ids, apalache, err := modelTargets(root); err != nil || apalache || strings.Join(ids, " ") != "g m" {
 		t.Fatal(ids, err)
 	}
-	if ids, err := modelTargets(t.TempDir()); err != nil || ids != nil {
+	if ids, _, err := modelTargets(t.TempDir()); err != nil || ids != nil {
 		t.Fatal(ids, err)
+	}
+	apalacheRoot := t.TempDir()
+	write(t, apalacheRoot, map[string]string{"vergo.yaml": "version: 1\ntargets:\n  - {name: m, engine: quint, mode: bmc, spec: m.qnt, module: m, invariant: safe, bmc_backend: apalache}\n"})
+	if _, apalache, err := modelTargets(apalacheRoot); err != nil || !apalache {
+		t.Fatal(apalache, err)
 	}
 
 	git(t, root, "init", "-q")

@@ -36,7 +36,6 @@ func TestNoCampaign(t *testing.T){}
 `
 
 func TestReplayAndShrinkMBT(t *testing.T) {
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "vergo.yaml", `version: 1
 targets:
@@ -153,7 +152,6 @@ func TestKeys(t *testing.T){
 // A shorter run is found by leaving steps out, also if it fails with other
 // values, and if the code panics.
 func TestShrinkLeavesStepsOut(t *testing.T) {
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "vergo.yaml", `version: 1
 targets:

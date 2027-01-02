@@ -145,8 +145,8 @@ Run from the module root. The full live benchmark can take several minutes.
 
 ```sh
 go test ./pkg/trace -run '^TestCausalChains$' -bench '^Benchmark(CausalChains|CountCausalOrders)$' -benchmem -cpu=1 -count=3 -benchtime=200ms
-VERGO_REQUIRE_QUINT=1 go test ./pkg/trace -run '^TestCausalChainMonitor$' -count=1 -v
-VERGO_REQUIRE_QUINT=1 go test ./pkg/trace -run '^$' -bench '^BenchmarkCausalMonitor$' -benchtime=1x -timeout=90m
+go test ./pkg/trace -run '^TestCausalChainMonitor$' -count=1 -v
+go test ./pkg/trace -run '^$' -bench '^BenchmarkCausalMonitor$' -benchtime=1x -timeout=90m
 ```
 
 The monitor test places the only unsafe prefix in the last of 252 orders.

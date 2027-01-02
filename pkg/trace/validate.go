@@ -1,14 +1,11 @@
 package trace
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/shared/conformance"
 	"github.com/nickethier/vergo/pkg/shared/quint"
 )
@@ -80,7 +78,7 @@ type Report struct {
 	Witness            []EventRef // shortest unsafe prefix of the first failing order checked
 	Spec               string
 	SpecSHA256         string
-	QuintVersion       string
+	GointVersion       string
 	Ops                int
 	Segments           int
 	MaxObservedOverlap int
@@ -202,14 +200,10 @@ func newReport(method, spec, module string) Report {
 // error.
 func Execute(t *testing.T, rec *Recorder, cfg Config) (Report, error) {
 	t.Helper()
-	runner, err := quint.Resolve()
-	if err != nil {
-		return newReport(MethodLinearizability, cfg.Spec, cfg.Module), err
-	}
-	return execute(t, runner, rec, cfg)
+	return execute(t, rec, cfg)
 }
 
-func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (report Report, err error) {
+func execute(t *testing.T, rec *Recorder, cfg Config) (report Report, err error) {
 	t.Helper()
 	start := time.Now()
 	report = newReport(MethodLinearizability, cfg.Spec, cfg.Module)
@@ -256,9 +250,7 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 	report.SpecSHA256 = hashBefore
 	ctx, cancel := context.WithTimeout(t.Context(), quintTimeout)
 	defer cancel()
-	if report.QuintVersion, err = runner.Version(ctx); err != nil {
-		return report, err
-	}
+	report.GointVersion = quint.GointVersion
 
 	if len(ops) == 0 {
 		report.Status = StatusPassed
@@ -277,7 +269,7 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 	if err := os.WriteFile(filepath.Join(dir, "engine.qnt"), []byte(engineSource), 0o600); err != nil {
 		return report, err
 	}
-	sim, err := runCheck(ctx, runner, dir, source, len(ops)+2, report)
+	sim, err := runCheck(ctx, dir, source, len(ops)+2, report)
 	if err != nil {
 		return report, err
 	}
@@ -288,7 +280,7 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 		report.Status = StatusPassed
 		return report, nil
 	}
-	failing, linearized, frontier, err := parseFailure(sim.RawJSON)
+	failing, linearized, frontier, err := parseFailure(sim)
 	if err != nil {
 		return report, fmt.Errorf("trace: refuted but counterexample unreadable: %w", err)
 	}
@@ -304,13 +296,13 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 
 // runCheck runs a deterministic check and binds it to the same spec closure
 // as the one hashed before invoking Quint.
-func runCheck(ctx context.Context, runner *quint.Runner, dir, source string, steps int, report Report) (*quint.SimResult, error) {
+func runCheck(ctx context.Context, dir, source string, steps int, report Report) (*quint.SimResult, error) {
 	checkPath := filepath.Join(dir, "check.qnt")
 	if err := os.WriteFile(checkPath, []byte(source), 0o600); err != nil {
 		return nil, err
 	}
 
-	sim, err := runner.Simulate(ctx, quint.SimOpts{
+	sim, err := quint.Goint{}.Simulate(ctx, quint.SimOpts{
 		Spec: checkPath, Main: checkModule, Invariant: "alive", Samples: 1, MaxSteps: steps,
 	})
 	if err != nil {
@@ -389,14 +381,6 @@ func generateCheck(dir, specAbs, module string, segments [][]Op) (source string,
 	return b.String(), rendered, nil
 }
 
-// irNode is the part of Quint's IR JSON needed to verify a trace verdict.
-type irNode struct {
-	Opcode string          `json:"opcode"`
-	Kind   string          `json:"kind"`
-	Value  json.RawMessage `json:"value"`
-	Args   []irNode        `json:"args"`
-}
-
 // A successful simulation can stop at a disabled action. Require the initial
 // state and one step per operation, with a surviving configuration after
 // collapsing the final segment. Decode only the final search frontier.
@@ -404,42 +388,37 @@ func checkCompletion(sim *quint.SimResult, ops, segments int) error {
 	if sim.Status != "simulated" {
 		return fmt.Errorf("unexpected simulation status %q", sim.Status)
 	}
-	var res struct {
-		Trace []json.RawMessage `json:"trace"`
-	}
-	if err := json.Unmarshal(sim.RawJSON, &res); err != nil {
-		return err
-	}
-	if len(res.Trace) != ops+1 {
-		return fmt.Errorf("got %d states, expected an initial state and %d operation steps", len(res.Trace), ops)
-	}
-	var last irNode
-	if err := json.Unmarshal(res.Trace[ops], &last); err != nil {
-		return err
-	}
-	vars := stateVars(last)
-	if len(vars) != 3 {
-		return errors.New("missing or ambiguous final state")
-	}
-	segment, err := intVar(vars, "segment")
+	tr, err := itf.Parse(sim.Trace)
 	if err != nil {
 		return err
 	}
-	linearized, err := intVar(vars, "linearized")
+	if len(tr.States) != ops+1 {
+		return fmt.Errorf("got %d states, expected an initial state and %d operation steps", len(tr.States), ops)
+	}
+	last := tr.States[ops]
+	if len(last.Vars) != 3 {
+		return errors.New("missing or ambiguous final state")
+	}
+	segment, err := intVar(last, "segment")
+	if err != nil {
+		return err
+	}
+	linearized, err := intVar(last, "linearized")
 	if err != nil {
 		return err
 	}
 	if segment != segments || linearized != 0 {
 		return fmt.Errorf("finished %d of %d segments with %d partial steps", segment, segments, linearized)
 	}
-	configs := vars["configs"]
-	if configs.Kind != "app" || configs.Opcode != "Set" || len(configs.Args) == 0 {
+	v, _ := last.Var("configs")
+	configs, _ := v.(itf.Set)
+	if len(configs.Elements) == 0 {
 		return errors.New("missing or empty final configuration set")
 	}
-	for _, config := range configs.Args {
-		fields := stateVars(config)
-		done := fields["done"]
-		if len(fields) != 2 || fields["st"].Kind == "" || done.Kind != "app" || done.Opcode != "Set" || done.Args == nil || len(done.Args) != 0 {
+	for _, config := range configs.Elements {
+		fields, _ := config.(map[string]any)
+		done, ok := fields["done"].(itf.Set)
+		if len(fields) != 2 || fields["st"] == nil || !ok || len(done.Elements) != 0 {
 			return errors.New("malformed or uncollapsed final configuration")
 		}
 	}
@@ -449,59 +428,37 @@ func checkCompletion(sim *quint.SimResult, ops, segments int) error {
 // parseFailure reads the failing segment, the number of ops linearized in it
 // before every configuration died, and the live configuration count just
 // before that, from a violated simulation's counterexample.
-func parseFailure(raw []byte) (segment, linearized, frontier int, err error) {
-	var res struct {
-		Trace []irNode `json:"trace"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&res); err != nil {
+func parseFailure(sim *quint.SimResult) (segment, linearized, frontier int, err error) {
+	tr, err := itf.Parse(sim.Trace)
+	if err != nil {
 		return 0, 0, 0, err
 	}
-	if len(res.Trace) < 2 {
-		return 0, 0, 0, fmt.Errorf("counterexample has %d states", len(res.Trace))
+	if len(tr.States) < 2 {
+		return 0, 0, 0, fmt.Errorf("counterexample has %d states", len(tr.States))
 	}
-	last, prev := stateVars(res.Trace[len(res.Trace)-1]), stateVars(res.Trace[len(res.Trace)-2])
+	last, prev := tr.States[len(tr.States)-1], tr.States[len(tr.States)-2]
 	if segment, err = intVar(last, "segment"); err != nil {
 		return 0, 0, 0, err
 	}
 	if linearized, err = intVar(last, "linearized"); err != nil {
 		return 0, 0, 0, err
 	}
-	configs, ok := prev["configs"]
+	v, _ := prev.Var("configs")
+	configs, ok := v.(itf.Set)
 	if !ok {
 		return 0, 0, 0, errors.New("counterexample lacks configs")
 	}
-	return segment, linearized - 1, len(configs.Args), nil
+	return segment, linearized - 1, len(configs.Elements), nil
 }
 
-// stateVars maps variable names to values in a Rec node whose args alternate
-// name, value. Invalid records cannot supply evidence.
-func stateVars(state irNode) map[string]irNode {
-	if state.Kind != "app" || state.Opcode != "Rec" || len(state.Args)%2 != 0 {
-		return nil
+func intVar(state itf.State, name string) (int, error) {
+	v, ok := state.Var(name)
+	if !ok {
+		return 0, fmt.Errorf("the state lacks the variable %s", name)
 	}
-	vars := make(map[string]irNode)
-	for i := 0; i < len(state.Args); i += 2 {
-		var name string
-		if state.Args[i].Kind != "str" || json.Unmarshal(state.Args[i].Value, &name) != nil {
-			return nil
-		}
-		if _, duplicate := vars[name]; duplicate {
-			return nil
-		}
-		vars[name] = state.Args[i+1]
-	}
-	return vars
-}
-
-func intVar(vars map[string]irNode, name string) (int, error) {
-	node, ok := vars[name]
-	if !ok || node.Kind != "int" {
-		return 0, fmt.Errorf("Quint state lacks int variable %s", name)
-	}
-	n, err := strconv.Atoi(strings.Trim(string(node.Value), `"`))
+	n, err := itf.Decode[int](v)
 	if err != nil {
-		return 0, fmt.Errorf("Quint state variable %s: %w", name, err)
+		return 0, fmt.Errorf("variable %s: %w", name, err)
 	}
 	return n, nil
 }
@@ -522,25 +479,11 @@ func diagnose(index, total int, seg []Op, rendered map[int]string, linearized, f
 }
 
 // Validate checks the recorded trace against cfg and fails t unless it is
-// linearizable under the protocol. It skips t when Quint is not installed,
-// unless VERGO_REQUIRE_QUINT=1 (or VERGO_QUINT_BIN is set), and writes a
-// conformance artifact when VERGO_CONFORMANCE_ARTIFACT_DIR is set.
+// linearizable under the protocol. It writes a conformance artifact when VERGO_CONFORMANCE_ARTIFACT_DIR is set.
 func Validate(t *testing.T, rec *Recorder, cfg Config) Report {
 	t.Helper()
-	report, err := execute(t, requireRunner(t), rec, cfg)
+	report, err := execute(t, rec, cfg)
 	return finishValidation(t, report, err, nil)
-}
-
-func requireRunner(t testing.TB) *quint.Runner {
-	t.Helper()
-	runner, err := quint.Resolve()
-	if err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
-			t.Fatalf("trace: Quint unavailable: %v", err)
-		}
-		t.Skipf("trace: Quint unavailable: %v", err)
-	}
-	return runner
 }
 
 func finishValidation(t *testing.T, report Report, err error, files map[string]string) Report {
@@ -581,7 +524,7 @@ func emitArtifact(t *testing.T, report Report, runErr error, files map[string]st
 		Spec:         report.Spec,
 		SpecSHA256:   report.SpecSHA256,
 		TraceFiles:   files,
-		QuintVersion: report.QuintVersion,
+		GointVersion: report.GointVersion,
 		Ops:          report.Ops,
 		Segments:     report.Segments,
 		DurationMS:   report.Duration.Milliseconds(),

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -219,7 +218,7 @@ func TestRunQuintReplaysRegressionsBeforeGeneratedTraces(t *testing.T) {
 	artifacts := t.TempDir()
 	t.Setenv(conformance.EnvArtifactDir, artifacts)
 	got := mbt.Run(t, cfg)
-	if got.Status != "conformance_passed" || got.TracesRun != 51 || got.PassedTraces != 51 || got.Results[0].Name != "regression" || got.Results[1].Index != 1 || got.QuintVersion == "" || len(got.SpecSHA256) != 64 || got.Seed != "1" || got.ActionCoverage["add"] != (mbt.ActionStats{Steps: 1, Traces: 1}) {
+	if got.Status != "conformance_passed" || got.TracesRun != 51 || got.PassedTraces != 51 || got.Results[0].Name != "regression" || got.Results[1].Index != 1 || got.GointVersion == "" || len(got.SpecSHA256) != 64 || got.Seed != "1" || got.ActionCoverage["add"] != (mbt.ActionStats{Steps: 1, Traces: 1}) {
 		t.Fatalf("report = %+v", got)
 	}
 	out, err := conformance.ReadDir(artifacts)
@@ -270,9 +269,6 @@ func TestExecuteRejectsZeroStepGeneratedTracesAndPanickingGate(t *testing.T) {
 	deadCfg.Traces, deadCfg.MaxSteps = 3, 5
 	report, err := mbt.Execute(t, deadCfg)
 	if err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") != "1" && strings.Contains(err.Error(), "Quint not found") {
-			t.Skip(err)
-		}
 		t.Fatal(err)
 	}
 	if report.Status != "coverage_insufficient" || report.Seed == "" {
@@ -328,9 +324,8 @@ func TestCampaignPlanAndExplicitSavedOnly(t *testing.T) {
 	if err != nil || plan.Traces != 0 || plan.MaxSteps != 0 || plan.MaxSamples != 0 {
 		t.Fatalf("saved plan = %+v, err = %v", plan, err)
 	}
-	t.Setenv("VERGO_QUINT_BIN", filepath.Join(t.TempDir(), "missing"))
 	got := mbt.Run(t, cfg)
-	if got.TracesRun != 1 || got.GeneratedTraces != 0 || got.QuintVersion != "" || got.SpecSHA256 == "" {
+	if got.TracesRun != 1 || got.GeneratedTraces != 0 || got.GointVersion != "" || got.SpecSHA256 == "" {
 		t.Fatalf("saved-only = %+v", got)
 	}
 	for _, field := range []string{"Traces", "MaxSamples", "MaxSteps", "Seed"} {
@@ -369,20 +364,5 @@ func TestCampaignRejectsRepeatedInput(t *testing.T) {
 	writeFile(t, cfg.TracesDir, "two.itf.json", strings.Replace(traceJSON, `"vars"`, `"#meta":{"timestamp":42}, "vars"`, 1))
 	if _, err := mbt.Execute(t, cfg); err == nil || !strings.Contains(err.Error(), "duplicate saved execution") {
 		t.Fatalf("accepted duplicate execution: %v", err)
-	}
-}
-
-func TestInvalidQuintOverrideFailsRun(t *testing.T) {
-	if os.Getenv("MBT_INVALID_QUINT_CHILD") == "1" {
-		cfg := config(counter())
-		cfg.Spec = writeFile(t, t.TempDir(), "probe.qnt", "module probe {}")
-		mbt.Run(t, cfg)
-		return
-	}
-	// A t.Skip would return exit status zero even with a bad override.
-	cmd := exec.Command(os.Args[0], "-test.run=^TestInvalidQuintOverrideFailsRun$")
-	cmd.Env = append(os.Environ(), "MBT_INVALID_QUINT_CHILD=1", "VERGO_REQUIRE_QUINT=0", "VERGO_QUINT_BIN="+filepath.Join(t.TempDir(), "missing"))
-	if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("MBT requires Quint")) {
-		t.Fatalf("bad Quint override did not fail: %v, %s", err, out)
 	}
 }

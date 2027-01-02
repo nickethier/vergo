@@ -18,7 +18,7 @@ go install github.com/nickethier/vergo/cmd/vergo@latest
 | --- | --- | --- |
 | Find inputs that break a rule | Nothing | |
 | Prove a rule | Lean | `vergo setup` |
-| Test code against a model | Quint, and a C compiler on Linux | `vergo setup -quint -lean=false -guide=false` |
+| Test code against a model | A C compiler on Linux. Up to v0.5.0 also Quint | `vergo setup -quint -lean=false -guide=false`, up to v0.5.0 only |
 
 [`vergo setup`](docs/setup.md) downloads the right version for Vergo's own use. It supports Linux and macOS, shows you the plan and asks first.
 
@@ -108,20 +108,21 @@ Vergo runs the model's steps against the code and compares the two after each on
 $ vergo verify
 …
 ✗ seat-go: the code and the model disagree
-  3 of 50 sequences of steps failed. This is the first:
+  7 of 50 sequences of steps failed. This is the first:
 …
     1  wait()            (no change)
-    2  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
-    3  wait()            minutes = 5
-    4  release()         holder = "", minutes = 0
-    5  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
-    6  wait()            minutes = 5   <-- they differ here
+    2  wait()            (no change)
+    3  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
+    4  wait()            minutes = 5
+    5  release()         holder = "", minutes = 0
+    6  hold(who: "ann")  holder = "ann", minutes = 10
+    7  wait()            minutes = 5   <-- they differ here
 …
-  After step 6:
+  After step 7:
     holder   model "ann"   code ""
 ```
 
-Bob gave the seat back, but the timer from his hold kept running. Five minutes into Ann's hold, it takes the seat away from her. The waiting costs no real time, because the test has its own clock, which moves on when all of your code is waiting.
+Ann gave the seat back and took it again, but the timer from the first hold kept running. Five minutes into the second hold, it takes the seat away. The waiting costs no real time, because the test has its own clock, which moves on when all of your code is waiting.
 
 ### Write your first model
 
@@ -197,7 +198,7 @@ vergo verify ./...
 vergo verify --json --full > vergo-report.json
 ```
 
-`setup` installs Lean in `~/.vergo`, which you can cache between runs. The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`, which include your models. Keep only the one you use. For models, add `-quint` to `setup`.
+`setup` installs Lean in `~/.vergo`, which you can cache between runs. The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`, which include your models. Keep only the one you use. Up to v0.5.0, add `-quint` to `setup` for models.
 
 Commit your rules, and `vergo.yaml`, contracts, proofs and helpers if you have them. Ignore `.vergo/`. Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
 

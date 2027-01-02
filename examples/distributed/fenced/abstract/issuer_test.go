@@ -22,7 +22,7 @@ type issuerSnapshot struct {
 // independent observation and the two model mutants. Only a counterexample
 // with the intended final transition counts as detection.
 func TestIssuerSchedules(t *testing.T) {
-	runner := issuerRunner(t)
+	runner := quint.Goint{}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	opts := issuerOptions(t)

@@ -9,6 +9,7 @@ require (
 )
 
 require (
+	github.com/nickethier/goint v0.0.0-20270101222829-d373cc0e734c // indirect
 	github.com/pion/dtls/v3 v3.0.7 // indirect
 	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/randutil v0.1.0 // indirect

@@ -30,16 +30,13 @@ var missingName = regexp.MustCompile(`Name '([^']+)' not found`)
 func explainModelErrors(err error, source string, r Report) error {
 	var found *quint.ModelErrors
 	if !errors.As(err, &found) {
-		return fmt.Errorf("trace: quint: %w", err)
+		return fmt.Errorf("trace: %w", err)
 	}
 	spec := filepath.Base(r.Spec)
 	lines := strings.Split(source, "\n")
 	var out []string
 	for _, m := range found.List {
 		text := m.Text
-		if strings.HasPrefix(text, "[QNT") {
-			_, text, _ = strings.Cut(text, "] ")
-		}
 		text, _, _ = strings.Cut(text, "\n")
 		name := ""
 		if match := missingName.FindStringSubmatch(text); match != nil {
@@ -81,7 +78,7 @@ const maxReplayed = 1000
 
 // explainUnsafe records the state of the model after each event. The last one
 // is unsafe. The verdict does not depend on this second run of Quint.
-func (r *Report) explainUnsafe(ctx context.Context, runner *quint.Runner, dir string, events []CausalEvent, note string) {
+func (r *Report) explainUnsafe(ctx context.Context, dir string, events []CausalEvent, note string) {
 	r.failure = &conformance.Failure{Kind: conformance.FailUnsafe}
 	var message strings.Builder
 	if len(events) == 0 {
@@ -96,7 +93,7 @@ func (r *Report) explainUnsafe(ctx context.Context, runner *quint.Runner, dir st
 	}
 	r.failure.Message = message.String()
 
-	states, err := r.replayStates(ctx, runner, dir, events)
+	states, err := r.replayStates(ctx, dir, events)
 	if err != nil {
 		r.failure.Message += "\n\nVergo could not show the steps: " + strings.TrimPrefix(err.Error(), "trace: ")
 		return
@@ -114,7 +111,7 @@ func eventText(ev CausalEvent) string {
 }
 
 // replayStates returns the state before the events and after each of them.
-func (r Report) replayStates(ctx context.Context, runner *quint.Runner, dir string, events []CausalEvent) ([]any, error) {
+func (r Report) replayStates(ctx context.Context, dir string, events []CausalEvent) ([]any, error) {
 	if len(events) > maxReplayed {
 		return nil, fmt.Errorf("there are more than %d", maxReplayed)
 	}
@@ -139,7 +136,7 @@ func (r Report) replayStates(ctx context.Context, runner *quint.Runner, dir stri
   val alive = safe(vergo_state)
 }
 `)
-	sim, err := runCheck(ctx, runner, dir, b.String(), max(1, len(events)), r)
+	sim, err := runCheck(ctx, dir, b.String(), max(1, len(events)), r)
 	if err != nil {
 		return nil, err
 	}

@@ -20,7 +20,7 @@ vergo verify payment-model payment-go
 To see a failure, change `if !s.paid[order]` in `Server.ServeHTTP` to `if true`.
 A request then charges again if it arrives after its client has given up and
 asked once more. Such a run is kept in `testdata/payment`, so the test finds this
-bug also without Quint.
+bug before it tries new runs.
 
 The test compares only orders that the server knows, its charges, what the client
 knows and what is on its way. The client's own waiting is left out, because the

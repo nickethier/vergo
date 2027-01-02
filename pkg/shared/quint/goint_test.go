@@ -1,30 +1,14 @@
 package quint
 
 import (
-	"context"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-)
 
-func integrationGoint(t *testing.T) *Goint {
-	t.Helper()
-	g, err := ResolveGoint()
-	if err == nil {
-		_, err = g.Version(t.Context())
-	}
-	if err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_GOINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
-	return g
-}
+	"github.com/nickethier/goint"
+	"github.com/nickethier/vergo/pkg/itf"
+)
 
 const counting = `module m {
  var x: int
@@ -40,7 +24,7 @@ const counting = `module m {
 }`
 
 func TestGoint(t *testing.T) {
-	g := integrationGoint(t)
+	g := Goint{}
 	dir := t.TempDir()
 	t.Chdir(dir)
 	scratch := t.TempDir()
@@ -66,7 +50,10 @@ func TestGoint(t *testing.T) {
 			t.Fatalf("%s in %d steps: %+v, %v", tc.invariant, tc.steps, got, err)
 		}
 		if got.Failure != nil {
-			saved, err := SaveCounterexample(".", "m.qnt", "m", tc.invariant, "digest", "0.35.0", got.Failure)
+			if tr, err := itf.Parse(got.Failure.ITF); err != nil || tr.States[2].Action != "step" {
+				t.Fatalf("counterexample: %+v, %v", tr, err)
+			}
+			saved, err := SaveCounterexample(".", "m.qnt", "m", tc.invariant, "digest", got.Failure)
 			if err != nil || saved.Step != 2 || strings.Contains(saved.Rerun, "-backend") {
 				t.Fatalf("counterexample: %+v, %v", saved, err)
 			}
@@ -85,7 +72,7 @@ func TestGoint(t *testing.T) {
 			t.Errorf("the witness has a directory in it: %s", got.ITF)
 		}
 	}
-	if _, err := g.CheckBMCObservation(t.Context(), opts("good", 2), "missing"); err == nil || !strings.Contains(err.Error(), "'missing' not found") {
+	if _, err := g.CheckBMCObservation(t.Context(), opts("good", 2), "missing"); err == nil || !strings.Contains(err.Error(), "no definition named missing") {
 		t.Errorf("missing observation: %v", err)
 	}
 
@@ -94,7 +81,7 @@ func TestGoint(t *testing.T) {
 		t.Errorf("a model without a step: %+v, %v", got, err)
 	}
 	writeFile(t, "m.qnt", strings.Replace(strings.Replace(counting, "action step", "action other", 1), "action any_", "action step", 1), 0o600)
-	if got, err := g.VerifyBMC(t.Context(), opts("good", 2)); err == nil || !strings.Contains(err.Error(), "bmc_backend: apalache") || strings.Contains(err.Error(), "The trace is in") {
+	if got, err := g.VerifyBMC(t.Context(), opts("good", 2)); err == nil || !strings.Contains(err.Error(), "bmc_backend: apalache") {
 		t.Errorf("a model with endless choices: %+v, %v", got, err)
 	}
 	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
@@ -105,7 +92,7 @@ func TestGoint(t *testing.T) {
 // Apalache shares no code with goint beyond the model.
 func TestGointAgreesWithApalache(t *testing.T) {
 	r, ctx := integrationRunner(t)
-	g := integrationGoint(t)
+	g := Goint{}
 	spec := writeFile(t, filepath.Join(t.TempDir(), "m.qnt"), `module m {
  var x: int
  var s: Set[int]
@@ -138,114 +125,8 @@ func TestGointAgreesWithApalache(t *testing.T) {
 	}
 }
 
-// fakeGoint prints $OUT, writes $TRACE if it is not empty and exits with $EXIT.
-func fakeGoint(t *testing.T, out, trace, exit string) *Goint {
-	t.Helper()
-	t.Setenv("OUT", out)
-	t.Setenv("TRACE", trace)
-	t.Setenv("EXIT", exit)
-	return &Goint{writeFile(t, filepath.Join(t.TempDir(), "goint"), `#!/bin/sh
-for arg; do
- case "$arg" in --out-itf=*) [ -z "$TRACE" ] || printf '%s' "$TRACE" > "${arg#--out-itf=}";; esac
-done
-printf '%s' "$OUT"
-exit "$EXIT"
-`, 0700)}
-}
-
-const (
-	gointSafe   = "[ok] No violation found (4 states, up to 3 steps, 500µs)\nChecked invariants: safe\n"
-	gointBound  = "[incomplete] The search stopped at --max-steps=3. No violation so far (4 states, up to 3 steps, 1.2s)\nChecked invariants: safe\n"
-	gointUnsafe = "State 0\n  b = true\n\n[violation] safe: false after 0 steps\n\nFound a violation (1 state, up to 0 steps, 1m2.5s)\nThe trace is in x\n"
-	gointHit    = "State 0\n  b = true\n\n[observed] hit: true after 1 step\n\nStopped there (2 states, up to 1 step, 500µs)\n"
-	gointMiss   = "[not observed] No reachable state satisfies hit (4 states, up to 3 steps, 500µs)\n"
-	gointNotYet = "[incomplete] The search stopped at --max-steps=3 (4 states, up to 3 steps, 1.2s)\nObservations not reached so far: hit\n"
-
-	gointWitness = `{"#meta":{"description":"Created by goint","format":"ITF","format-description":"https://example.org","source":"m.qnt","status":"observed"},
+const gointWitness = `{"#meta":{"description":"Created by goint","format":"ITF","format-description":"https://example.org","source":"m.qnt","status":"observed"},
  "states":[{"#meta":{"index":0},"b":false,"m":{"#map":[]}},{"#meta":{"index":1},"b":true,"m":{"#map":[["a",{"#set":[{"#tup":[{"#bigint":"1"},"a"]},{"#tup":[{"#bigint":"2"},"a"]}]}]]}}],"vars":["b","m"]}`
-)
-
-func TestGointSafetyVerdicts(t *testing.T) {
-	opts := BMCOpts{Spec: "m.qnt", Main: "m", Invariant: "safe", MaxSteps: 3}
-	for _, tc := range []struct{ name, out, trace, exit, status string }{
-		{"safe", gointSafe, "", "0", "checked_bounded"},
-		{"bound", gointBound, "", "3", "checked_bounded"},
-		{"unsafe", gointUnsafe, witnessITF, "1", "refuted"},
-		{"missing trace", gointUnsafe, "", "1", "refuted"},
-		{"wrong exit", gointSafe, "", "3", ""},
-		{"bound with success", gointBound, "", "0", ""},
-		{"violation with success", gointUnsafe, witnessITF, "0", ""},
-		{"safe with trace", gointSafe, witnessITF, "0", ""},
-		{"other bound", strings.Replace(gointBound, "max-steps=3", "max-steps=30", 1), "", "3", ""},
-		{"shallow", strings.Replace(gointBound, "up to 3", "up to 2", 1), "", "3", ""},
-		{"out of states", strings.Replace(gointBound, "max-steps=3", "max-states=3", 1), "", "3", ""},
-		{"out of memory", strings.Replace(gointBound, "max-steps=3", "max-memory=3", 1), "", "3", ""},
-		{"other invariant", strings.Replace(gointSafe, ": safe", ": safer", 1), "", "0", ""},
-		{"no invariant", strings.Replace(gointSafe, "Checked invariants: safe\n", "", 1), "", "0", ""},
-		{"other violation", strings.Replace(gointUnsafe, "safe:", "other:", 1), witnessITF, "1", ""},
-		{"two verdicts", gointSafe + gointSafe, "", "0", ""},
-		{"contradiction", gointSafe + "[violation] safe: false after 1 step\n", "", "0", ""},
-		{"no statistics", strings.Replace(gointSafe, "4 states", "some states", 1), "", "0", ""},
-		{"no states", strings.Replace(gointSafe, "4 states", "0 states", 1), "", "0", ""},
-		{"indented", "  " + gointSafe, "", "0", ""},
-		{"observation", gointHit, gointWitness, "0", ""},
-		{"no answer", "[failure] m.qnt:1:1: [QNT503] Division by zero\n", "", "2", ""},
-		{"crash", gointSafe, "", "9", ""},
-		{"empty", "", "", "0", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := fakeGoint(t, tc.out, tc.trace, tc.exit).VerifyBMC(t.Context(), opts)
-			if (err == nil) != (tc.status != "") || err == nil && got.Status != tc.status {
-				t.Fatalf("%+v, %v", got, err)
-			}
-			if strings.HasPrefix(tc.name, "out of") && !strings.Contains(err.Error(), "did not finish") {
-				t.Error(err)
-			}
-			if tc.status == "refuted" && (got.Failure.captureErr != nil) != (tc.trace == "") {
-				t.Errorf("%+v", got.Failure)
-			}
-		})
-	}
-	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
-	defer cancel()
-	if _, err := fakeGoint(t, gointSafe, "", "0").VerifyBMC(ctx, opts); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("timeout: %v", err)
-	}
-}
-
-func TestGointObservationVerdicts(t *testing.T) {
-	opts := BMCOpts{Spec: "m.qnt", Main: "m", Invariant: "safe", MaxSteps: 3}
-	for _, tc := range []struct {
-		name, out, trace, exit string
-		ok, reached            bool
-	}{
-		{"hit", gointHit, gointWitness, "0", true, true},
-		{"miss", gointMiss, "", "1", true, false},
-		{"not yet", gointNotYet, "", "3", true, false},
-		{"missing trace", gointHit, "", "0", false, false},
-		{"other length", strings.Replace(gointHit, "up to 1 step,", "up to 2 steps,", 1), gointWitness, "0", false, false},
-		{"violation trace", gointHit, strings.Replace(gointWitness, `"observed"`, `"violation"`, 1), "0", false, false},
-		{"other goal", strings.Replace(gointHit, "hit", "other", 1), gointWitness, "0", false, false},
-		{"other miss", strings.Replace(gointMiss, "hit", "other", 1), "", "1", false, false},
-		{"other not yet", strings.Replace(gointNotYet, "hit", "other", 1), "", "3", false, false},
-		{"miss with trace", gointMiss, gointWitness, "1", false, false},
-		{"out of states", strings.Replace(gointNotYet, "max-steps=3", "max-states=3", 1), "", "3", false, false},
-		{"safety", gointSafe, "", "0", false, false},
-		{"violation", gointUnsafe, "", "1", false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := fakeGoint(t, tc.out, tc.trace, tc.exit).CheckBMCObservation(t.Context(), opts, "hit")
-			if (err == nil) != tc.ok || err == nil && (got.Reached != tc.reached || tc.reached && (got.Step != 1 || string(got.ITF) != tc.trace)) {
-				t.Fatalf("%+v, %v", got, err)
-			}
-		})
-	}
-	for _, name := range []string{"", "_", "x,hit", "a::b", "true or hit"} {
-		if _, err := fakeGoint(t, gointHit, gointWitness, "0").CheckBMCObservation(t.Context(), opts, name); err == nil {
-			t.Errorf("accepted selector %q", name)
-		}
-	}
-}
 
 func TestGointWitness(t *testing.T) {
 	if step, err := ValidateGointWitness([]byte(gointWitness), 1); err != nil || step != 1 {
@@ -289,40 +170,102 @@ func TestGointWitness(t *testing.T) {
 	}
 }
 
-func TestResolveGoint(t *testing.T) {
-	t.Setenv("VERGO_HOME", t.TempDir())
-	t.Setenv("VERGO_GOINT_BIN", "")
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	if _, err := ResolveGoint(); !errors.Is(err, exec.ErrNotFound) || !strings.Contains(err.Error(), "vergo setup -quint") {
-		t.Fatal(err)
-	}
-	script := func(path, version string) string {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return writeFile(t, path, "#!/bin/sh\necho "+version+"\n", 0o700)
-	}
-	find := func(want string) *Goint {
-		t.Helper()
-		g, err := ResolveGoint()
-		if err != nil || g.Bin != want {
-			t.Fatalf("%+v, %v; want %s", g, err, want)
-		}
-		return g
-	}
-	if v, err := find(script(filepath.Join(bin, "goint"), "goint 0.4.1")).Version(t.Context()); err == nil {
-		t.Errorf("accepted version %s", v)
-	}
-	dir, err := BundledGoint()
+// Every file that goint reads must be in the digest of the spec, with the same
+// idea of where a line ends.
+func TestGointReadsClosure(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "lib.qnt.qnt"), "module lib { pure val k = 1 }", 0o600)
+	writeFile(t, filepath.Join(dir, "dep.qnt"), "module dep { pure val d = 2 }", 0o600)
+	// The CR ends the comment of an imported file.
+	writeFile(t, filepath.Join(dir, "middle.qnt"), "module middle { // x\rimport dep.* from \"./dep\"\r\npure val m = d\r\n}", 0o600)
+	spec := writeFile(t, filepath.Join(dir, "m.qnt"), `module m {
+ import lib.* from "./lib.qnt"
+ import middle.* from "./middle"
+ var x: int
+ action init = x' = m
+ action step = x' = x
+ val ok = x == 2 and k == 1
+}`, 0o600)
+	_, files, err := SpecClosureSHA256(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Vergo's own copy has the right version, so it comes first.
-	if v, err := find(script(BundledGointRunner(dir).Bin, "goint 0.4.0")).Version(t.Context()); err != nil || v != GointVersion {
-		t.Error(v, err)
+	read := map[string]bool{}
+	_, err = goint.Load(goint.Spec{File: spec, ReadFile: func(path string) ([]byte, error) {
+		read[filepath.Base(path)] = true
+		return reader(spec)(path)
+	}})
+	if err != nil || len(read) != len(files) {
+		t.Fatalf("goint reads %v and the digest has %v: %v", read, files, err)
 	}
-	mine := script(filepath.Join(bin, "mine"), "goint 0.4.0")
-	t.Setenv("VERGO_GOINT_BIN", mine)
-	find(mine)
+	for name := range read {
+		if files[name] == "" {
+			t.Errorf("%s is not in the digest", name)
+		}
+	}
+	if r, err := (Goint{}).Simulate(t.Context(), SimOpts{Spec: spec, Invariant: "ok", Samples: 1, MaxSteps: 1}); err != nil || r.Status != "simulated" {
+		t.Errorf("%+v, %v", r, err)
+	}
+}
+
+func TestGointMistakes(t *testing.T) {
+	const model = `module m {
+ var x: int
+ action init = x' = 0
+ action step = x' = x + 1
+ val good = x >= 0
+ val crash = 10 / (x - 1) != 0
+}`
+	for _, tc := range []struct{ name, from, to, invariant, want string }{
+		{"syntax", "x >= 0", "x >=", "good", "m.qnt:"},
+		{"type", "x >= 0", `x >= "a"`, "good", "m.qnt:5"},
+		{"unused", "val good", "val odd = zork val good", "good", "[QNT404]"},
+		{"no init", "action init", "action start", "good", "needs an action named init"},
+		{"no step", "action step", "action move", "good", "needs an action named step"},
+		{"missing", "", "", "safe", "no val named safe"},
+		{"number", "", "", "x", "x must be true or false in every state"},
+		{"run", "", "", "crash", "m.qnt:6"},
+		{"no initial state", "x' = 0", "all { false, x' = 0 }", "good", "no initial state"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := writeFile(t, filepath.Join(t.TempDir(), "m.qnt"), strings.Replace(model, tc.from, tc.to, 1), 0o600)
+			_, err := Goint{}.Simulate(t.Context(), SimOpts{Spec: spec, Invariant: tc.invariant, Samples: 5, MaxSteps: 4, Seed: "1"})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// A hunt counts its seed up, and every batch must have new runs.
+func TestGointSeeds(t *testing.T) {
+	seen := map[string]bool{}
+	for _, seed := range []string{"1", "2", "3", "3"} {
+		gen, err := Goint{}.GenerateMBT(t.Context(), GenerateOpts{Spec: "testdata/steps.qnt", OutDir: t.TempDir(), Traces: 30, MaxSteps: 20, Seed: seed})
+		if err != nil || gen.Seed != seed {
+			t.Fatalf("%+v, %v", gen, err)
+		}
+		for _, path := range gen.TraceFiles {
+			tr, err := itf.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen[tr.ExecutionSHA256()] = true
+		}
+	}
+	// The second time, seed 3 gives the same runs.
+	if len(seen) < 80 || len(seen) > 90 {
+		t.Errorf("%d different runs, want nearly 90", len(seen))
+	}
+}
+
+// pkg/go.mod and the version that receipts name must change together.
+func TestGointVersion(t *testing.T) {
+	data, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "github.com/nickethier/goint "+GointVersion+"\n") {
+		t.Errorf("pkg/go.mod requires another goint than %s", GointVersion)
+	}
 }

@@ -53,7 +53,6 @@
 <div class="block"><pre tabindex="0"><code data-lang="sh">git clone https://github.com/nickethier/vergo
 cd vergo
 go install ./cmd/vergo
-vergo setup -quint -lean=false -guide=false
 cd examples/distributed/raft
 vergo verify</code></pre></div>
 <p>After about a minute, both checks pass. Vergo played 150 random runs of 80 steps against three real raft servers in one test process. After every step, each server was in the state that the model expected.</p>
@@ -132,7 +131,7 @@ vergo verify</code></pre></div>
 				})
 				return leaders &gt; 1
 			}).AtLeast(3),</code></pre></div>
-<p>It happened in 8 of the 150 runs. A server dropped commands that were never committed in 39 runs, and a command reached an application in 45. When a rare case never comes up, change the model: allow fewer elections, for example, so that more steps make progress.</p>
+<p>It happened in 6 of the 150 runs. A server dropped commands that were never committed in 39 runs, and a command reached an application in 48. When a rare case never comes up, change the model: allow fewer elections, for example, so that more steps make progress.</p>
 </section>
 
 <section id="break">
@@ -144,9 +143,9 @@ go mod edit -replace github.com/hashicorp/raft=/tmp/raft</code></pre></div>
 <p>A new leader must not commit commands from an earlier term just because most servers have them, since a later leader could still remove them. In raft, half a line in <code>/tmp/raft/commitment.go</code> takes care of that. Delete <code>&amp;&amp; quorumMatchIndex &gt;= c.startIndex</code> and run the check again.</p>
 <pre id="broken" class="out" tabindex="0"><code data-lang="console">$ vergo verify raft-go
 ✗ raft-go: the code and the model disagree
-  30 of 150 sequences of steps failed. After 60 steps, commit[2] is 0 in the model and 2 in the code.
+  26 of 150 sequences of steps failed. After 48 steps, commit[3] is 0 in the model and 2 in the code.
 …</code></pre>
-<p>The output lists all 60 steps. By then, server 2 leads in term 4 and learns that server 1 has stored an entry from term 2. The broken code commits it at once. The model says that nothing is committed yet. No data is lost at that moment, so a test that only looks for lost data would not notice yet.</p>
+<p>The output lists all 48 steps. By then, server 3 leads in term 4 and learns that server 1 has stored an entry from term 3. The broken code commits it at once. The model says that nothing is committed yet. No data is lost at that moment, so a test that only looks for lost data would not notice yet.</p>
 <p>To go back to the real library, undo the change to <code>go.mod</code>.</p>
 <div class="block one"><pre tabindex="0"><code data-lang="sh">git checkout go.mod</code></pre></div>
 </section>

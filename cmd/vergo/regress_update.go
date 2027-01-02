@@ -36,10 +36,6 @@ func updateRegressions(root string, cfg manifest.Target, test, testDir string, r
 	if err != nil {
 		return nil, "", err
 	}
-	runner, err := quint.Resolve()
-	if err != nil {
-		return nil, "", err
-	}
 	spec := r.Campaign.Spec
 	if !filepath.IsAbs(spec) {
 		spec = filepath.Join(testDir, spec)
@@ -67,7 +63,7 @@ func updateRegressions(root string, cfg manifest.Target, test, testDir string, r
 		saved, err := conformance.CheckBinding(tr, r)
 		if errors.As(err, new(*conformance.StaleTrace)) {
 			status = "updated"
-			if data, tr, err = recompute(runner, spec, r, tr); err == nil {
+			if data, tr, err = recompute(spec, r, tr); err == nil {
 				data, err = conformance.BindTrace(data, r)
 			}
 			if err != nil {
@@ -132,7 +128,7 @@ func updateRegressions(root string, cfg manifest.Target, test, testDir string, r
 }
 
 // recompute finds a run of the model with the actions and inputs of tr.
-func recompute(runner *quint.Runner, spec string, r conformance.ReplayResult, tr *itf.Trace) ([]byte, *itf.Trace, error) {
+func recompute(spec string, r conformance.ReplayResult, tr *itf.Trace) ([]byte, *itf.Trace, error) {
 	const samples = 400
 	tmp, err := os.MkdirTemp("", "vergo-regress-")
 	if err != nil {
@@ -152,7 +148,7 @@ func recompute(runner *quint.Runner, spec string, r conformance.ReplayResult, tr
 	opts.Plans = [][]int{plan}
 	ctx, cancel := context.WithTimeout(context.Background(), multiEngineTimeout)
 	defer cancel()
-	gen, err := runner.Replan(ctx, opts)
+	gen, err := quint.Goint{}.Replan(ctx, opts)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -12,7 +12,6 @@ import (
 // every Quint invocation and verdict decoding. Use -benchtime=1x. Go's
 // allocation metrics exclude child processes.
 func BenchmarkCausalMonitor(b *testing.B) {
-	runner := requireRunner(b)
 	cases := append(slices.Clone(chainCases),
 		chainCase{"last", 2, 5, false, 252, 252},
 		chainCase{"early", 3, 5, false, 756756, 4096},
@@ -46,7 +45,7 @@ func BenchmarkCausalMonitor(b *testing.B) {
 
 			b.ReportAllocs()
 			for b.Loop() {
-				r, err := executeMonitor(b, runner, events, cfg)
+				r, err := executeMonitor(b, events, cfg)
 				if err != nil || r.Status != want || r.Orders != orders ||
 					r.Exhausted != (want == StatusPassed) || !slices.Equal(r.Witness, witness) {
 					b.Fatalf("unexpected monitor verdict: %+v %v", r, err)

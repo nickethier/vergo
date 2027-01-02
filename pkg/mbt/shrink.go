@@ -23,7 +23,6 @@ const shrinkTime = 45 * time.Second
 type shrinker[S any] struct {
 	t      *testing.T
 	cfg    Config[S]
-	runner *quint.Runner
 	want   TraceResult
 	budget int // Replays that are left.
 	tried  map[string]bool
@@ -79,7 +78,7 @@ func (s *shrinker[S]) shrink() error {
 // search tries new random runs that are shorter.
 func (s *shrinker[S]) search() error {
 	n := max(1, min(100, s.budget/2))
-	gen, err := s.runner.GenerateMBT(s.t.Context(), quint.GenerateOpts{
+	gen, err := quint.Goint{}.GenerateMBT(s.t.Context(), quint.GenerateOpts{
 		Spec: s.cfg.Spec, Main: s.cfg.Module, Invariant: s.cfg.Invariant, OutDir: s.t.TempDir(),
 		Traces: n, MaxSamples: n, MaxSteps: s.steps - 1, Seed: "1",
 	})
@@ -113,7 +112,7 @@ func (s *shrinker[S]) remove(round, size int) (bool, error) {
 		}
 		opts.Steps = append(opts.Steps, quint.PlannedStep{Action: st.Action, Picks: picks})
 	}
-	gen, err := s.runner.Replan(s.t.Context(), opts)
+	gen, err := quint.Goint{}.Replan(s.t.Context(), opts)
 	if err != nil {
 		// Some models have a step that Vergo cannot steer.
 		s.note = fmt.Sprintf("Vergo could not leave out single steps of this model, and only tried new random runs: %v", err)
@@ -234,12 +233,6 @@ func shrinkFailure[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	}
 	s := shrinker[S]{t: t, cfg: cfg, want: res, budget: req.Budget, tried: map[string]bool{}, best: tr, raw: req.Trace, steps: res.Steps, seed: p.Seed}
 	if s.steps > 1 && cfg.Spec != "" {
-		if s.runner, err = quint.Resolve(); err != nil {
-			return err
-		}
-		if _, err := s.runner.Version(t.Context()); err != nil {
-			return err
-		}
 		if err := s.shrink(); err != nil {
 			return err
 		}

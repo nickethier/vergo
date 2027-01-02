@@ -37,13 +37,13 @@ selects the observation by name. The negated predicates `noTwoGrants`
 and `noStaleRejection` remain solely for reproducing the
 [historical measurements](../../../../research/fenced33c/measure.py).
 
-From the module root, use Quint 0.35 and goint 0.4.0.
+From the module root, run
 
 ```sh
 vergo verify fenced-issuer
 vergo status fenced-issuer
 vergo explain fenced-issuer
-VERGO_REQUIRE_QUINT=1 go test -count=1 -run '^TestIssuer(Schedules|BMC)$' ./examples/distributed/fenced/abstract
+go test -count=1 -run '^TestIssuer(Schedules|BMC)$' ./examples/distributed/fenced/abstract
 ```
 
 `TestIssuerSchedules` uses 1,000 samples, nine transitions and seed 42. It checks the

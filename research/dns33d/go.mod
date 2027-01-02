@@ -8,6 +8,7 @@ require (
 )
 
 require (
+	github.com/nickethier/goint v0.0.0-20270101222829-d373cc0e734c // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )

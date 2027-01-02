@@ -12,6 +12,8 @@ require (
 	golang.org/x/tools v0.50.0
 )
 
+require github.com/nickethier/goint v0.0.0-20270101222829-d373cc0e734c // indirect
+
 require (
 	github.com/nickethier/vergo/pkg v0.5.0
 	golang.org/x/sync v0.23.0 // indirect

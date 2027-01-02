@@ -8,7 +8,7 @@ A two-phase ledger moves funds from pool A to pool B: `Reserve` sets an amount a
 | 2. Protocol | Quint via `vergo model` | Reserve/commit/abort conserves funds and commits once | [ledger.qnt](verify/ledger.qnt) |
 | 3. Implementation | `pkg/mbt` and `pkg/trace` | The mutex-protected `Ledger` refines the protocol, serially and under real goroutines | [transfer_mbt_test.go](transfer_mbt_test.go), [transfer_trace_test.go](transfer_trace_test.go), [ledger_trace.qnt](verify/ledger_trace.qnt) |
 
-Run from the repository root with Go, Lean, Quint and goint on `PATH`.
+Run from the repository root with Go and Lean on `PATH`.
 
 ## Layer 1: prove the kernel
 
@@ -34,7 +34,7 @@ go run ./cmd/vergo model verify -spec examples/concurrent/transfer/verify/ledger
 ## Layer 3: check the Go code against the model
 
 ```sh
-VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/concurrent/transfer/...
+go test -race -count=1 ./examples/concurrent/transfer/...
 ```
 
 - `TestTransferMBT` replays 60 model traces serially, each in a `testing/synctest` bubble, with coverage gates for commits, aborts and idempotent retries.
@@ -50,7 +50,7 @@ Each defect in `transfer.go` is invisible to at least one layer.
 | `DefectDoubleCommit` (retry debits A again) | n/a (not in the kernel) | **caught** (`mismatch`) | **caught** (`refuted`, via the `Balances` read) |
 | `DefectLockGapTOCTOU` (lock released between check and record) | n/a | missed (`conformance_passed`) | **caught** (`refuted`) |
 
-The overflow row holds because model balances never come near 2⁶⁴. The TOCTOU row holds because serial calls never overlap. Both misses are asserted in `TestTransferMBTNegativeControls`. `TestTransferTraceNegativeControls` asserts the trace catches. All negative controls skip without Quint unless `VERGO_REQUIRE_QUINT=1`.
+The overflow row holds because model balances never come near 2⁶⁴. The TOCTOU row holds because serial calls never overlap. Both misses are asserted in `TestTransferMBTNegativeControls`. `TestTransferTraceNegativeControls` asserts the trace catches.
 
 ## Tying the layers together
 

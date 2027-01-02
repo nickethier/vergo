@@ -1,7 +1,8 @@
 name: Vergo Quint install
 
-# The other workflows run on x64 Linux only. This one installs Quint the way a
-# user does, on every platform that has a release.
+# The other workflows run on x64 Linux only. This one tests a model the way a
+# user does, and installs the Quint for Apalache, on every platform that has a
+# release.
 on:
   workflow_dispatch:
   schedule:
@@ -56,5 +57,5 @@ jobs:
       - name: Check the platform
         run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
 
-      - name: Install Quint and goint and run the starter
+      - name: Run the starter and install Quint
         run: sh .github/workflows/try-quint-starter.sh

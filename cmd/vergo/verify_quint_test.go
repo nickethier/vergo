@@ -11,7 +11,7 @@ import (
 	"github.com/nickethier/vergo/pkg/shared/quint"
 )
 
-// requireQuint skips Quint-backed tests unless VERGO_REQUIRE_QUINT=1, which
+// requireQuint skips a test that runs Quint for Apalache. VERGO_REQUIRE_QUINT=1
 // turns a missing Quint into a failure.
 func requireQuint(t *testing.T) {
 	t.Helper()
@@ -26,18 +26,11 @@ func requireQuint(t *testing.T) {
 // requireBackend skips the test without the engine for bounded checks.
 func requireBackend(t *testing.T, backend string) {
 	t.Helper()
-	requireQuint(t)
 	if backend == quint.BackendApalache {
+		requireQuint(t)
 		if _, err := exec.LookPath("java"); err != nil {
 			t.Skip("Apalache needs Java")
 		}
-		return
-	}
-	if _, err := quint.ResolveGoint(); err != nil {
-		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
-			t.Fatalf("goint required: %v", err)
-		}
-		t.Skipf("goint unavailable: %v", err)
 	}
 }
 
@@ -118,7 +111,6 @@ const mainQnt = `module main {
 `
 
 func TestVerifyQuintTargets(t *testing.T) {
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "spec/base.qnt", baseQnt)
 	writeModuleFile(t, root, "spec/main.qnt", mainQnt)
@@ -151,7 +143,7 @@ targets:
 	r := checkReport(t, moduleJSON(t, "verification_failed", "verify"))
 	good, vacuous, refuted := findCheck(t, r, "sim-good"), findCheck(t, r, "sim-vacuous"), findCheck(t, r, "sim-refuted")
 	if r.Passed != 1 || r.Failed != 2 || good.Status != "simulated" || good.ClaimTier != "simulated" || good.Platform != "any" || good.Freshness != "fresh" ||
-		good.Inputs.QuintVersion == "" || good.Inputs.Files["spec/base.qnt"] == "" || good.Inputs.Files["spec/main.qnt"] == "" || len(good.Report) == 0 {
+		good.Inputs.GointVersion == "" || good.Inputs.QuintVersion != "" || good.Inputs.Files["spec/base.qnt"] == "" || good.Inputs.Files["spec/main.qnt"] == "" || len(good.Report) == 0 {
 		t.Fatalf("good = %+v inputs = %+v", good, good.Inputs)
 	}
 	if vacuous.Status != "vacuous_spec" || vacuous.ClaimTier != "" || !strings.Contains(vacuous.Error, "never") || refuted.Status != "refuted" || refuted.ClaimTier != "" {
@@ -227,19 +219,18 @@ targets:
 			}
 			writeModuleFile(t, root, "vergo.yaml", config+"goint\n")
 			moduleJSON(t, "", "status")
-			// goint takes no part in simulations, and nothing replaces it.
-			t.Setenv("VERGO_GOINT_BIN", filepath.Join(root, "missing-goint"))
-			if c := checkReport(t, moduleJSON(t, "verification_failed", "verify")).Checks[0]; c.ErrorCode != "tool_missing" || !strings.Contains(c.Error, "VERGO_GOINT_BIN") {
-				t.Errorf("without goint: %+v", c)
-			}
-			writeModuleFile(t, root, "vergo.yaml", strings.Replace(strings.Split(config, "    bmc_max_steps")[0], "mode: both", "mode: sim", 1))
+			// Only Apalache needs Quint, and nothing replaces it.
+			t.Setenv("VERGO_QUINT_BIN", filepath.Join(root, "missing-quint"))
 			moduleJSON(t, "", "verify")
+			writeModuleFile(t, root, "vergo.yaml", config+"apalache\n")
+			if c := checkReport(t, moduleJSON(t, "verification_failed", "verify")).Checks[0]; c.ErrorCode != "tool_missing" || !strings.Contains(c.Error, "VERGO_QUINT_BIN") {
+				t.Errorf("without Quint: %+v", c)
+			}
 		})
 	}
 }
 
 func TestVerifyModelWithoutSteps(t *testing.T) {
-	requireBackend(t, quint.BackendGoint)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "stuck.qnt", "module stuck {\n  var x: int\n  action init = x' = 0\n  action step = all { x > 0, x' = x }\n  val good = x == 0\n}\n")
 	writeModuleFile(t, root, "vergo.yaml", "version: 1\ntargets:\n  - {name: stuck, engine: quint, mode: bmc, spec: stuck.qnt, module: stuck, invariant: good}\n")
@@ -309,7 +300,6 @@ func TestNoArtifact(t *testing.T) {}
 `
 
 func TestVerifyGoConformanceLinks(t *testing.T) {
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "spec/base.qnt", baseQnt)
 	writeModuleFile(t, root, "spec/main.qnt", mainQnt)
@@ -341,7 +331,7 @@ targets:
 		t.Fatal(err)
 	}
 	if r.Passed != 2 || conf.Status != "conformance_passed" || conf.ClaimTier != "conformance_passed" || conf.Freshness != "fresh" ||
-		conf.LinkStatuses["main-spec"] != "fresh" || len(rep.Artifacts) == 0 || rep.Artifacts[0].Kind != "mbt" || rep.QuintVersion == "" ||
+		conf.LinkStatuses["main-spec"] != "fresh" || len(rep.Artifacts) == 0 || rep.Artifacts[0].Kind != "mbt" || rep.GointVersion == "" ||
 		conf.Inputs.Files["spec/main.qnt"] == "" || conf.Inputs.Files["spec/base.qnt"] == "" || conf.Inputs.Files["conf/counter_test.go"] == "" {
 		t.Fatalf("conf = %+v inputs = %+v report = %s", conf, conf.Inputs, conf.Report)
 	}
@@ -412,7 +402,6 @@ targets:
 }
 
 func TestConformanceTestdataSymlinkAndTraceDirStaleness(t *testing.T) {
-	requireQuint(t)
 	root := newMultiEngineModule(t)
 	writeModuleFile(t, root, "conf/counter.go", counterGo)
 	writeModuleFile(t, root, "conf/regs/r0.itf.json", `{"vars":["x"],"states":[{"x":{"#bigint":"0"}},{"x":{"#bigint":"1"},"mbt::actionTaken":"inc","mbt::nondetPicks":{}}]}`)

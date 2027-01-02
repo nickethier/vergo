@@ -5,7 +5,7 @@ Ordinary tests rarely try that. With a Quint model you can let Vergo choose when
 each message arrives, and run your real code through many such orders.
 
 This guide builds the [counter example](../examples/distributed/counter/). It
-expects that you have [installed Quint](quint-testing.md#start-with-the-deadline-example)
+expects that you have [installed Vergo](quint-testing.md#start-with-the-deadline-example)
 and know what a model is.
 
 You need two parts that belong together:
@@ -115,7 +115,7 @@ Take the check for a repeated request out of the server, and run `vergo verify`.
 
 ```text
 ✗ counter-go: the code and the model disagree
-  43 of 50 sequences of steps failed. This is the first:
+  50 of 51 sequences of steps failed. This is the first:
   ...
   After step 15:
     total   model 2   code 3
@@ -167,19 +167,21 @@ If the server forgets to check for a repeated order, Vergo finds a run like this
 one.
 
 ```text
-       start                    charges = 0, confirmed = 0, conns = {}, order = 0, paid = Set(), waiting = false
-    1  pay()                    conns = Map(1 -> {open: true, toClient: [], toServer: [1]}), order = 1, waiting = true
-    2  clientTimesOut()         conns[1].open = false, waiting = false
-    3  requestArrives(conn: 1)  charges = 1, conns[1].toServer = [], paid gains 1
-    4  retry()                  conns[2] = {open: true, toClient: [], toServer: [1]}, waiting = true
-    5  requestArrives(conn: 2)  conns[2].toClient[0] = 1, conns[2].toServer = []   <-- they differ here
+        start                    charges = 0, confirmed = 0, conns = {}, order = 0, paid = Set(), waiting = false
+     1  pay()                    conns = Map(1 -> {open: true, toClient: [], toServer: [1]}), order = 1, waiting = true
+     ...
+     6  retry()                  conns[2] = {open: true, toClient: [], toServer: [2]}, waiting = true
+     7  clientTimesOut()         conns[2].open = false, waiting = false
+     8  requestArrives(conn: 2)  charges = 2, conns[2].toServer = [], paid gains 2
+     9  retry()                  conns[3] = {open: true, toClient: [], toServer: [2]}, waiting = true
+    10  requestArrives(conn: 3)  conns[3].toClient[0] = 2, conns[3].toServer = []   <-- they differ here
 
-  After step 5:
-    charges   model 1   code 2
+  After step 10:
+    charges   model 2   code 3
 ```
 
-The first request arrived after the client had given up, and the second one
-charged again. The [reference for connections](../pkg/simnet/README.md#connections)
+The request for the second order arrived after the client had given up, and the
+next try charged again. The [reference for connections](../pkg/simnet/README.md#connections)
 has the details. The [gRPC example](../examples/distributed/grpc/) shows what is
 different there.
 
@@ -217,4 +219,4 @@ The [fenced lease](../examples/distributed/fenced/) shows when an expired writer
 
 The [external DNS pilot](../research/dns33d/) uses an unchanged Go DNS server and an independent wire codec. The [TURN pilot](../research/turn34c/) races replies against client deadlines and checks that retries reuse existing allocations. Each pilot has its own Go module and verification manifest.
 
-The repository's root manifest includes the five distributed examples in its own module. Full self-verification requires Quint 0.35.0 and goint 0.4.0 in addition to Go and Lean. `vergo setup -quint` installs them all. It needs no Java.
+The repository's root manifest includes the five distributed examples in its own module. Full self-verification needs only Go and Lean.

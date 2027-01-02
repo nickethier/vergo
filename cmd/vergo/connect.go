@@ -97,15 +97,9 @@ func connectModule(root string, args []string) (any, string, error) {
 		}
 	}
 
-	runner, err := quint.Resolve()
-	if err != nil {
-		return nil, "", moduleError("quint_unavailable", err)
-	}
+	runner := quint.Goint{}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if _, err := runner.Version(ctx); err != nil {
-		return nil, "", moduleError("quint_unavailable", err)
-	}
 	model, err := runner.Outline(ctx, filepath.Join(root, specFile), *main, *invariant)
 	if errors.As(err, new(*quint.MissingInvariant)) {
 		if model, e := runner.Outline(ctx, filepath.Join(root, specFile), *main, ""); e == nil && len(model.Predicates) > 0 {
