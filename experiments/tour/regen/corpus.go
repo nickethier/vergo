@@ -31,11 +31,12 @@ func writeGuideCorpus(root, commit, out string) error {
 		URL    string `json:"url"`
 	}
 	type chunk struct {
-		ID    string `json:"id"`
-		Stop  string `json:"stop"`
-		Title string `json:"title"`
-		URL   string `json:"url"`
-		Text  string `json:"text"`
+		ID     string `json:"id"`
+		Stop   string `json:"stop"`
+		Title  string `json:"title"`
+		URL    string `json:"url"`
+		Text   string `json:"text"`
+		Source string `json:"source,omitempty"`
 	}
 	var sources []source
 	var chunks []chunk
@@ -62,13 +63,17 @@ func writeGuideCorpus(root, commit, out string) error {
 	for stop, text := range rendered {
 		add(stop, "stop "+stop, "#stop-"+stop, text)
 	}
-	add("0", "stop 0 edit", "#stop-0", "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. Stop 3 checks the same Accept edit, which passes go test but fails the proof.")
-	add("0", "stop 0 fencing", "#stop-0", "Fencing accepts a write when the token is nonzero and greater than or equal to the high token. Equal tokens are accepted.")
-	add("4", "stop 4 original Go", "#stop-4", "On the original Go replay, the delayed write at step 12 is rejected because token 1 is below the high token 2. Fencing accepts a write when the token is greater than or equal to the high token, so equal tokens are accepted. The original Go matched the Quint model on the delayed-write replay.")
-	add("4", "stop 4 buggy Go", "#stop-4", "On the buggy Go replay, Accept returns true for every token, so the delayed write at step 12 is accepted even though token 1 is below the high token 2.")
-	add("5", "stop 5 native prove", "#stop-5", "The page shows the vergo prove -policy native command and its recorded output, and the page's live checker does not run it.")
-	add("6", "stop 6 install", "#stop-6", "go install github.com/nickethier/vergo/cmd/vergo@latest installs v0.5.0. v0.5.0 has no prove command and no --contracts flag. Native prove needs a clone of the pinned commit and go build.")
-	add("1", "stop 1 refund versions", "#stop-1", "Stop 1 has two refund versions. The wrapping return is the buggy version. Its counterexample is paid=1, refunded=1, amount=18446744073709551615. The fixed return is a different version. Both versions print the same go test output. The fixed return has no counterexample on this page. The recorded vergo verify result for the fixed return is proved.")
+	hand := handWrittenChunks()
+	if err := checkHandSources(root, hand); err != nil {
+		return err
+	}
+	for _, h := range hand {
+		before := len(chunks)
+		add(h.Stop, h.Title, h.URL, h.Text)
+		for i := before; i < len(chunks); i++ {
+			chunks[i].Source = h.Source
+		}
+	}
 	bundle, err := os.ReadFile(filepath.Join(out, "bundle.json"))
 	if err != nil {
 		return err
@@ -163,6 +168,51 @@ func renderTourStops(root string) (map[string]string, error) {
 		out[fmt.Sprintf("%d", stop)] = stripTags(page[start : start+end])
 	}
 	return out, nil
+}
+
+type handChunk struct {
+	Stop, Title, URL, Text, Source string
+}
+
+// handWrittenChunks are corpus notes that are not rendered from page HTML.
+// Each Source is a rendered stop anchor or a repository file path.
+func handWrittenChunks() []handChunk {
+	return []handChunk{
+		{"0", "stop 0 edit", "#stop-0", "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. Stop 3 checks the same Accept edit, which passes go test but fails the proof.", "#stop-0"},
+		{"0", "stop 0 fencing", "#stop-0", "Fencing accepts a write when the token is nonzero and greater than or equal to the high token. Equal tokens are accepted. Protect in fenced/lease.go calls kernel.Accept on every write, and the fencing switch belongs to the tour harness, which swaps in an accept-all handler when fencing is off.", "#stop-0; experiments/tour/artifact/fenced/lease.go; experiments/tour/artifact/harness.go"},
+		{"4", "stop 4 original Go", "#stop-4", "On the original Go replay, the delayed write at step 12 is rejected because token 1 is below the high token 2. Fencing accepts a write when the token is greater than or equal to the high token, so equal tokens are accepted. The original Go matched the Quint model on the delayed-write replay.", "#stop-4"},
+		{"4", "stop 4 buggy Go", "#stop-4", "On the buggy Go replay, Accept returns true for every token, so the delayed write at step 12 is accepted even though token 1 is below the high token 2.", "#stop-4"},
+		{"5", "stop 5 native prove", "#stop-5", "Stop 5 says that at this pin, vergo prove -policy native checks selected scalar rules that always return, and that this page checks only the recorded certificate bytes against the recorded obligation bytes. Stop 5 also says the page does not run vergo prove. Stop 6 shows the full command ./vergo prove -policy native -run '^RuleInverse64$' ./internal/proofbench/testdata/scalar. The live checker runs on recorded certificate bytes, not on vergo prove.", "#stop-5; #stop-6"},
+		{"6", "stop 6 install", "#stop-6", "go install github.com/nickethier/vergo/cmd/vergo@latest installs v0.5.0. v0.5.0 has no prove command and no --contracts flag. Native prove needs a clone of the pinned commit and go build.", "#stop-6"},
+		{"1", "stop 1 refund versions", "#stop-1", "Stop 1 has two refund versions. The wrapping return is the buggy version. Its counterexample is paid=1, refunded=1, amount=18446744073709551615. The fixed return is a different version. Both versions print the same go test output. The fixed return has no counterexample on this page. The recorded vergo verify result for the fixed return is proved.", "#stop-1; experiments/tour/artifact/data/bundle.json"},
+	}
+}
+
+func checkHandSources(root string, hand []handChunk) error {
+	if len(hand) == 0 {
+		return fmt.Errorf("no hand-written corpus chunks")
+	}
+	for _, h := range hand {
+		if strings.TrimSpace(h.Source) == "" {
+			return fmt.Errorf("hand-written chunk %q has no source note", h.Title)
+		}
+		for _, part := range strings.Split(h.Source, ";") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				return fmt.Errorf("hand-written chunk %q has an empty source", h.Title)
+			}
+			if regexp.MustCompile(`^#stop-[0-6]$`).MatchString(part) {
+				continue
+			}
+			if strings.Contains(part, "..") || filepath.IsAbs(part) || !strings.Contains(part, "/") {
+				return fmt.Errorf("hand-written chunk %q source %q is not a file path or rendered stop anchor", h.Title, part)
+			}
+			if _, err := os.Stat(filepath.Join(root, part)); err != nil {
+				return fmt.Errorf("hand-written chunk %q source %q: %w", h.Title, part, err)
+			}
+		}
+	}
+	return nil
 }
 
 func stripTags(s string) string {
