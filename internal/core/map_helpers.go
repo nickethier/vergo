@@ -394,6 +394,9 @@ func (u *copyUnit) mapStmts(list []ast.Stmt) ([]ast.Stmt, int) {
 	if out := u.copiesMap(list[0]); out != nil {
 		return []ast.Stmt{out}, 1
 	}
+	if out := u.rewriteClone(list); out != nil {
+		return out, 2
+	}
 	if out, n := u.clonesMap(list); n != 0 {
 		return out, n
 	}

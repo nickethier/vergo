@@ -1178,6 +1178,28 @@ The report states the assumption that nothing changes the map during the call. [
 
 ### Maps that a method changes
 
+A value receiver copies the struct, so its map initially shares entries with the caller. Vergo can follow a method that clones the field and immediately rewrites each key independently.
+
+```go
+type Counts map[string]int
+type Batch struct {
+	ID int
+	Counts Counts
+}
+
+func (b Batch) Increment() int {
+	b.Counts = maps.Clone(b.Counts)
+	for k, v := range b.Counts {
+		b.Counts[k] = v + 1
+	}
+	return b.ID
+}
+```
+
+The caller keeps the original entries. A nil map stays nil because the loop makes no writes. A separate write to a nil map still panics in Go.
+
+The loop can use a plain or named map and a helper whose entire body is `m[k] = v`, including a generic helper in the same package. Use a Boolean, integer or string key and a scalar value. Each pass must write only its current key using a scalar expression that cannot panic. Reading another entry can make the answer depend on which key Go visits first. The check also excludes writes through aliases and changes to referenced values, which a shallow clone still shares.
+
 A pointer method can write to a map in a field of its struct, also under a lock:
 
 ```go
