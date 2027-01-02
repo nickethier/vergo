@@ -252,6 +252,9 @@ func RuleFalsePlainSlash(s string) bool {
 func RuleFalseMostly(s string) bool {
 	return UnderMostly(s, upper(s))
 }
+`
+
+const wrongCutTests = `package pay
 
 func RuleFalseLate(s string) bool {
 	return UnderLate(s, upper(s))
@@ -274,5 +277,9 @@ func TestTwinRules(t *testing.T) {
 
 // The same with one rare wrong case.
 func TestWrongTwinRules(t *testing.T) {
-	proveRules(t, twinSource, wrongTwinTests, 6)
+	proveRules(t, twinSource, wrongTwinTests, 3)
+}
+
+func TestWrongCutRules(t *testing.T) {
+	proveRules(t, twinSource, wrongCutTests, 3)
 }

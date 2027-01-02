@@ -570,6 +570,7 @@ vergo TestWholeNumberRules 130
 vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207
+vergo TestWrongCutRules 350
 vergo TestWrongReaderSummaryRules 240
-vergo TestWrongTwinRules 700
+vergo TestWrongTwinRules 350
 vergo TestZoneRules 200
