@@ -206,6 +206,82 @@ theorem either {b : Bool} {p : Prop} (yes : b = true → p) (no : ¬ b = true �
   | true => exact yes rfl
   | false => exact no (by decide)
 
+/-! ### Lists of numbers that grow -/
+
+/-- More than every number of the code. -/
+def tooHigh : Int := 18446744073709551616
+/-- The last number of a list if none is smaller than `m` or than one before it. Otherwise it is too high. -/
+def highFrom : Int → List Int → Int
+  | m, [] => m
+  | m, x :: l => if m ≤ x then highFrom x l else tooHigh
+/-- So `high l ≤ n` says that the numbers in `l` grow, and are between 0 and `n`. -/
+def high (l : List Int) : Int := highFrom 0 l
+
+theorem highFrom_push {y : Int} : ∀ (l : List Int) (m : Int), highFrom m l ≤ y → y < 18446744073709551616 → highFrom m (l ++ [y]) = y
+  | [], m, h, _ => if_pos h
+  | x :: l, m, h, b => by
+    unfold highFrom at h
+    show (if m ≤ x then highFrom x (l ++ [y]) else tooHigh) = y
+    split at h
+    · rw [if_pos ‹_›]; exact highFrom_push l x h b
+    · unfold tooHigh at h; omega
+theorem high_push (l : List Int) (y : Int) (h : high l ≤ y) (b : y < 18446744073709551616) : high (l ++ [y]) = y := highFrom_push l 0 h b
+theorem high_nil : high [] = 0 := rfl
+theorem high_zero : high [0] = 0 := rfl
+theorem high_zeros (n : Nat) : high (List.replicate n 0) = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => exact ih
+theorem highFrom_least : ∀ (l : List Int) (m : Int), m ≤ highFrom m l ∨ tooHigh ≤ highFrom m l
+  | [], m => .inl (Int.le_refl m)
+  | x :: l, m => by
+    unfold highFrom
+    have := highFrom_least l x
+    split <;> omega
+theorem high_least (l : List Int) : 0 ≤ high l := by
+  have := highFrom_least l 0
+  unfold tooHigh at this; unfold high; omega
+theorem highFrom_read : ∀ (l : List Int) (m : Int), highFrom m l < tooHigh → ∀ i : Nat, i < l.length → m ≤ (l[i]?).getD 0 ∧ (l[i]?).getD 0 ≤ highFrom m l
+  | [], _, _, _, h => by simp at h
+  | x :: l, m, h, i, hi => by
+    unfold highFrom at h ⊢
+    split at h
+    · rw [if_pos ‹_›]
+      have := highFrom_least l x
+      cases i with
+      | zero => exact ⟨‹_›, by show x ≤ _; omega⟩
+      | succ i => have := highFrom_read l x h i (by simpa using hi); exact ⟨Int.le_trans ‹_› this.1, this.2⟩
+    · omega
+theorem high_read (l : List Int) (i : Nat) : 18446744073709551616 ≤ high l ∨ (0 ≤ (l[i]?).getD 0 ∧ (l[i]?).getD 0 ≤ high l) := by
+  by_cases h : high l < 18446744073709551616
+  · right
+    by_cases c : i < l.length
+    · exact highFrom_read l 0 h i c
+    · rw [List.getElem?_eq_none (by omega)]; exact ⟨Int.le_refl 0, high_least l⟩
+  · left; omega
+theorem highFrom_pair : ∀ (l : List Int) (m : Int), highFrom m l < tooHigh → ∀ i j : Nat, i ≤ j → j < l.length → (l[i]?).getD 0 ≤ (l[j]?).getD 0
+  | [], _, _, _, _, _, h => by simp at h
+  | x :: l, m, h, i, j, ij, hj => by
+    unfold highFrom at h
+    split at h
+    · cases i with
+      | zero => cases j with
+        | zero => exact Int.le_refl _
+        | succ j => exact (highFrom_read l x h j (by simpa using hj)).1
+      | succ i => cases j with
+        | zero => omega
+        | succ j => exact highFrom_pair l x h i j (by omega) (by simpa using hj)
+    · omega
+theorem high_pair (l : List Int) (i j : Nat) : 18446744073709551616 ≤ high l ∨ (j : Int) < (i : Int) ∨ (l.length : Int) ≤ (j : Int) ∨ (l[i]?).getD 0 ≤ (l[j]?).getD 0 := by
+  by_cases h : high l < 18446744073709551616
+  · by_cases c : i ≤ j ∧ j < l.length
+    · exact .inr (.inr (.inr (highFrom_pair l 0 h i j c.1 c.2)))
+    · omega
+  · left; omega
+
+/-- Whether to look at whether lists of numbers grow, and at the sum of two counters in opposite directions. -/
+initialize growing : IO.Ref Bool ← IO.mkRef false
+
 /-! ### Trying the code on examples -/
 
 /-- A number that depends on `seed` and `i`. -/
@@ -355,7 +431,9 @@ def colsOf (vars : Array Expr) (fixed : Bool) : MetaM (Array Col) := do
   for x in vars do
     let t ← whnfR (← inferType x)
     if t.isConstOf ``Int then out := out.push { e := x, fixed }
-    else if t.isAppOfArity ``List 1 then out := out.push { e := ← lengthOf x, fixed }
+    else if t.isAppOfArity ``List 1 then 
+      out := out.push { e := ← lengthOf x, fixed }
+      if t.appArg!.isConstOf ``Int then if ← growing.get then out := out.push { e := mkApp (mkConst ``high) x, fixed }
     else if t.isConstOf ``Bool then out := out.push { e := x, flag := true, fixed }
     else if t.isAppOfArity ``BitVec 1 then out := out.push { e := ← toInteger (← mkAppM ``BitVec.toNat #[x]), fixed }
   return out
@@ -795,7 +873,8 @@ initialize cleaner : IO.Ref (Option (Simp.Context × Simprocs)) ← IO.mkRef non
 
 def cleanContext : MetaM (Simp.Context × Simprocs) := do
   if let some c ← cleaner.get then return c
-  let thms ← cleanLemmas.foldlM (init := ({} : SimpTheorems)) (·.addConst ·)
+  let more := if ← growing.get then #[``high_push, ``high_nil, ``high_zero, ``high_zeros, ``Nat.min_self] else #[]
+  let thms ← (cleanLemmas ++ more).foldlM (init := ({} : SimpTheorems)) (·.addConst ·)
   let c := (← Simp.mkContext (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems), ← Simp.getSimprocs)
   cleaner.set (some c)
   return c
@@ -953,8 +1032,30 @@ where
     let more (x : Expr) (k : Nat) (h : Expr) := do mkAppM ``bits_more #[x, h, ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr m])]
     return some (m, ← mkAppM name #[a, b, toExpr m, ← more a k h, ← more b n h'])
 
+/-- The list and the place if `e` is a number in a list. -/
+def read? (e : Expr) : Option (Expr × Expr) := do
+  let (``Option.getD, #[t, get, _]) := e.getAppFnArgs | none
+  guard (t.isConstOf ``Int)
+  let (``GetElem?.getElem?, #[_, _, _, _, _, l, i]) := get.getAppFnArgs | none
+  return (l, i)
+
+/-- Add what is known about the numbers in `e` that come from lists that grow. -/
+def addReads (e : Expr) : PlaceM Unit := do
+  let add (proof : Expr) : PlaceM Unit := do addFact (← here (instantiateMVars =<< inferType proof)) proof
+  for x in argsFirst e #[] do
+    let some (l, i) := read? x | continue
+    if x.hasLooseBVars || (← get).seen.contains x then continue
+    let before := (← get).seen.filterMap read?
+    modify fun s => { s with seen := s.seen.push x }
+    add (← here (mkAppM ``high_read #[l, i]))
+    for (l', j) in before do
+      if l' == l then
+        add (← here (mkAppM ``high_pair #[l, i, j]))
+        add (← here (mkAppM ``high_pair #[l, j, i]))
+
 /-- Add the ranges of the numbers in `e` that are not simpler. -/
 def addRanges (e : Expr) : PlaceM Unit := do
+  if ← growing.get then addReads e
   for x in argsFirst e #[] do
     if x.isAppOfArity ``List.length 2 && !x.hasFVar && !x.hasLooseBVars && !(← get).seen.contains x then
       modify fun s => { s with seen := s.seen.push x }
@@ -1634,7 +1735,13 @@ partial def walk [Inhabited α] (w : Walk) (n : Nat) (e : Expr) (items : Array I
     let R ← product fn.returned
     let some (own, cands) ← newContract w #[s] #[fn] items | throwError "no example gets to {s}"
     let before ← w.ses.calls.get
-    let pair? ← items.reverse.findSomeM? fun
+    -- If the arguments of a call already say what it returns, it is not worth comparing with another one.
+    let first := own.preCols.size
+    let sure := (← growing.get) && fn.returned.size == 1 && cands.any fun c => c.guard == {} && match c.kind with
+      | .holds _ => true
+      | .le (some a) (some b) k => a == first && b < first && cands.contains { kind := .le (some b) (some a) (-k) }
+      | _ => false
+    let pair? ← (if sure then #[] else items.reverse).findSomeM? fun
       | .call i => do
         let c ← nth before i
         let r ← newContract w #[c.call, s] #[c.fn, fn] items
@@ -2141,6 +2248,10 @@ partial def withLoop (w : Walk) (R doneF Q : Expr) (q : Wanted) (needs : IO.Ref 
   let sums := sumsIn code cols
   let moving (e : Expr) := changing.any fun i => e.containsFVar ss[i]!.fvarId!
   cols := cols ++ (sums.filter moving).map fun e => { e, sum := true }
+  if ← growing.get then
+    let nexts := leaves.filterMap fun l => if l.out.all fun e => lastName (e.getAppFn.constName?.getD .anonymous) == "next" then some (l.out.flatMap (·.getAppArgs)) else none
+    let steps (k : Int) : Array Expr := (changing.filter fun i => !nexts.isEmpty && nexts.all fun vs => stepOf ss[i]! vs[i]! == some k).map (ss[·]!)
+    if let (some x, some y) := ((steps 1)[0]?, (steps (-1))[0]?) then cols := cols.push { e := mkIntAdd x y, sum := true }
   let nums := (comparedIn (leaves.flatMap conds) cols).filter (·.1 < own)
   let flags := (Array.range own).filter fun i => cols[i]!.flag
   let mut guards : Array Guard := #[{}]
@@ -2405,6 +2516,14 @@ partial def withLoop (w : Walk) (R doneF Q : Expr) (q : Wanted) (needs : IO.Ref 
     let start := allOf (← props init) (equal ++ starts)
     return mkAppN (mkConst ``loop) #[V, S, R, step, run, nextF, doneF, I, Q, rankList, onNext, onDone, pass, ← tuple init, start]
 where
+  /-- The constant that a pass adds to `x`. -/
+  stepOf (x now : Expr) : Option Int := do
+    let (``BitVec.toInt, #[_, b]) := now.getAppFnArgs | none
+    let (``BitVec.ofInt, #[_, e]) := b.getAppFnArgs | none
+    match e.getAppFnArgs with
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]) => if b == x then number? a else if a == x then number? b else none
+    | (``HSub.hSub, #[_, _, _, _, a, b]) => if a == x then (number? b).map (- ·) else none
+    | _ => none
   distinctPairs (ps : Array (Array Int × Array Int)) : Array (Array Int × Array Int) := Id.run do
     let mut seen : Std.HashSet (Array Int × Array Int) := {}
     let mut out := #[]
@@ -2601,8 +2720,10 @@ def insideRule (g : MVarId) : MetaM Unit := g.withContext do
     let whole ← instantiateMVars (← mkAppM ``start #[proof])
     g.assign whole
 
-elab "inside_rule" : tactic => do
+/-- `inside_rule grow` also looks at whether lists of numbers grow, and at opposite counters. -/
+elab "inside_rule" grow:(&" grow")? : tactic => do
   let g ← getMainGoal
+  growing.set grow.isSome
   wanted.set {}
   cleaner.set none
   cleaned.set {}
