@@ -503,6 +503,15 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			return Value{}, err
 		}
 		v.Slice = append(worldPrefix(e.ID), w.Slice...)
+	case steadyOp:
+		v.Slice = steadyPrefix(e.ID)
+		for _, a := range e.Args {
+			x, err := f.expr(a)
+			if err != nil {
+				return Value{}, err
+			}
+			v.Slice = append(v.Slice, x.Slice...)
+		}
 	case answerOp, timePartOp:
 		w, err := f.expr(e.Args[0])
 		if err != nil {

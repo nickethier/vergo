@@ -718,7 +718,8 @@ type graph struct {
 	// puts into an interface.
 	printsOutside bool
 	lowered       []*lowering
-	rule          bool // The root is a Go rule, so no published proof depends on its layout.
+	again         *bool // see parsesAgain
+	rule          bool  // The root is a Go rule, so no published proof depends on its layout.
 }
 
 func (g *graph) fieldRules() fieldRules {

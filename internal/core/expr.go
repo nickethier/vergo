@@ -118,6 +118,12 @@ func (v *view) term(e *Expr) string {
 		return v.sortTerm(e)
 	case "index-byte", "count-byte":
 		return par(byteSearchDefinitions[e.Op] + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
+	case steadyOp:
+		text := "[]"
+		if len(e.Args) != 0 {
+			text = v.term(e.Args[0])
+		}
+		return steadyTerm(e.ID, text)
 	case worldOp, answerOp, timePartOp:
 		return v.answerTerm(e, v.term(e.Args[0]))
 	case digestOp:

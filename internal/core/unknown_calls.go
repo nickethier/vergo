@@ -49,6 +49,9 @@ func unknownCallsAssumption(calls []string, inputs bool) string {
 	if contexts {
 		parts = append(parts, contextsText)
 	}
+	if steady := steadyNames(calls); len(steady) != 0 {
+		parts = append(parts, fmt.Sprintf(steadyText, strings.Join(steady, ", ")))
+	}
 	if inputs {
 		parts = append(parts, unknownInputsText)
 	}
@@ -79,6 +82,9 @@ func parseUnknownCalls(text string) (calls []string, inputs, ok bool) {
 	}
 	if rest, found := strings.CutPrefix(text, contextsText); found {
 		calls, text = append(calls, contextsUsed), strings.TrimSpace(rest)
+	}
+	for _, name := range names(steadyText) {
+		calls = append(calls, name+steadyMark)
 	}
 	if text != "" || len(calls) == 0 {
 		return nil, false, false
@@ -347,6 +353,14 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 			return nil, true, err
 		}
 		if name := cmp.Or(addressQuestion(f), environmentCall(f)); name != "" {
+			if addressQuestion(f) != "" && !hasHoles(l.f.Prog) && l.parsesAgain() {
+				name += steadyMark
+				key, err := l.steadyKey(env, c, name)
+				if err == nil {
+					env[c], err = l.unknownAnswer(c, name, c.Type(), key)
+				}
+				return nil, true, err
+			}
 			env[c], err = l.unknownAnswer(c, name, c.Type())
 			return nil, true, err
 		}
@@ -559,8 +573,9 @@ func (l *lowering) nextCall() int {
 	return l.graph.calls
 }
 
-// unknownAnswer makes the model of what a call returns. All its parts have the same key.
-func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr, error) {
+// unknownAnswer makes the model of what a call returns. All its parts have the same key,
+// which is the one in steady if the answer does not depend on the call.
+func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type, steady ...*Expr) (*Expr, error) {
 	holed := hasHoles(l.f.Prog)
 	l.p.holed = l.p.holed || holed
 	if !holed && (l.p.Writable || l.p.hasMemory() || l.store != nil) {
@@ -578,6 +593,9 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 	}
 	if holed {
 		key.Args = []*Expr{{Op: "const", Type: "string"}} // threadWorld does not run.
+	}
+	if len(steady) != 0 {
+		key = steady[0]
 	}
 	next := 0
 	var part func(t string) *Expr
@@ -808,7 +826,7 @@ func (b *bodyValidator) validateWorld() error {
 	if p.joined {
 		return nil // Both parts are valid on their own.
 	}
-	asks := visitExpressions(p, func(e *Expr) bool { return e.Op == worldOp || isAnswer(e) })
+	asks := visitExpressions(p, func(e *Expr) bool { return e.Op == worldOp || isAnswer(e) && !steadyAnswer(e) })
 	for _, q := range p.Callees {
 		if q.World == worldStart {
 			return fmt.Errorf("callee starts with a new world")
@@ -867,6 +885,10 @@ func (b *bodyValidator) validateWorld() error {
 		case isAnswer(e):
 			if !slices.Contains(p.Unknown, e.Value) {
 				return fmt.Errorf("answer of a call that is not listed")
+			}
+			if steadyAnswer(e) {
+				args = e.Args[0].Args
+				break
 			}
 			return key(e.Args[0], base, "answer "+e.Value)
 		case e.Op == "call" && p.callee(e.ID).World == worldInput:
