@@ -20,7 +20,7 @@ import (
 
 // GointVersion is the version of the module that pkg/go.mod requires. Another
 // version can take other random runs for a seed.
-const GointVersion = "v0.0.0-20270101222829-d373cc0e734c"
+const GointVersion = "v0.0.0-20270102013927-fc4f1e4341ca"
 
 // The engines that can check every run of a model up to a bound.
 const (

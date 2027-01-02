@@ -213,8 +213,12 @@ targets:
 				return
 			}
 			// Evidence of one engine says nothing about the other's.
+			want := "stale"
+			if _, err := quint.Resolve(); err != nil {
+				want = "unknown" // Vergo cannot compare the version of Quint.
+			}
 			writeModuleFile(t, root, "vergo.yaml", config+"apalache\n")
-			if c := checkReport(t, moduleJSON(t, "evidence_incomplete", "status")).Checks[0]; c.Freshness != "stale" {
+			if c := checkReport(t, moduleJSON(t, "evidence_incomplete", "status")).Checks[0]; c.Freshness != want {
 				t.Errorf("after a change of the engine: %+v", c)
 			}
 			writeModuleFile(t, root, "vergo.yaml", config+"goint\n")
