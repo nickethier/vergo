@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // url.Parse calls about 40 functions of Go's library, and Vergo does not know the
 // answers of three of them.
@@ -70,15 +73,44 @@ func RuleFalsePercent(raw string) bool { return HostOf(raw) != "seventeen%" }
 // False with GODEBUG=urlstrictcolons=0.
 func RuleFalseSetting(raw string) bool { return HostOf(raw) != "a:1:2" || !strings.HasPrefix(raw, "http:") }
 
-// False if the setting changes between the calls.
-func RuleFalseTwice(raw string) bool { return HostOf(raw) == HostOf(raw) }
-
 func RuleFalsePartPlain(s string) bool { t, ok := Part(s); return ok && t == s }
 func RuleFalseTermPlain(s string) bool { t, ok := Term(s); return strings.Contains(s, "%") || ok && t == s }
 `
 
 func TestAddressRules(t *testing.T) { proveRules(t, addressSource, addressTests, 6) }
 
+// A rule with two calls of url.Parse assumes that both get the same answers for
+// the same text, see steady_answers.go in internal/core. This is about nothing else.
+const twiceSource = addressSource + `
+func Mode() string { return os.Getenv("MODE") }
+
+// Both calls are for the same text only if raw has no space at its end.
+func Trimmed(raw string) string { return HostOf(strings.TrimSuffix(raw, " ")) }
+
+func Asked(ask func(string) string, raw string) string {
+	if HostOf(raw) != "" {
+		return ask(raw)
+	}
+	return ""
+}
+`
+
+const twiceTests = `package pay
+
+func RuleTwiceNoLimit(raw string) bool { return HostOf(raw) == HostOf(raw) }
+
+func RuleFalseOtherText(raw string) bool { return HostOf(raw) == HostOf(raw + "x") }
+func RuleFalseTrimmed(raw string) bool   { return HostOf(raw) == Trimmed(raw) }
+
+// Nothing says that other code gives the same answer twice.
+func RuleFalseMode(raw string) bool { return HostOf(raw) != HostOf(raw) || Mode() == Mode() }
+func RuleFalseAsked(ask func(string) string, raw string) bool { return Asked(ask, raw) == Asked(ask, raw) }
+`
+
+func TestTwoAddressRules(t *testing.T) {
+	proveRules(t, strings.Replace(twiceSource, `import "net/url"`, `import ("net/url"; "os"; "strings")`, 1), twiceTests, 5)
+}
+
 // The false rules have a test of their own, because every rule about url.Parse
 // takes minutes.
-func TestFalseAddressRules(t *testing.T) { proveRules(t, addressSource, falseAddressTests, 6) }
+func TestFalseAddressRules(t *testing.T) { proveRules(t, addressSource, falseAddressTests, 5) }

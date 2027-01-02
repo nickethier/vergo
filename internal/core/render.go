@@ -142,8 +142,12 @@ func renderParts(p *Program, kind string) (support, model string, abi RenderInte
 	// Generic loops use machine integers even without records or typed slices.
 	// Select the representation before planning children so total helpers
 	// receive the same signed and BitVec domains as their caller.
-	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p) || returnsWords(p) || p.usesFloats() || p.World != 0) && projection == autoProjection
+	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p) || returnsWords(p) || p.usesFloats() || p.World != 0 || p.reachesSteady()) && projection == autoProjection
 	mixed := !machine && mixedGraph(p)
+	var shared map[string]string
+	if machine {
+		shared = SharedCopies(p)
+	}
 	plan, err := planUnit(p, "", planPolicy{
 		// Named contracts prove representability of intermediate indices.
 		// Propagate their proof surface through helper calls, never into
@@ -154,6 +158,7 @@ func renderParts(p *Program, kind string) (support, model string, abi RenderInte
 		localWidths: needsSignedGraph(p, mixed, machine),
 		// Named contracts keep the binders their published proofs expect.
 		goNames: projection == autoProjection,
+		shared:  shared,
 	})
 	if err != nil {
 		return "", "", RenderInterface{}, err
@@ -162,6 +167,9 @@ func renderParts(p *Program, kind string) (support, model string, abi RenderInte
 	body, v, err := emitUnit(plan)
 	if err != nil {
 		return "", "", RenderInterface{}, err
+	}
+	if shared != nil {
+		body = shortCertificates(body)
 	}
 	if p.validTimes {
 		declarations += TimeDefinitions(records[timeRecord].name, p.usesDates())
@@ -289,6 +297,9 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 			return "", nil, err
 		}
 		v.emitted.Callees = append(v.emitted.Callees, nested.emitted)
+		if child.shared {
+			continue
+		}
 		fmt.Fprintf(&b, "namespace %s\n%s\nend %s\n", ns, body, ns)
 	}
 	limit := "Nat"

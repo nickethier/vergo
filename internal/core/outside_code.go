@@ -107,6 +107,9 @@ func calledNames(calls []string) (plain, callbacks []string, contexts bool) {
 			contexts = true
 			continue
 		}
+		if steadyQuestion(c) != 0 {
+			continue // See steadyText.
+		}
 		if asked && question == askedType[len("·"):] {
 			continue // It runs no code.
 		}

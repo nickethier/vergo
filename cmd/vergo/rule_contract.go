@@ -9,7 +9,7 @@ import (
 // Requests belong to one attempt. Only the premises emitted for the
 // successful attempt can become assumptions of a proof.
 type ruleRestrictions struct {
-	strings, slices, times bool
+	strings, slices, times, clock bool
 }
 
 type renderedContract struct {
@@ -47,6 +47,9 @@ func (r *provedRule) recordRestrictions(used ruleRestrictions, assumptions map[s
 	if used.times {
 		assumptions["time_order"] = timeOrderAssumption
 		r.Warnings = append(r.Warnings, checkWarning{"time_order", timeOrderWarning})
+	}
+	if used.clock {
+		assumptions["steady_clock"] = steadyClockAssumption
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
 }

@@ -552,6 +552,9 @@ func (v *validation) program(p *Program) error {
 	if (p.Writable || p.HasUnwind() || p.HasMaps() || p.MapOrder) && p.usesFloats() {
 		return fmt.Errorf("unsupported floating-point number beside slice writes, maps or recover")
 	}
+	if err := b.validateSteady(); err != nil {
+		return err
+	}
 	if err := b.validateWorld(); err != nil {
 		return err
 	}
@@ -785,7 +788,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Op != paddedText && !sharedList(e) && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.Op != paddedText && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Op != paddedText && !sharedList(e) && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.Op != paddedText && (e.Op != worldOp && e.Op != steadyOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
@@ -924,6 +927,8 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{t, t}
 	case worldOp:
 		t, args = "string", []string{"string"}
+	case steadyOp:
+		t, args = "string", slices.Repeat([]string{"string"}, steadyInputs(e.ID))
 	case answerOp, timePartOp:
 		if !b.p.answerType(t) || e.Value == "" || e.Op == timePartOp && !(t == "uint64" || t == "int64" && e.ID > 0) {
 			return fmt.Errorf("invalid answer")

@@ -77,6 +77,11 @@ func (v *view) expression(e *Expr) string {
 		return un("(id : List (BitVec 8) → List (BitVec 8))", v.expression(e.Args[0]))
 	case "index-byte", "count-byte":
 		return bin(byteSearchDefinitions[e.Op], v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case steadyOp:
+		if len(e.Args) == 0 {
+			return par(".val " + v.term(e))
+		}
+		return un("(fun w => "+steadyTerm(e.ID, "w")+")", v.expression(e.Args[0]))
 	case worldOp, answerOp, timePartOp:
 		return un("(fun w => "+v.answerTerm(e, "w")+")", v.expression(e.Args[0]))
 	case digestOp:

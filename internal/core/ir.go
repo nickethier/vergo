@@ -23,12 +23,14 @@ type Field struct{ Name, Type string }
 // opaque netip zone tokens and error nilness results.
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
-	locations         sourceMap // nonsemantic, excluded from serialized IR
-	joined            bool      // projectLoopCall made it from two valid programs
-	holed             bool      // Code was taken out to look for more blockers. No proof can use the model.
-	short             string    // see shortenTimes
-	timeAnswers       bool      // a rule or a function that it calls gets only valid times from unknown code
-	validTimes        bool      // a rule covers valid times only
+	locations         sourceMap     // nonsemantic, excluded from serialized IR
+	joined            bool          // projectLoopCall made it from two valid programs
+	holed             bool          // Code was taken out to look for more blockers. No proof can use the model.
+	short             string        // see shortenTimes
+	timeAnswers       bool          // a rule or a function that it calls gets only valid times from unknown code
+	validTimes        bool          // a rule covers valid times only
+	places            map[*Expr]int // where the calls are until threadWorld runs, see clock.go
+	clock             []clockCall   // the calls that read the clock, in the order of a run
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
 	Variables         []string          `json:"variables,omitempty"` // package variables read as constants, sorted

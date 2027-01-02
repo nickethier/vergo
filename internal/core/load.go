@@ -718,7 +718,8 @@ type graph struct {
 	// puts into an interface.
 	printsOutside bool
 	lowered       []*lowering
-	rule          bool // The root is a Go rule, so no published proof depends on its layout.
+	again         *bool // see parsesAgain
+	rule          bool  // The root is a Go rule, so no published proof depends on its layout.
 }
 
 func (g *graph) fieldRules() fieldRules {
@@ -728,6 +729,8 @@ func (g *graph) fieldRules() fieldRules {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
+	whole       bool              // lowers all of f into p
+	places      map[*ssa.Call]int // see callPlaces
 	innerPlaces []innerPlace
 	resume      frameContinuation[bindings, frameResult]
 	joins       map[*ssa.BasicBlock]*join
@@ -1051,7 +1054,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if g.rule && g.pointers && len(g.active) != 0 && hasShortTime(f) {
 		return g.lowerTime(f)
 	}
-	l := lowering{graph: g, f: f}
+	l := lowering{graph: g, f: f, whole: true}
 	sig := f.Signature
 	if err := l.specialize(sig, typeArgs...); err != nil {
 		return nil, fmt.Errorf("%s: %w", f, err)
@@ -1998,6 +2001,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 	}
 	l.finishCall(e, id)
+	if l.unknown != nil {
+		l.stamp(e, c)
+	}
 	callee := l.p.callee(id)
 	if l.nils.result(f, 0) && len(callee.Results) == 1 {
 		e.Type = l.nilPair(e.Type)

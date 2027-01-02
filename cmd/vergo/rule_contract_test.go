@@ -28,7 +28,7 @@ func TestRuleContractRestrictions(t *testing.T) {
 	// Use the same input graph in reverse order to catch mutation between retries.
 	for bits := 7; bits >= 0; bits-- {
 		want := ruleRestrictions{strings: bits&1 != 0, slices: bits&2 != 0, times: bits&4 != 0}
-		built, err := ruleContract(root, want, joined)
+		built, err := ruleContract(root, want, clockReadings{}, joined)
 		if err != nil || built.emitted != want {
 			t.Fatalf("%+v: %+v, %v", want, built, err)
 		}
@@ -74,7 +74,7 @@ func TestRuleContractRefusesMissingPremises(t *testing.T) {
 	root.Binders[0].Value.Max = "2147483647"
 	root.Binders = append(root.Binders[:1], root.Binders[3])
 	for _, want := range []ruleRestrictions{{strings: true}, {slices: true}, {times: true}} {
-		if got, err := ruleContract(root, want); err == nil || got != (renderedContract{}) {
+		if got, err := ruleContract(root, want, clockReadings{}); err == nil || got != (renderedContract{}) {
 			t.Fatalf("%+v: %+v %v", want, got, err)
 		}
 	}
@@ -95,12 +95,12 @@ func TestRuleContractTimeInputs(t *testing.T) {
 	at := *root.Binders[2].Value.Element
 	root.Binders = []core.RenderBinder{{Name: "a", Value: at}, {Name: "b", Value: at}, fuel}
 	want := ruleRestrictions{times: true}
-	if _, err := ruleContract(root, want); err == nil {
+	if _, err := ruleContract(root, want, clockReadings{}); err == nil {
 		t.Fatal("accepted time ordering without a triple")
 	}
 	root.Binders[2] = core.RenderBinder{Name: "c", Value: at}
 	root.Binders = append(root.Binders, fuel)
-	if got, err := ruleContract(root, want); err != nil || !got.emitted.times {
+	if got, err := ruleContract(root, want, clockReadings{}); err != nil || !got.emitted.times {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

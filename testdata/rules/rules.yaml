@@ -103,6 +103,8 @@ rules:
   - {name: RuleClosureMut, topic: examples of real code}
   - {name: RuleClosureSlice, topic: examples of real code}
   - {name: RuleCodeCountsEach, topic: structs in loops}
+  - {name: RuleCodePartsInUpper, topic: examples of real code}
+  - {name: RuleCodeUnderItself, topic: examples of real code}
   - {name: RuleCodeValue, topic: structs in fields}
   - {name: RuleCodesAll, topic: iterators, false: a code can be empty}
   - {name: RuleCodesAtMostAll, topic: iterators}
