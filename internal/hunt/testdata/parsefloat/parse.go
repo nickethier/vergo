@@ -2,6 +2,7 @@
 package parsefloat
 
 import (
+	"errors"
 	"math"
 	"strconv"
 )
@@ -92,4 +93,26 @@ func Dynamic(s string, bits int) bool { _, e := strconv.ParseFloat(s, bits); ret
 func Detail(s string) bool {
 	_, e := strconv.ParseFloat(s, 64)
 	return e != nil && e.(*strconv.NumError).Err == strconv.ErrRange
+}
+
+func Read(s string) (float64, error) { return strconv.ParseFloat(s, 64) }
+func ErrorText(s string) string {
+	_, e := Read(s)
+	if e != nil {
+		return e.Error()
+	}
+	return ""
+}
+func EqualErrors(s string) bool {
+	_, e := Read(s)
+	_, f := Read(s)
+	return e == f
+}
+func RangeError(s string) bool {
+	_, e := Read(s)
+	return errors.Is(e, strconv.ErrRange)
+}
+func First(s string) bool {
+	_, e := strconv.ParseFloat(s[:1], 64)
+	return e == nil
 }

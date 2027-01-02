@@ -926,6 +926,27 @@ In a rule, the logger can also be one that the rule or the checked code makes wi
 
 `strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [A proof and a test](../stdlib/README.md#errors-from-strconv) support this. [Milestone 82](history/milestones/milestone-82.md) has a proof about a parser of port numbers.
 
+For Go rules, Vergo models `strconv.ParseFloat(s, 64)` under the named `parse_float64` assumption. The width must be a constant 64. The report says that each call returns without panicking or changing other state the code uses. On success the value can be **any float64**, including NaN, either infinity and negative zero. On failure the error is non-nil and the value is positive zero or either infinity.
+
+A rule can prove that a caller checks the result before using it. For example, this function always returns a finite number with a clear sign bit.
+
+```go
+func Amount(s string) float64 {
+	x, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(x) || math.IsInf(x, 0) || math.Signbit(x) {
+		return 0
+	}
+	return x
+}
+
+func RuleAmount(s string) bool {
+	x := Amount(s)
+	return !math.IsNaN(x) && !math.IsInf(x, 0) && !math.Signbit(x)
+}
+```
+
+A check for `x < 0` alone misses negative zero. Go also accepts `"NaN"` and `"+Inf"` without an error. Only error nilness is available in the model. Looking at the error text, checking `errors.Is(err, strconv.ErrRange)` or inspecting a `*strconv.NumError` is unsupported. Use Go tests or `vergo try` for syntax, rounding and exact error details. The proof does not connect a result to its input text, even for a literal. Two calls on the same string can give different answers in the proof.
+
 ### Write a number and trim a text
 
 `strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` proves rules [about trimmed texts](rules.md#rules-that-trim-strings) and [about `Itoa` and `FormatInt`](rules.md#rules-about-numbers-in-texts). [Milestone 91](history/milestones/milestone-91.md) has two proofs.
