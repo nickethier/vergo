@@ -60,6 +60,11 @@ def titles(run, job):
     return [f"{run['name']} fails on main: {name}, {s}"[:250] for s in steps or ["time limit"]]
 
 
+def key(title):
+    """Name the job and step alone. The hunt runs in two workflows."""
+    return re.sub(r"^.*? fails on main: (.* / )?", "", title)
+
+
 def telling_lines(job):
     try:
         log = gh("api", f"repos/{REPOSITORY}/actions/jobs/{job['id']}/logs")
@@ -114,7 +119,7 @@ def main():
         gh("label", "create", LABEL, "--repo", REPOSITORY, "--force",
            "--color", "B60205", "--description", "A check fails on main")
     issues = [] if dry else api(f"issues?labels={LABEL}&state=open&per_page=100")
-    numbers = {i["title"]: i["number"] for i in issues}
+    numbers = {key(i["title"]): i["number"] for i in reversed(issues)}
     for name, jobs in reports.items():
         body = f"[Run {run['id']}]({run['html_url']}) at {run['head_sha'][:12]}\n\n"
         for job in jobs:
@@ -123,15 +128,15 @@ def main():
         if lines:
             body += "\n" + block(lines[:40])
         body += "\n" + commits
-        if name not in numbers:
+        if key(name) not in numbers:
             body += (
                 "\nHow to handle it: [Failures on main]"
                 f"(https://github.com/{REPOSITORY}/blob/main/docs/testing-and-ci.md#failures-on-main)\n"
             )
         if dry:
             print(f"# {name}\n\n{body}")
-        elif name in numbers:
-            gh("api", f"repos/{REPOSITORY}/issues/{numbers[name]}/comments",
+        elif key(name) in numbers:
+            gh("api", f"repos/{REPOSITORY}/issues/{numbers[key(name)]}/comments",
                "--input", "-", data=json.dumps({"body": body}))
         else:
             gh("api", f"repos/{REPOSITORY}/issues", "--input", "-",

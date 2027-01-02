@@ -32,7 +32,7 @@ To run everything on a branch, start **Vergo CI** there with `gh workflow run ve
 
 ## Failures on main
 
-`.github/workflows/main-failures.yml` opens an issue with the label [`main-failure`](https://github.com/nickethier/vergo/issues?q=is%3Aissue+is%3Aopen+label%3Amain-failure) when a workflow fails on main, including the nightly run and the hunt. There is one issue for each failed job and step. If it is open already, the new run becomes a comment. It lists the merges since the last run that passed.
+`.github/workflows/main-failures.yml` opens an issue with the label [`main-failure`](https://github.com/nickethier/vergo/issues?q=is%3Aissue+is%3Aopen+label%3Amain-failure) when a workflow fails on main, including the nightly run and the hunt. There is one issue for each failed job and step, also if the job runs in two workflows, as the hunt does. If it is open already, the new run becomes a comment. It lists the merges since the last run that passed.
 
 To handle one:
 
