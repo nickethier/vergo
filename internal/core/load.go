@@ -705,6 +705,7 @@ type graph struct {
 	opaqueMaps  bool                     // Maps can have elements without a model. See opaqueMap.
 	heldMaps    bool                     // Methods can write to them, see held_maps.go.
 	innerMaps   bool                     // Maps in maps can change too, see inner_maps.go.
+	mapUses     *mapUses                 // what the code does with maps, if innerMaps is set
 	pointerRoot bool                     // what skips assumes about the root
 	codeParams  map[ssa.Value]types.Type // error parameters that hold integers
 	// fmt.Errorf gets an error whose type nothing shows, and the methods of an

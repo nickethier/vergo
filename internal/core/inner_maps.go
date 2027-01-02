@@ -40,7 +40,7 @@ const (
 
 // withInnerMaps lowers f again in the model above. err says why the others failed.
 func (g *graph) withInnerMaps(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
-	if g.innerMaps || g.heldMaps || g.fieldMaps || g.opaqueMaps || g.fieldParts || g.lends || f.Pkg == nil {
+	if g.innerMaps || g.heldMaps || g.fieldMaps || g.opaqueMaps || g.fieldParts || g.lends || g.pointers || g.values || f.Pkg == nil {
 		return nil, err
 	}
 	if !hasReason(err, errMapType, errMapField, errMapTarget, errMapRange, errCalleeRange, errSharedMap, errLocalMap, errMapChanged, errLoopMap, errNilMap, errSharedElement) {
@@ -55,7 +55,7 @@ func (g *graph) withInnerMaps(f *ssa.Function, err error, args ...types.Type) (*
 		return nil, problem
 	}
 	other := g.withFields()
-	other.heldMaps, other.innerMaps = true, true
+	other.heldMaps, other.innerMaps, other.mapUses = true, true, uses
 	p, second := other.checked(f, args...)
 	g.refused, g.missedPart = g.refused || other.refused, g.missedPart || other.missedPart
 	if second != nil {
@@ -307,7 +307,8 @@ func reachesWithin(from, to, without *ssa.BasicBlock) bool {
 // of three expressions, which never reach the program:
 //
 //   - innerEntry is the entry of the map at place ID with the key Args[0]. Args[1]
-//     is what that map was when this was last known.
+//     is what that map was when this was last known, or nil if another map may be
+//     there since.
 //   - innerNew is a new map that no other map holds yet, place ID.
 //   - innerFrozen is a map that nothing changes, or nil. Args[0] has its two parts.
 type innerKey struct{ ssa.Value }
@@ -401,7 +402,7 @@ func (l *lowering) innerHeld(env bindings, v ssa.Value) (*Expr, bool) {
 		return &Expr{Op: "struct", Type: heldMapKey(entries.Type), Args: []*Expr{boolLiteral(true), entries}}, true
 	}
 	m := l.placeValue(env, at.ID)
-	if m == nil || checkKey(m) != checkKey(at.Args[1]) {
+	if m == nil || at.Args[1] == nil || checkKey(m) != checkKey(at.Args[1]) {
 		return nil, true
 	}
 	return getEntry(m, at.Args[0]), true
@@ -427,11 +428,32 @@ func (l *lowering) bindInner(prior, env bindings, phi *ssa.Phi, edge ssa.Value) 
 	}
 }
 
+// loseInner forgets what the names of entries stand for before inst puts another
+// map in their place, or removes all entries. The new contents can be equal to the
+// old ones, so a comparison of both does not show this.
+func (l *lowering) loseInner(env bindings, inst ssa.Instruction) {
+	cleared := -1
+	if m := writtenMap(inst); m != nil {
+		call, ok := inst.(ssa.CallInstruction)
+		if !ok || len(call.Common().Args) != 1 || innerMapOf(m.Type()) == nil {
+			return // It changes one entry, or an inner map.
+		}
+		cleared = l.placeOfMap(m)
+	} else if !l.mapUses.writesMap(inst) {
+		return
+	}
+	for k, at := range env {
+		if _, ok := k.(innerKey); ok && at.Op == innerEntry && (cleared < 0 || at.ID == cleared) {
+			env[k] = &Expr{Op: innerEntry, ID: at.ID, Args: []*Expr{at.Args[0], nil}}
+		}
+	}
+}
+
 // restamp replaces what the names of entries of a map know about it after a write
 // that leaves the entries themselves alone.
 func (l *lowering) restamp(env bindings, place int, old string, now *Expr, keep func(key *Expr) bool) {
 	for k, at := range env {
-		if _, ok := k.(innerKey); ok && at.Op == innerEntry && at.ID == place && checkKey(at.Args[1]) == old && keep(at.Args[0]) {
+		if _, ok := k.(innerKey); ok && at.Op == innerEntry && at.ID == place && at.Args[1] != nil && checkKey(at.Args[1]) == old && keep(at.Args[0]) {
 			env[k] = &Expr{Op: innerEntry, ID: place, Args: []*Expr{at.Args[0], now}}
 		}
 	}
