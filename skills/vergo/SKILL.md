@@ -98,6 +98,8 @@ A proof covers the rule, not the whole program. Do not say that code is "verifie
 
 If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo scan`, `rules` and `try` and tests against Quint models still work. Only proofs need it, and `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`. To warm the proof library in CI, run `vergo setup -yes -guide=false` inside the module with its current rules. Other variants build on demand. Inspect cache hits and compilation times with `VERGO_LIBRARY_TRACE=1`.
 
+Setup prepares common loop support and parts inferred from existing rules. New rules may need other parts. For a trusted CI cache, `vergo setup -yes -guide=false -all-libraries` prepares every variant. For timings, report `proof_library.compile_ns` separately from each rule's `lean_ns` in `vergo verify --json ./...`. Library builds can overlap proofs.
+
 ## Copy a working example
 
 The Vergo repository keeps runnable examples in [`examples/`](https://github.com/nickethier/vergo/blob/main/examples/README.md). Copy the shape that matches the job.
