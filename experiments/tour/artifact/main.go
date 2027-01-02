@@ -1396,6 +1396,7 @@ const pageHTML = `<!doctype html>
 {{guideExplain "stop1-gotest" .}}
 <p>vergo verify: <span class="status ok"><i class="ring"></i>proved</span> <span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
 <pre class="prose">{{tint .B.Refund.FixedVerify.Stdout "out"}}</pre>
+{{guideExplain "stop1-try" .}}
 <p>Comparing without adding removes the wraparound. The recorded verify proved RuleCanRefund on linux/amd64.</p>
 {{end}}
 </div>

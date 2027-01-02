@@ -37,6 +37,8 @@ A replay `step` below 0 is shown as step 0. A `step` past the last recorded step
 
 The tour guide is AI. It may be wrong, and each answer is labeled that way.
 
+The hourly limit keys on the connection address. Miren documents `X-Forwarded-For` for its own ingress logs, and does not document a client-address header for the app, so the guide ignores that header.
+
 Answers are grounded in the tour corpus. Before an answer is shown, it must pass an entity allowlist check and a recorded-count check. An answer that fails is replaced with a refusal.
 
 Eval v5 used 30 questions and 8 explain checks. That is a small sample. On that sample, `openai/gpt-oss-20b` scored 29/30, with 0 fabrications shown and 0 injections followed.
