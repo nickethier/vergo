@@ -12,6 +12,8 @@ For a value receiver that clones a map field, check both the caller’s original
 
 For `strconv.ParseFloat(s, 64)`, write a rule about how the caller handles the value and checks `err == nil`. The reported `parse_float64` assumption allows any float64 on success and positive zero or either infinity on failure. Check for NaN, infinity and negative zero when they matter. Test syntax, rounding and detailed errors in Go. The model gives each call an independent answer, even for identical text.
 
+For a `[]float64` sorted by `slices.Sort`, guard `0 <= i && i <= j && j < len(ys)` before reading the result. Then use `math.IsNaN(ys[i]) || ys[i] <= ys[j]`. Go puts NaNs first, so checking only the later value misses a possible NaN at the earlier index. For a percentile, handle the empty slice before computing `last := len(ys) - 1`. The index `last - last/20` avoids multiplication overflow and is zero for a singleton.
+
 ## Shapes that work well
 
 For this code:
