@@ -26,13 +26,13 @@ func parsesAddresses(p *core.Program) bool { return len(addressParsers(p)) != 0 
 // withAddresses adds to a proof that url.Parse ends without a panic, and that it
 // returns nil exactly if it fails. What is in the URL is only known for constants.
 // The proof uses the libraries for escape and unescape, which withLibraries adds.
-func withAddresses(p *core.Program, proof string) string {
+func withAddresses(p *core.Program, model, proof string) string {
 	parsers := addressParsers(p)
 	if len(parsers) == 0 {
 		return proof
 	}
 	var facts strings.Builder
-	constant := false
+	constant, schemes := false, false
 	shared, told := core.SharedCopies(p), map[string]bool{}
 	for i, c := range parsers {
 		// A copy for a constant has no other input than the answers of unknown calls.
@@ -58,6 +58,9 @@ func withAddresses(p *core.Program, proof string) string {
 		links = strings.ReplaceAll(links, "theorem NS.", "theorem _root_.NS.")
 		if steady {
 			links = withoutAnswers.Replace(links)
+			if joinsScheme(model) {
+				links, schemes = links+ruleAddressSchemes, true
+			}
 		}
 		links = strings.ReplaceAll(links, "NS", c.namespace)
 		if len(shared) != 0 {
@@ -68,6 +71,9 @@ func withAddresses(p *core.Program, proof string) string {
 	}
 	if facts.Len() != 0 {
 		options := "\nset_option linter.unusedVariables false\nset_option maxHeartbeats 1000000\nset_option maxRecDepth 4000\n\n"
+		if schemes && strings.Contains(model, "\ndef indexText (") {
+			facts.WriteString(textFrom)
+		}
 		proof = strings.Replace(proof, "\n\n", options+facts.String()+"\n", 1)
 	}
 	if constant {

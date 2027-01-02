@@ -387,7 +387,7 @@ func detailedAttempts(p *core.Program, model string, built renderedContract, roo
 			// unless the rule is about shorter ones anyway.
 			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
 		}
-		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, model, withDurations(p, proof))), loopLibraries(p))
 		proof, library = withInside(p, model, proof, library, longSlices && calculatesLengths(model))
 		if comparesTimes(model, root) && !built.emitted.times {
 			// Leave time for the attempts with short slices and with an order of the

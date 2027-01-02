@@ -53,6 +53,7 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 	if loops {
 		values, result = modelDefinitions(model), "Step.done.injEq"
 		steps := "    | run_steps [" + strings.Join(values, ", ") + "]\n"
+		steps = schemeSteps(proof, values) + steps
 		if readers {
 			steps = "    | run_readers [" + strings.Join(values, ", ") + "]\n" + steps
 		}
