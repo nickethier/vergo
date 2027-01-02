@@ -548,6 +548,7 @@ vergo TestTruncationRules 169
 vergo TestTrustedCodeIsReported 25
 vergo TestTryCommand 8
 vergo TestTwinRules 100
+vergo TestTwoAddressRules 450
 vergo TestUnknownCallRules 356
 vergo TestUnknownCallsAreReported 13
 vergo TestUnmodeledFieldRules 60
