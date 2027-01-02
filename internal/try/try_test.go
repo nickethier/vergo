@@ -340,6 +340,17 @@ func RuleTimeFar(t time.Time) bool      { return t.Year() < 9999 }
 // Only a few days before the last time, and after the first, does the date wrap around.
 func RuleTimeLast(t time.Time) bool  { return t.AddDate(0, 0, 7).After(t) }
 func RuleTimeFirst(t time.Time) bool { return t.AddDate(0, 0, -7).Before(t) }
+
+// The search has to find these on any date. Only 31 March 2001 and 29 February
+// 2000 fail, and neither is within 16 days of today or of the start of 2000.
+func RuleTimeMonthEnd(t time.Time) bool {
+	t = t.UTC()
+	return t.Year() != 2001 || t.Month() != time.March || t.AddDate(0, 1, 0).Day() == t.Day()
+}
+func RuleTimeLeapDay(t time.Time) bool {
+	t = t.UTC()
+	return t.Year() != 2000 || t.Month() != time.February || t.AddDate(1, 0, 0).Day() == t.Day()
+}
 func RuleTimeClock(a, b time.Time) bool {
 	return a.Round(0) == a || b.Round(0) == b || a.Sub(b) != 5*time.Second
 }
@@ -462,6 +473,8 @@ func TestRun(t *testing.T) {
 		"RuleTimeFar":      "RuleTimeFar(t=time.Unix(9223371974719006207, 0).UTC())",
 		"RuleTimeLast":     "RuleTimeLast(t=time.Unix(9223371974719179003, 0).UTC())",
 		"RuleTimeFirst":    "RuleTimeFirst(t=time.Unix(9223371974719179010, 0).UTC())",
+		"RuleTimeMonthEnd": "RuleTimeMonthEnd(t=time.Date(2001, 3, 31, 0, 0, 0, 0, time.UTC))",
+		"RuleTimeLeapDay":  "RuleTimeLeapDay(t=time.Date(2000, 2, 29, 0, 0, 0, 0, time.UTC))",
 		"RuleTimeClock":    "RuleTimeClock(a=time.Now(), b=time.Now().Add(-5*time.Second))",
 		"RuleTimeText":     `RuleTimeText(name="start", t=time.Now())`,
 		"RuleSpans":        `RuleSpans(m=map[string]Span{"": Span{from: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}})`,
