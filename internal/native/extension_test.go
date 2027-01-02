@@ -90,7 +90,7 @@ func TestNestedSubstitution(t *testing.T) {
 	a := exercise(t, request("nested", goal(t, s)), engine.Candidate)
 	s.Assumptions = nil
 	naked := goal(t, s)
-	exercise(t, request("without premises", naked), engine.Unknown)
+	exercise(t, request("without premises", naked), engine.Witness)
 	if _, err := certificate.Check(t.Context(), naked, a.Artifact.Bytes); !errors.Is(err, certificate.ErrInvalid) {
 		t.Fatal("accepted stale assumptions")
 	}

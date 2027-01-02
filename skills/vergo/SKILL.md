@@ -11,6 +11,19 @@ Vergo checks that Go code follows a written rule for every input, not only for t
 
 The person you work for may not know formal verification. They must be able to trust what you report without learning it.
 
+For explicitly requested scalar proofs, use `vergo prove -policy native -run REGEXP .` for Go-only checking. Choose `lean`, `both` or `replay` only as requested. Keep the standard verification path for existing projects. Report missing checks and model witnesses separately. Only use `-confirm-go` on trusted packages. A scalar receipt is separate from ordinary verification status.
+For repeated checks from the module root, use `vergo prove -watch --json -policy native .` and send `check` on its own line. Inspect each response status.
+
+Use the experimental contract workflow only on request. Put `--contracts` first after `status`, `try` or `verify` and select packages explicitly. Report external boundaries, gaps and domain viability. Run `try` only on trusted code. A sample or inventory is not a proof. Contract verification remains outside production receipts.
+
+Use `status --contracts --safety` for an independent operation inventory, or `verify --contracts --safety` to check those implications. Report the entry assumptions and any unsupported operations. This does not verify caller requirements or function results.
+
+Use `status --contracts --suggest` for advisory safety conditions. Discuss local guards and affected callers before proposing changes. Only the user decides which conditions to adopt.
+
+Local range markers and versioned storage checks are experimental model interfaces only. The scalar CLI does not verify general loops, arbitrary mutation or recursive summaries.
+
+For a helper that forwards a request struct to an interface method, keep the concrete receiver visible at the call site. Read-only pointer fields can be modeled. Check nil and shared pointers, and report any blocked write or escape.
+
 ## Who owns what
 
 **The person owns what must be true. You own getting there, and saying honestly how far you got.**
@@ -83,7 +96,9 @@ A proof covers the rule, not the whole program. Do not say that code is "verifie
 - [Test a service against a Quint model](references/models.md), for a protocol, a queue or anything that must survive crashes and lost messages
 - [Contracts and proofs in Lean](references/lean.md), only for what a Go rule cannot say
 
-If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo scan`, `rules` and `try` and tests against Quint models still work. Only proofs need it, and `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`.
+If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo scan`, `rules` and `try` and tests against Quint models still work. Only proofs need it, and `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`. To warm the proof library in CI, run `vergo setup -yes -guide=false` inside the module with its current rules. Other variants build on demand. Inspect cache hits and compilation times with `VERGO_LIBRARY_TRACE=1`.
+
+Setup prepares common loop support and parts inferred from existing rules. New rules may need other parts. For a trusted CI cache, `vergo setup -yes -guide=false -all-libraries` prepares every variant. For timings, report `proof_library.compile_ns` separately from each rule's `lean_ns` in `vergo verify --json ./...`. Library builds can overlap proofs.
 
 ## Copy a working example
 

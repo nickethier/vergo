@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nickethier/vergo/internal/core"
 )
@@ -132,7 +133,7 @@ func TestVerifyRules(t *testing.T) {
 		if got != want[r.Name] {
 			t.Errorf("%s: %s, want %s (%+v)", r.Name, got, want[r.Name], r.Reason)
 		}
-		if (r.Seconds > 0) != (r.Status == ruleProved) {
+		if r.Seconds != r.LeanTime.Round(10*time.Millisecond).Seconds() || (r.Seconds > 0) != (r.Status == ruleProved) {
 			t.Errorf("%s: %s after %v seconds of Lean", r.Name, r.Status, r.Seconds)
 		}
 	}

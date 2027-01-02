@@ -51,6 +51,7 @@ const ruleTimeLimit = 2 * time.Minute
 const addressTimeLimit = 5 * time.Minute
 
 type provedReport struct {
+	Library  libraryBuild          `json:"proof_library"`
 	Platform string                `json:"platform"`
 	Rules    []provedRule          `json:"rules"`
 	Errors   []core.DiscoveryIssue `json:"errors,omitempty"`
@@ -74,9 +75,10 @@ type provedRule struct {
 	Assumptions []string       `json:"assumptions,omitempty"`
 	// Variables are the package variables that the proof reads as constants.
 	Variables []string `json:"package_variables,omitempty"`
-	// Seconds is the time that Lean spent on the rule, which counts towards the
-	// time limit. Building the proof library does not.
-	Seconds float64 `json:"lean_seconds,omitempty"`
+	// LeanTime is the time that Lean spent on the rule, which counts towards the
+	// time limit. Building the proof library does not. Seconds retains the rounded value.
+	LeanTime time.Duration `json:"lean_ns,omitempty"`
+	Seconds  float64       `json:"lean_seconds,omitempty"`
 }
 
 type ruleReason struct {
@@ -166,8 +168,7 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 		}
 	}
 	var building sync.WaitGroup
-	defer building.Wait()
-	defer cancel()
+	build := libraryProgress.measure()
 	if len(early) != 0 {
 		// A rule that needs a library reports an error in it.
 		building.Go(func() { early.compile(ctx) })
@@ -246,6 +247,9 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 		cancel()
 	}
 	wg.Wait()
+	cancel()
+	building.Wait()
+	report.Library = build()
 	stop()
 	if tryErr != nil {
 		return report, "", tryErr
@@ -276,6 +280,9 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 	}
 	out.Reset()
 	fmt.Fprintf(&out, "%s%d proved, %d broken, %d unproved, %d blocked (%s)\n", text, counts[ruleProved], counts[ruleBroken], counts[ruleUnproved], counts[ruleBlocked], report.Platform)
+	if len(report.Library.Misses) > 0 {
+		fmt.Fprintf(&out, "Proof library build took %.2fs outside rule time limits.\n", report.Library.Elapsed.Seconds())
+	}
 	if counts[ruleProved] != 0 {
 		fmt.Fprintln(&out, "Proved means the rule holds for every input, according to Vergo's model of the code.")
 	}
@@ -348,8 +355,14 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		return
 	}
 	var spent time.Duration
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], ruleRestrictions{strings: needsShortStrings(p, interfaces.Functions[0])}, &spent)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], initialRestrictions(p, interfaces.Functions[0]), &spent)
+	r.LeanTime = spent
 	r.Seconds = spent.Round(10 * time.Millisecond).Seconds()
+}
+
+// Setup and verification must plan the same initial proof.
+func initialRestrictions(p *core.Program, root core.RenderInterface) ruleRestrictions {
+	return ruleRestrictions{strings: needsShortStrings(p, root)}
 }
 
 // detailedProof returns the proof that follows the quick one, and the libraries

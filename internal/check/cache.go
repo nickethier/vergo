@@ -18,13 +18,18 @@ const cacheAge = 30 * 24 * time.Hour
 // CompileCached is Compile for Vergo's own libraries, which are the same in
 // every run. It keeps the result in the user's cache directory, for Cached.
 func CompileCached(ctx context.Context, m Module, imports ...Compiled) (Compiled, error) {
+	start := time.Now()
 	built, err := compile(ctx, m, imports...)
+	elapsed := time.Since(start)
 	if err != nil {
 		return built, err
 	}
 	// The cache only saves time, so a full or read-only disk is no error.
 	if file, _, err := cacheFile(m, imports); err == nil && file != "" {
-		_ = writeCached(file, built.files[len(built.files)-1].olean)
+		saved := writeCached(file, built.files[len(built.files)-1].olean) == nil
+		if os.Getenv("VERGO_LIBRARY_TRACE") == "1" {
+			fmt.Fprintf(os.Stderr, "vergo library key=%s compile_ns=%d saved=%t\n", filepath.Base(file), elapsed.Nanoseconds(), saved)
+		}
 		pruneCache(filepath.Dir(file), time.Now().Add(-cacheAge))
 	}
 	return built, nil
@@ -41,6 +46,9 @@ func Cached(m Module, imports ...Compiled) (c Compiled, kept bool, err error) {
 		return Compiled{}, false, err
 	}
 	olean, err := readCached(file)
+	if os.Getenv("VERGO_LIBRARY_TRACE") == "1" {
+		fmt.Fprintf(os.Stderr, "vergo library key=%s hit=%t\n", filepath.Base(file), err == nil)
+	}
 	if err != nil {
 		return Compiled{}, false, nil
 	}
@@ -67,6 +75,10 @@ func cacheFile(m Module, imports []Compiled) (file, path string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	return filepath.Join(dir, cacheName(m, imports, version)), path, nil
+}
+
+func cacheName(m Module, imports []Compiled, version string) string {
 	key := sha256.New()
 	write := func(b []byte) { fmt.Fprintf(key, "%d:%s\n", len(b), b) }
 	write([]byte(version))
@@ -76,7 +88,7 @@ func cacheFile(m Module, imports []Compiled) (file, path string, err error) {
 		write([]byte(f.path))
 		write(f.olean)
 	}
-	return filepath.Join(dir, fmt.Sprintf("%s-%x.olean", m.Name, key.Sum(nil))), path, nil
+	return fmt.Sprintf("%s-%x.olean", m.Name, key.Sum(nil))
 }
 
 // leanVersion leaves out what elan prints when it installs Lean first.

@@ -16,7 +16,7 @@ func validateSpec(s Spec) error {
 		return fmt.Errorf("invalid target width %d", s.Width)
 	}
 	for i, t := range s.Inputs {
-		if t != Bool && t != BV8 && t != BV64 {
+		if t != Bool && t.Bits() == 0 {
 			return fmt.Errorf("input %d: unknown sort %d", i, t)
 		}
 	}
@@ -58,15 +58,23 @@ func validateNode(inputs []Sort, earlier []Node, n Node) error {
 	case Arg:
 		valid = len(n.Args) == 0 && n.Value < uint64(len(inputs)) && inputs[n.Value] == n.Sort
 	case Const:
-		valid = len(n.Args) == 0 && (n.Sort == Bool && n.Value <= 1 ||
-			n.Sort == BV8 && n.Value <= 255 || n.Sort == BV64)
-	case Add, Sub, Lt, Le:
+		valid = len(n.Args) == 0 && n.Sort.accepts(n.Value)
+	case Add, Sub, Mul, BitAnd, BitOr, BitXor, BitClear, Lt, Le:
 		result := args[0]
 		if n.Op == Lt || n.Op == Le {
 			result = Bool
 		}
-		valid = len(n.Args) == 2 && (args[0] == BV8 || args[0] == BV64) &&
+		valid = len(n.Args) == 2 && args[0].Bits() != 0 &&
 			args[0] == args[1] && n.Sort == result
+	case Convert:
+		valid = len(n.Args) == 1 && args[0].Bits() != 0 && n.Sort.Bits() != 0
+	case BitNot:
+		valid = len(n.Args) == 1 && args[0].Bits() != 0 && n.Sort == args[0]
+	case Shl, Shr:
+		valid = len(n.Args) == 2 && args[0].Bits() != 0 && n.Sort == args[0] &&
+			args[1].Bits() != 0 && !args[1].Signed()
+	case And, Or:
+		valid = len(n.Args) == 2 && args[0] == Bool && args[1] == Bool && n.Sort == Bool
 	case Eq:
 		valid = len(n.Args) == 2 && args[0] == args[1] && n.Sort == Bool
 	case Not:

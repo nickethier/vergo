@@ -21,13 +21,14 @@ import (
 )
 
 var moduleHelp = map[string]string{
+	"prove":    proveHelp,
 	"inspect":  "vergo inspect -target ID -test NAME [--json]\nRuns trusted Go code. Select one manifest test that calls mbt.Run directly. Stops that mbt.Run before replay or generation. Other test code still runs. Reports settings and linked Quint differences without issuing receipts. Use plan for static inspection.",
 	"connect":  "vergo connect -spec FILE -invariant NAME [-module M] [-dir DIR] [-omit a,b] [--json]\nWrite the Go test that connects a Quint model to your code, with one function to fill in for each action of the model, and add both checks to vergo.yaml. Paths are relative to the module root. The test goes beside the nearest Go code above the model unless -dir names another directory. -omit names variables that only the model needs, and the test then does not compare them. Tries random runs of the model first, and writes nothing if they break its invariant. Overwrites nothing.\n\nThe test tries only steps that the model allows. If reserve needs n <= free, no run reserves more, so nobody checks that your code refuses it. Add an action for the refusal, which leaves the state as it is:\n\n  action reserveRefused(n) = all { n > free, free' = free }\n\nIn its handler, call your code and return an error if the code accepts the request.",
 	"temporal": "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental diagnostic for finite models. No verification receipt.",
 	"regress":  "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nvergo regress update -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.\nSaved cases belong to one version of the model. After you change the model, update computes them again with the same actions and inputs, and keeps the result if the code passes. It changes nothing if the model no longer allows one of them.",
 
 	"doctor":  "vergo doctor [-require-lean] [--json]\nInspect Go, Lean 4.22.0, the workspace and module root. Outside a module it checks only the tools. Also shows whether Quint 0.35, goint 0.4.0 and Java 21 are there. They and Lean are optional, because only a part of Vergo needs each of them. Exits 1 if Go or the module does not work, and with -require-lean also if Lean does not.",
-	"setup":   "vergo setup [-yes] [-quint] [-lean=false] [-library=false] [-guide=false] [--json]\nInstall Lean 4.22.0 for Vergo and write a skill for coding agents into the module, in .agents/skills/vergo with a link in .claude/skills. Adds a short section to an existing AGENTS.md or CLAUDE.md, or creates AGENTS.md if there is neither. Shows the plan and asks first. Does nothing without -yes if it cannot ask.\nLean goes to .vergo in your home directory, or to $VERGO_HOME. Only Vergo uses it: an existing Lean, elan and PATH stay as they are. Nothing is downloaded if Lean 4.22.0 already works.\nThen Lean builds Vergo's proof library in your user cache directory, which takes a minute or two. Otherwise the first proof does. -library=false leaves that to the first proof.\n-quint also installs Quint 0.35.0 there, for testing Go code against a model. It also installs goint 0.4.0, which checks every run of a model up to a bound. They need neither Node nor Java. Vergo prefers a quint on PATH to its own copy. An existing Quint and ~/.quint stay as they are.\n-lean=false or -guide=false leaves out that part.",
+	"setup":   "vergo setup [-yes] [-quint] [-lean=false] [-library=false | -all-libraries] [-guide=false] [--json]\nInstall Lean 4.22.0 for Vergo and write a skill for coding agents into the module, in .agents/skills/vergo with a link in .claude/skills. Adds a short section to an existing AGENTS.md or CLAUDE.md, or creates AGENTS.md if there is neither. Shows the plan and asks first. Does nothing without -yes if it cannot ask.\nLean goes to .vergo in your home directory, or to $VERGO_HOME. Only Vergo uses it: an existing Lean, elan and PATH stay as they are. Nothing is downloaded if Lean 4.22.0 already works.\nBy default Lean builds common loop support and parts inferred from this module's rules. Other parts build on demand. Use -all-libraries to cache every proof library variant for CI, or -library=false to defer all builds.\n-quint also installs Quint 0.35.0 there, for testing Go code against a model. It also installs goint 0.4.0, which checks every run of a model up to a bound. They need neither Node nor Java. Vergo prefers a quint on PATH to its own copy. An existing Quint and ~/.quint stay as they are.\n-lean=false or -guide=false leaves out that part.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all] [--all-blockers] [--generated] [--json]\nFind the functions most worth a rule and suggest a Go rule for each. If few of them have a model, also suggests rules that only vergo try can test. Summarizes what blocks the others. Needs no Lean and does not run your code.\nWith --all, also list every function with its first blocker. With --all-blockers and one function, list everything that blocks it, in its own code and in what it calls. That takes seconds. For a package, the lists are quick estimates. Functions in generated files are only counted, unless you add --generated or name one. --json always reports every function, without suggestions.",
 	"rules":   "vergo rules [-run REGEXP] [--all-blockers] [./...] [--json]\nList functions named RuleXxx in _test.go files. A rule takes the inputs to cover and returns a single bool. Reports whether Vergo can model each one. Does not run Lean or prove anything.\nA blocked rule shows the first thing that Vergo cannot model. With --all-blockers, list everything that blocks it, which can take up to half a minute for each blocked rule. Exits 1 if a RuleXxx function has another signature.",
@@ -73,6 +74,8 @@ func runModule(cmd string, args []string, w io.Writer) error {
 	if slices.ContainsFunc(args, asksForHelp) {
 		human = moduleHelp[cmd]
 		result = map[string]string{"help": human}
+	} else if cmd == "prove" && asJSON && len(args) > 0 && args[0] == "-watch" {
+		return watchScalar(args[1:], os.Stdin, w)
 	} else if cmd == "version" {
 		result, human, err = versionModule(args)
 	} else if cmd == "setup" {
@@ -187,6 +190,8 @@ func dispatchModule(cmd string, args []string, live io.Writer) (result any, huma
 	switch cmd {
 	case "scan":
 		return scanModule(root, args)
+	case "prove":
+		return proveModule(root, args)
 	case "rules":
 		return rulesModule(root, args)
 	case "try":

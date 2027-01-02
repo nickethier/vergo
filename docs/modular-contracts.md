@@ -146,3 +146,100 @@ evidence and missing dependencies. Unconfirmed witnesses remain unresolved.
 
 Run the fixture and declaration checks with
 `go test ./internal/modcontract ./internal/modcontract/testdata/quota`.
+
+## Caller coverage
+
+[DiscoverCalls](../internal/modcontract/inventory.go) examines source and SSA in the selected caller packages, including functions without declarations. Exported targets have a boundary outside this scope. A test variant contributes additional callers only when requested. Passing or storing a target as a value is a gap, because code outside the selection can call it. Lexical paths explain diagnostics. They never provide assumptions for proofs.
+
+[Reconcile](../internal/modcontract/reconcile.go) repeats discovery and maps physical call positions to ordered checks in freshly extracted scalar programs. It retains local site numbers and distinct expansion paths. The quota fixture has nine direct sites and a tenth occurrence through Guarded calling Left. Missing sites, unsupported signatures, changed selections and discovery gaps prevent a complete coverage result. This is a structural check. Verification still requires independent program regeneration and proof of each reached obligation.
+
+## Implementation checks
+
+[Implementations](../internal/condition/implementation.go) loads the selected build, validates both forms and removes only the reviewed specification guards from its private typed syntax before SSA. This matters because Go's SSA library can retain the constant-false branch. No production file is rewritten.
+
+The scalar pilot admits acyclic, single-result, total programs with no implicit model assumptions. It refuses unsupported operations. Totality comes from the checked fragment restriction. The explicit safety roots evaluate each admitted predicate against itself, without assuming its truth. Requires safety has no input premises. Ensures uses the actual returned expression and the original input slots. A precondition-only declaration still gets a completion root. The verifier refuses partial programs before generating these roots.
+
+[Domain checks](../internal/condition/domain.go) disclose witnesses, exhaustive emptiness or an inconclusive search. A proved implication with an empty domain gives no useful coverage. Run the [experimental Lean audit](../internal/modaudit/audit_modular.go) with
+`VERGO_L3=1 go test ./internal/modaudit`. It regenerates the plan, then checks distinct claims in dependency order. It cannot issue a production receipt.
+
+## Caller checks and replay
+
+[Callers](../internal/condition/callers.go) starts an unannotated caller with no assumptions. It binds each required clause to the evaluated arguments under the current path. A discarded result still has a check. An explicit panic after the call keeps earlier obligations. Unsupported partial argument computations block generation. There is no claim of coverage for a blocked build.
+
+[AuditCallers](../internal/modaudit/caller.go) regenerates and checks the closure using Lean. [Confirm](../internal/modreplay/confirm.go) tests a candidate direct violation against trusted native Go source. It checks the falsified implication, instruments one function operand in a temporary overlay and checks the observed arguments against the same requirement. It executes package initialization and caller code. Do this only with trusted packages. A stale site, multiple observations, an unobserved call or mismatched clause cannot confirm a violation.
+
+## Checked summaries
+
+[Summary calculus v1](../internal/condition/summary.go) checks selected pure, total, acyclic scalar implementations in dependency order. It assigns a fresh scalar slot to each evaluated contracted call. Subsequent uses share the slot. Its guarantees enter only the continuation on the same path. Each requirement is proved before introducing those facts. Missing or unsupported callees block summary mode.
+
+[AuditSummaries](../internal/modaudit/summary.go) independently regenerates the plan, checks local implementation and site obligations, and requires an audited [Lean specialization](../internal/leanengine/bridge.go) for each imported guarantee. The bridge is conditional on the implementation theorem and site proofs. It checks the substitution into an arbitrary function's result, without expanding its body at the call. The Go planner is trusted for the correspondence of these local checks with the selected program, including exhaustive branch decomposition. Checking a single implication, a native certificate or a dependency ID cannot authorize composition. This experiment requires soundness review before promotion.
+
+The quota control needs the first guarantee to check the second addition. A [three-level fixture](../internal/condition/testdata/summary/chain.go) keeps the leaf's subtraction out of both clients. Tests corrupt branch paths, target identity, clause bindings and dependencies.
+
+## Using the pilot
+
+Use a Rule for a standalone property such as an encode/decode round trip. Choose a Contract when a reviewed precondition must be established by each selected caller and the implementation must establish the guarantee. Choose a Quint Model for a sequence of events, such as a retry after a network partition.
+
+Run these commands from the Vergo checkout with Go and Lean installed.
+
+```sh
+go build -o /tmp/vergo ./cmd/vergo
+q=./internal/modcontract/testdata
+/tmp/vergo status --contracts "$q/quota"
+/tmp/vergo verify --contracts "$q/quota"
+/tmp/vergo verify --contracts --summaries "$q/quota"
+/tmp/vergo try --contracts --json "$q/quota" "$q/client" "$q/mutants"
+```
+
+The last command deliberately exits unsuccessfully. It should report four confirmed violations. In Available, guard the call with used <= limit or declare the same requirement and check all of Available's callers. Review each restriction. Adding assumptions just to silence a failure can exclude valid clients.
+
+- Put `--contracts` first and select packages explicitly. Include packages containing transitive contracted calls. Narrowing the package list changes the claim. Exported APIs may have callers outside the selection.
+- Use `--tags a,b`, `--platform linux/amd64` and `--tests` to select a build. Test declarations are always loaded. Test callers can be inventoried but unsupported extractions block verification. Native replay requires a matching host. Hold source and toolchains stable for the entire run.
+- Status regenerates the inventory. Try probes direct caller implications and executes trusted Go only to confirm failing candidates. A miss means sampled. A failed replay means unproved. Neither command certifies an implementation.
+- Verify checks implementations and reached requirements using Lean. Summaries opt into the separate composition audit. Invalid declarations, blocked translation, incomplete inventory, unproved claims, violations and empty or unknown domains cannot yield a successful verification. The JSON result separates discovery, implementation and caller status.
+- This scalar experiment does not write production receipts. Omit the flag to return to ordinary Rule and Model workflows.
+
+## Incremental evidence and production review
+
+[VerifyModular](../internal/incremental/modular.go) uses L7 to cache candidate artifacts for unfolded plans under the Lean policy. Select a private cache directory or leave CacheDir empty to disable reuse. Hold the build and sources stable throughout. The checker regenerates implementations and callers, checks the current closure and revalidates the selected plans. A change to a selected callee invalidates the whole cache namespace. Every hit still requires a fresh Lean check. An independent check does not replay a native certificate.
+
+The default [source edit test](../internal/incremental/modular_test.go) loads the standalone module with the workspace disabled, adds a caller that violates the requirement, and rejects the old inventory. It checks regeneration without Lean. The opt-in test additionally challenges a forged cache entry and checks cold and reused evidence. See [promotion criteria](design/logical-verification.md#shared-proof-paths-and-promotion-criteria).
+
+Run `VERGO_MC8=1 go test -count=1 -v ./internal/incremental -run '^TestModular'` for the edit comparison. On Linux amd64 with Go 1.27.5 and Lean 4.22.0, the warm paired sample took 488 ms without the cache and 323 ms with it. An unrelated edit took 510 ms and 316 ms. Both reused all four candidates and audited all four again. The external-to-inline change took 631 ms and 1,095 ms, with no candidates reused. Width, callee and predicate edits also missed. The latter two left the plan unresolved. Cold and incremental decisions agreed on both supported Go versions. Single samples do not establish a general speedup.
+
+Keep this API experimental. The CLI does not use this cache. Production promotion needs separate review of source binding, composition soundness, caller coverage and receipt policy, especially for storage and loops. There is no migration of existing evidence. Disable the cache and omit the experimental flag to return to ordinary verification.
+
+## Operation safety
+
+Use `vergo status --contracts --safety PACKAGE` to inspect potential faults without declaring a contract. Use `verify` in place of `status` for a Lean check of the operation implications. This mode leaves implementation and caller results unchecked. It reports path, inputs, source locations and entry premises. Any unmodeled function in the selection leaves coverage incomplete.
+
+The [ordered checks](../internal/condition/safety.go) require nonzero divisors for unsigned byte and uint64 division and remainder. A later guard cannot discharge an earlier division. Arithmetic still wraps. Signed operations and checks depending on quotient values are blocked. The [direct view checks](../internal/condition/view.go) cover simple reads on []uint64, two-index slicing against capacity, direct pointer dereferences and a reviewed guard pattern. The model uses the length and capacity of a valid header or a nil bit. It does not prove results, alias safety or the contents of storage. Partial predicates remain outside the admitted predicate grammar.
+
+```sh
+vergo verify --contracts --safety ./internal/condition/testdata/divsafe
+vergo status --contracts --safety ./internal/condition/testdata/views
+```
+
+## Advisory preconditions
+
+Run `vergo status --contracts --suggest ./internal/condition/testdata/views` to review potential restrictions. This selects the operation inventory. It never adds a premise, edits source, runs the target or writes evidence. Review the listed callers before changing an API. Prefer a local guard when the function should accept the input.
+
+For each safety check, [Suggest](../internal/condition/advice.go) preserves the path leading to the operation. The proposal says that if the path is taken, the operation must be safe. It can be redundant. Check sufficiency separately with `VERGO_L3=1 go test ./internal/modaudit -run TestAuditSuggestions`. A sufficient restriction need not be necessary. Empty or unknown domains require review.
+
+- Lookup needs the unsigned index below the visible length. Window can use capacity as the upper bound.
+- First needs a nonempty slice. First(nil) still panics. Process handles empty slices locally, so its guard already establishes safety.
+- Go addition wraps. For byte operands, used + fee <= limit holds at (255, 1, 0). A no-wrap policy would reject that input and needs separate review.
+
+## Pilot measurements
+
+On Linux amd64 with Go 1.27.5 and Lean 4.22.0, one CLI run took 31.4 seconds for unfolded quota verification and 23.3 seconds for its four bridges and six local claims. All passed. The three-level chain passed with three bridges and seven local claims in 20.0 seconds. Trusted sampling and replay of the four known violations took 25.2 seconds. These are individual runs on small fixtures. They do not predict performance on a larger module.
+
+## Loop and storage models
+
+MC9b connects the experimental [state checks](../internal/modstate/contract.go) to N5 and N6. This is a model-only interface. The scalar CLI still blocks local markers and unsupported storage. No receipt, general mutable-source verdict or generic summary follows from these checks.
+
+The [local fixture](../internal/modstate/testdata/local/local.go) places a guarded Invariant and Assert at the start of each visited range body. The header permits the end index. The body invariant only applies to visited elements. The [obligations](../internal/modstate/local_goals.go) cover initiation, the asserted bound, exit, back edges, progress and a per-iteration requirement after a possible continue. The supported call is a typed, read-only identity helper with a reviewed external requirement. Removing its guard leaves the zero element as a counterexample. Run `VERGO_L3=1 go test ./internal/modaudit -run TestLocalObligations` to audit the guarded case.
+
+[BindLoop](../internal/modstate/loop.go) checks the complete reviewed Sum or Contains graph and exact induction theorem bytes. The theorem and remaining range obligations still require independent audit. [ReceiverCheck and Storage](../internal/modstate/storage.go) use explicit frames and versioned physical cells. Old reads the original symbolic entry heap. An intervening write invalidates facts about that cell through every alias, even if the bits did not change. Tests cover Withdraw after a fee and overlapping slice views.
+
+Hold source, receiver allocation, frame, path assumptions and approved model inputs independently of the proposed checks. These narrow schemas reject unsupported effects and do not derive arbitrary traces from Go. Require a separate soundness review before expanding to general mutation or recursion.

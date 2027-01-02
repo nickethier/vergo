@@ -704,6 +704,9 @@ func (u *handedUnit) assignment(x *ast.AssignStmt) {
 			v := u.peek(a.X)
 			if v.form.kind != plainForm || v.form.layout != nil {
 				out, ok := u.assert(v, u.typeOf(a.Type))
+				if !ok && v.form.hides && v.form.layout != nil && types.IsInterface(t) {
+					u.out.resolvedAssertion = true
+				}
 				if !ok {
 					out = held{text: "nil", form: plain(t), null: true}
 					if !types.IsInterface(t) && !isPointerType(t) {

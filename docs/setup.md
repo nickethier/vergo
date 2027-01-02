@@ -8,11 +8,15 @@ You need Vergo v0.2.0 or newer. `vergo version` shows yours, and `go install git
 vergo setup
 ```
 
-By default it does three things. It lists both first, with the size and location of the download, and changes nothing until you answer yes.
+By default it does three things. It lists the planned changes first, with the size and location of the download, and changes nothing until you answer yes.
 
 1. **Installs Lean 4.22.0**, the version Vergo uses to prove rules. `vergo scan`, `vergo rules` and `vergo try` work without it.
-2. **Builds Vergo's proof library** with Lean, so that your first proof does not have to wait for it. This takes a minute or two, or longer if your module already has rules of many kinds.
+2. **Builds Vergo's proof library** with Lean for common loops and the rules it can identify in this module. Other parts build when needed.
 3. **Writes a skill for coding agents** into the module.
+
+In CI, run `vergo setup -yes -guide=false` inside each module after checking out its rules. Use the same build settings and user cache for verification. Run setup again after changing rules. It reuses unchanged parts. New rule types, alternative proof attempts and packages that setup could not load can still require additional parts during verification.
+
+Setup lists the selected module names. With `--json`, see `proof_library.modules` and, for a build, `proof_library.build_ns` (elapsed nanoseconds including cache lookups). Different variants may share a module name. Set `VERGO_LIBRARY_TRACE=1` for setup and verification to see the actual cache keys, hits, compilation times and save results on stderr. Keys depend on the Lean build, module name, source and compiled imports. Compilations can overlap, so their times do not add up to elapsed time. The per-rule Lean budget excludes library builds. Only reuse a cache you trust.
 
 With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](quint-messages.md). To install only Quint, in any directory, run:
 
@@ -26,7 +30,8 @@ vergo setup -quint -lean=false -guide=false
 | `-quint` | Also installs Quint 0.35.0. |
 | `-guide=false` | Leaves out the skill. Use this in CI. |
 | `-lean=false` | Leaves out Lean and the proof library. It still writes the skill and the section in `AGENTS.md` or `CLAUDE.md`. |
-| `-library=false` | Leaves out the proof library. The first proof that needs it builds it. Use this in CI. |
+| `-library=false` | Leaves out the proof library. `vergo verify` builds the parts it needs on demand. |
+| `-all-libraries` | Build all Lean proof library variants, even outside a Go module. Requires Lean and library builds to be enabled. |
 
 Running it again is safe. It does only what is still missing.
 
@@ -40,13 +45,28 @@ Running it again is safe. It does only what is still missing.
 | macOS arm64 | 381 MB | 1.9 GB |
 
 - **Location.** Lean goes to `.vergo/lean-4.22.0` in your home directory. Set `VERGO_HOME` to an absolute path to use another directory, and keep it set when you run Vergo. To uninstall, delete the directory. The install needs room for the download as well while it runs.
-- **Proof library.** Lean compiles the libraries that `vergo verify` uses for its proofs once for each version of Vergo. Setup builds the ones that most rules with loops need, and those that the rules in your module need. If you skip that or update Vergo, the next run of `vergo verify` builds them, which takes a minute or two and shows how far it is. A rule that you write later can need more, for example if it uses `strings.TrimSpace`, sorting or floating-point arithmetic, and the first one adds a minute or two. None of this counts towards the time limit of a rule. Vergo keeps them in `vergo/lean` in your user cache directory, such as `~/.cache` on Linux or `~/Library/Caches` on macOS. You can delete them at any time. Whoever can write to that directory, or to the one that Lean is in, can make Vergo accept a wrong proof, so don't share either with people you don't trust.
+- **Proof library.** Setup prepares common loop proofs and estimates what the rules already in this module need. Rules added later, rules in other modules, or different proof attempts may need more parts for text, sorting, floating point or other operations. Rerun `vergo setup -yes` after adding rules to update that selection. Verification can retry a failed default build.
 - **Your own Lean stays as it is.** Setup does not touch elan, its toolchains or your `PATH`. Only Vergo uses the new Lean, and it prefers that one to a `lean` on `PATH`. If Lean 4.22.0 already works, through elan or otherwise, setup uses it and downloads nothing.
 - **Integrity.** The archive comes from the [official Lean release](https://github.com/leanprover/lean4/releases/tag/v4.22.0). Its size and SHA-256 are fixed in [Vergo's source](../internal/lean/install.go), and Vergo refuses anything else before unpacking it. A failed or cancelled install leaves nothing behind.
 
 On other platforms, install Lean 4.22.0 yourself and put it on `PATH`.
 
 **On a Mac.** Proofs work on Apple silicon and on Intel. [A nightly run](testing-and-ci.md#macos) checks setup, the refund example and the rules benchmark on both. A pull request that changes the macOS workflow or the Lean install runs a smoke test of setup, the refund example and `vergo verify`. One kind of rule works on Intel only: if code multiplies floating-point numbers and also adds or subtracts them, as in `price - price*rate`, the rule is `blocked` on Apple silicon and other ARM processors. Go can round such a result once instead of twice there, and Vergo does not model that. Intel Macs are slower: on GitHub's, setup takes four to five minutes in total, and a rule that needs most of its time limit on Linux can need a longer `-timeout`. The archives of the [releases](https://github.com/nickethier/vergo/releases) are not signed by Apple, so macOS can refuse to open a `vergo` that you downloaded with a browser. Install with `go install` instead, or check the archive against `checksums.txt` and then run `xattr -d com.apple.quarantine vergo`.
+
+## Preparing the proof library for CI
+
+To move all library compilation out of the first verification, use the same Vergo binary, Lean installation and user cache for both commands.
+
+```sh
+vergo setup -yes -guide=false -all-libraries
+vergo verify --json ./...
+```
+
+Allow about a GiB of extra cache space and time for a long initial build. On a four-CPU Linux runner, all 68 parts took about 35 minutes and 928 MiB. It fails if Vergo cannot read back every part. A second setup reuses matching parts. Each key includes the Lean build identity, module name, source and compiled imports. Different combinations of string and sorting operations can require different variants of the same module. Unchanged parts can survive a Vergo update.
+
+Both commands accept `--json`. In the result, `proof_library.compile_ns` measures wall time in nanoseconds spent building missing parts, counting concurrent builds once. `cache_misses` lists their names, including repeated names for different variants, and is omitted on a warm run. Verification reports each rule's Lean time in `lean_ns` and rounded seconds in `lean_seconds`. Builds may overlap proofs and do not consume a rule's time limit.
+
+Vergo keeps compiled parts under `vergo/lean` in the user cache directory, usually `~/.cache` on Linux or `~/Library/Caches` on macOS. Deleting them forces a rebuild. Anyone who can write there or to the Lean installation can make Vergo accept a wrong proof. Only restore caches from trusted writers.
 
 ## The Quint install
 

@@ -6,6 +6,8 @@ Use a package-level function named `Rule` followed by a nonempty suffix whose fi
 
 [`examples/rules/refund`](https://github.com/nickethier/vergo/blob/main/examples/rules/refund/README.md) is a complete rule. Copy its shape: a comment that says what must be true, a `RuleXxx` function, and `vergo try` then `vergo verify ./...`.
 
+For binary parsers, start with the function that creates the reader from input bytes. Check its position after calls through helpers, including on a short read. When a parser uses `io.ByteReader`, test a reader that implements it and a wrapper that exposes only `Read`.
+
 ## Shapes that work well
 
 For this code:
