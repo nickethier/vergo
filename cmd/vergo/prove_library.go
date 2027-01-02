@@ -155,6 +155,16 @@ type functionCopy struct {
 
 // functionCopies is functionNamespaces with the functions.
 func functionCopies(p *core.Program, ns string, packages []string, name string) []functionCopy {
+	out := copiesBelow(p, ns, packages, name)
+	if ns == "" {
+		if shared := core.SharedCopies(p); len(shared) != 0 {
+			out = slices.DeleteFunc(out, func(c functionCopy) bool { return core.InSharedCopy(shared, c.namespace) })
+		}
+	}
+	return out
+}
+
+func copiesBelow(p *core.Program, ns string, packages []string, name string) []functionCopy {
 	if packages == nil {
 		packages = []string{"strings"}
 	}
@@ -163,7 +173,7 @@ func functionCopies(p *core.Program, ns string, packages []string, name string) 
 	}
 	var out []functionCopy
 	for i, c := range p.RenderedCallees() {
-		out = append(out, functionCopies(c, ns+"."+core.CalleeNamespace(i), packages, name)...)
+		out = append(out, copiesBelow(c, ns+"."+core.CalleeNamespace(i), packages, name)...)
 	}
 	return out
 }

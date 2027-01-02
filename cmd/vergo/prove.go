@@ -369,6 +369,9 @@ func initialRestrictions(p *core.Program, root core.RenderInterface) ruleRestric
 // that it imports.
 func detailedProof(p *core.Program, model string, contract renderedContract, root core.RenderInterface) (string, libraries) {
 	proof, library := detailedAttempts(p, model, contract, root)
+	if contract.emitted.clock {
+		proof = moreSteps.Replace(proof) // Each time has a monotonic reading or not.
+	}
 	return withTimes(model, proof, library)
 }
 
@@ -384,7 +387,7 @@ func detailedAttempts(p *core.Program, model string, built renderedContract, roo
 			// unless the rule is about shorter ones anyway.
 			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
 		}
-		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, model, withDurations(p, proof))), loopLibraries(p))
 		proof, library = withInside(p, model, proof, library, longSlices && calculatesLengths(model))
 		if comparesTimes(model, root) && !built.emitted.times {
 			// Leave time for the attempts with short slices and with an order of the
@@ -429,7 +432,8 @@ var maxHeartbeats = regexp.MustCompile(`set_option maxHeartbeats \d+\n`)
 // budget, but each constructs its contract from the original input domain.
 func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, requested ruleRestrictions, spent *time.Duration) {
 	p := rule.Program
-	built, err := ruleContract(root, requested, p.JoinedTexts()...)
+	clock := clockTimes(p, model)
+	built, err := ruleContract(root, requested, clock, p.JoinedTexts()...)
 	if err != nil {
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
@@ -478,6 +482,8 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 			code = withoutTimes(model)
 		}
 		switch {
+		case !next.clock && root.Adapter != "fuel-step" && len(clock.times) != 0:
+			next.clock = true
 		case !next.strings && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }):
 			next.strings = true
 		case !next.slices && p.Bits == 64 && calculatesLengths(code) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }):
@@ -562,7 +568,7 @@ func stepNames(module string) string {
 // ruleContract states that the rule returns true for every input of its Go
 // types. A bound that is left out makes the statement stronger, never weaker.
 // It leaves out inputs with which the rule joins a text that Go cannot make.
-func ruleContract(f core.RenderInterface, requested ruleRestrictions, joined ...core.TextLength) (renderedContract, error) {
+func ruleContract(f core.RenderInterface, requested ruleRestrictions, clock clockReadings, joined ...core.TextLength) (renderedContract, error) {
 	var emitted ruleRestrictions
 	limit := func(v core.RenderValue) string { return requested.bound(v, &emitted) }
 	var result, helper, fuel string
@@ -623,6 +629,12 @@ func ruleContract(f core.RenderInterface, requested ruleRestrictions, joined ...
 		}
 		fmt.Fprintf(&domain, "  (%s) →\n", timePremise(times.list))
 		emitted.times = true
+	}
+	if requested.clock && len(clock.times) != 0 {
+		for _, d := range clock.premises() {
+			fmt.Fprintf(&domain, "  (%s) →\n", d)
+		}
+		emitted.clock = true
 	}
 	if emitted != requested {
 		return renderedContract{}, errors.New("requested length restriction has no matching input premise")

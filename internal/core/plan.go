@@ -83,6 +83,7 @@ type planPolicy struct {
 	tagged, words, mixed, machine                    bool
 	localWidths, signed, indexHelper, checkedIndices bool
 	records                                          map[string]leanRecord
+	shared                                           map[string]string // see SharedCopies
 }
 
 type renderPlan struct {
@@ -93,6 +94,7 @@ type renderPlan struct {
 	earlyStep bool
 	goNames   bool
 	scope     []string
+	shared    bool // The model has the same function at another place.
 	abi       RenderInterface
 }
 
@@ -175,6 +177,7 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		if err != nil {
 			return nil, err
 		}
+		_, child.shared = policy.shared[path+CalleeNamespace(i)]
 		plan.children = append(plan.children, child)
 		plan.support |= child.support
 	}
@@ -190,6 +193,9 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		ns := CalleeNamespace(i)
 		if path != "" {
 			ns = "_root_." + path + ns
+		}
+		if first := policy.shared[path+CalleeNamespace(i)]; first != "" {
+			ns = "_root_." + first
 		}
 		edge := callInterface{
 			ns: ns, encoding: child.layout.encoding, boundary: child.abi,
@@ -517,7 +523,7 @@ func (v *view) requiredSupport() renderSupport {
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == paddedText }) {
 		needs |= supportPadded
 	}
-	if v.p.World != 0 {
+	if v.p.World != 0 || v.p.asksSteady() {
 		needs |= supportAnswers
 	}
 	if v.p.calculatesFloats() {

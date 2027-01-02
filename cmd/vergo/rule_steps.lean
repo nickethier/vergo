@@ -548,6 +548,8 @@ structure Rules where
   largest : Option Nat := none
   /-- Look at where an input text has a byte that the code looks for. -/
   texts : Bool := false
+  /-- Use what url.Parse returns instead of its code, see parsed?. -/
+  schemes : Bool := false
 
 def factsOf : MetaM (Array LocalDecl) := do
   (← getLCtx).decls.toArray.reduceOption.filterM fun d =>
@@ -669,6 +671,49 @@ def unfoldOnce (e : Expr) : MetaM (Option Simp.Result) := do
   let some body ← delta? e | return none
   return some { expr := body.headBeta }
 
+/-- What url.Parse returns for the text in this call, if the text starts with a known
+scheme or if nothing is known about it. The theorems `starts` and `written` are in
+rule_address_schemes.lean and rule_address_links.lean. -/
+def parsed? (e : Expr) : TacticM (Option Simp.Result) := do
+  let (.const name _, #[text, fuel]) := (e.getAppFn, e.getAppArgs) | return none
+  let ns := name.getPrefix
+  unless name.getString! == "implementation" && (← getEnv).contains (ns ++ `starts) do return none
+  let small (p : Expr) : TacticM Expr := do
+    let g ← mkFreshExprSyntheticOpaqueMVar p
+    unless (← Tactic.run g.mvarId! (evalTactic (← `(tactic| (
+      (try simp only [List.length_append, List.length_cons, List.length_nil])
+      omega))))).isEmpty do throwError "a long text"
+    instantiateMVars g
+  let apply (h : Expr) : TacticM (Option Simp.Result) := do
+    let (xs, _, _) ← forallMetaTelescope (← inferType h)
+    let h := mkAppN h xs
+    for x in xs do
+      let p ← instantiateMVars (← inferType x)
+      if (← inferType p).isProp then x.mvarId!.assign (← small p)
+    let some (_, _, r) := (← instantiateMVars (← inferType h)).eq? | return none
+    return some { expr := r, proof? := ← mkExpectedTypeHint (← instantiateMVars h) (← mkEq e r) }
+  let mut letters := #[]
+  let mut rest := text
+  repeat
+    let (``List.cons, #[_, c, t]) := rest.getAppFnArgs | break
+    let some ⟨_, b⟩ ← getBitVecValue? c | break
+    rest := t
+    if b.toNat == 58 then
+      if letters.isEmpty then break
+      let word := letters.map (·.2)
+      let type ← inferType c
+      let other := if word == #[104, 116, 116, 112] || word == #[104, 116, 116, 112, 115] then #[104, 116, 116, 112] else #[97]
+      let v ← mkListLit type (← other.toList.mapM fun (n : Nat) => mkNumeral type n)
+      let w ← mkListLit type (letters.toList.map (·.1))
+      let mut h := mkApp2 (mkConst (ns ++ `starts)) v w
+      for _ in [0:4] do h := mkApp h (← mkDecideProof (← whnfR (← inferType h)).bindingDomain!)
+      return ← apply (mkApp2 h rest fuel)
+    unless 97 ≤ b.toNat && b.toNat ≤ 122 do break
+    letters := letters.push (c, b.toNat)
+  let h ← mkConstWithFreshMVarLevels (ns ++ `written)
+  let size ← small (← whnfR (← inferType (mkApp h text))).bindingDomain!
+  apply (mkApp3 h text size fuel)
+
 /-- One step of the code on the left of the goal. -/
 def Rules.step (r : Rules) (g : MVarId) : TacticM Next := g.withContext do
   let target ← instantiateMVars (← g.getType)
@@ -716,6 +761,8 @@ def Rules.step (r : Rules) (g : MVarId) : TacticM Next := g.withContext do
     return .go (← g.replaceTargetDefEq (← mkEq (at_.around (← whnfCore body)) rhs))
   if r.code.contains name || isOutcome own then
     let new ← arguments
+    if r.schemes then
+      if let some body ← parsed? new.expr then return .go (← replace (← new.mkEqTrans body))
     let some body ← unfoldOnce new.expr | return .finish g
     return .go (← replace (← new.mkEqTrans body))
   if type.isConstOf ``Bool && x == lhs then
@@ -919,5 +966,27 @@ elab "run_steps " long:(&"long ")? "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]"
       attempt code bytes limit (some 2000000)
     else
       try attempt code bytes limit (some 2000000) catch _ => attempt code texts 40000 (some 2000000) (texts := true)
+
+/-- Like run_steps, for a rule in which url.Parse gets a text that starts with a known
+scheme. It does not go through the other loops of the code. -/
+elab "run_schemes " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
+  let (``Exists, _) := (← instantiateMVars (← getMainTarget)).getAppFnArgs | throwError "no loop"
+  -- The fuel has to be enough for texts that the rule puts together.
+  let mut size := mkNatLit 0
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let t ← whnfR (← instantiateMVars d.type)
+    if t.isAppOfArity ``List 1 then size ← mkAppM ``HAdd.hAdd #[size, ← mkAppM ``List.length #[d.toExpr]]
+  let enough ← Term.exprToSyntax (← mkAppM ``HAdd.hAdd #[← mkAppM ``HMul.hMul #[mkNatLit 16, size], mkNatLit 100000])
+  evalTactic (← `(tactic| (obtain ⟨fuel, enough⟩ : ∃ fuel, $enough ≤ fuel := ⟨_, Nat.le_refl _⟩; refine ⟨fuel, ?_⟩)))
+  let (code, values, aboutBytes) ← prepare lemmas.getElems
+  let mut code := code
+  if let some (_, lhs, _) := (← withMainContext <| instantiateMVars (← getMainTarget)).eq? then
+    if let some n := lhs.getAppFn.constName? then code := code.insert n
+  let texts := values ++ aboutBytes ++ lemmasOf (← `(tactic| simp only [
+    self_here, self_absent, empty_text, otherByte, later_none, later_some, takeJoined, dropJoined, List.append_assoc, List.mem_append, List.mem_cons,
+    List.not_mem_nil, not_or, List.append_eq_nil_iff, List.append_cancel_left_eq, List.append_cancel_right_eq,
+    List.isPrefixOf_cons₂, List.isPrefixOf_nil_left, Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, beq_self_eq_true]))
+  attempt code texts 150000 (some 4000000) (fun r g => do ({ r with schemes := true } : Rules).run (← openInputs g) 4000) (texts := true)
 
 end RuleSteps

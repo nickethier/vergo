@@ -17,6 +17,9 @@ func (plan *renderPlan) deriveCapturedLater() string {
 	views := map[string]*view{}
 	var visit func(plan *renderPlan, path []int)
 	visit = func(plan *renderPlan, path []int) {
+		if plan.shared {
+			return // The model has it somewhere else.
+		}
 		if plan.layout.stepDeclaration() != "" {
 			steps = append(steps, path)
 			views[calleePath(path)] = &plan.layout

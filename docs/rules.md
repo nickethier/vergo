@@ -496,6 +496,8 @@ Here `Slug` returns `strings.ReplaceAll(strings.ToLower(s), " ", "-")`.
 
 Go panics when an `int` cannot hold the size of the result, or the memory that it asks for. So these rules are not true for a string that is almost as long as an `int` can count. If Vergo finds no proof for every length, it tries again and assumes that strings are shorter than 2<sup>56</sup> bytes, which is far more than a computer can hold. `vergo verify` then says so.
 
+A rule can also say that upper or lower case makes no difference to a function that splits a text into parts, as in `IsUnder(name, Upper(name))`. Here `Upper` is your own function with a loop that changes single bytes of a copy, and `IsUnder` finds where the parts start and compares them from the end. The loops have to run over the whole text in the same way for both texts, so the change must not make or remove a separator. Such a proof can take a minute.
+
 Two kinds of rules still have to limit the length. For `strings.Join` of a slice, limit the number of elements and the length of each one, because a slice can hold one long string many times. For `strings.Repeat`, limit the count. Any limit that is small enough works.
 
 `strings.ToLower` keeps the length of ASCII text only. Some other letters become longer or shorter: the Kelvin sign takes three bytes, and its lower case is the ASCII letter k.
@@ -645,6 +647,23 @@ Go's times have a few surprises, and Vergo includes them:
 
 The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](history/milestones/milestone-102.md#rules-about-times) explains both, [Milestone 128](history/milestones/milestone-128.md) is about lists of times, [Milestone 129](history/milestones/milestone-129.md) about dates, and [Milestone 133](history/milestones/milestone-133.md) about time zones.
 
+### A steady clock
+
+Some rules are only true if the clock never goes back:
+
+```go
+type Session struct{ End int64 }
+
+func Open(ttl time.Duration) Session { return Session{time.Now().Add(ttl).UnixNano()} }
+func (s Session) Ended() bool        { return time.Now().UnixNano() > s.End }
+
+func RuleOldSessionEnded(ago time.Duration) bool { return ago <= 0 || Open(-ago).Ended() }
+```
+
+If Vergo finds no other proof, it tries again with the assumption `steady_clock`: the computer's clock is never turned back while the program runs, and it shows a time from 1970 to April 11, 2262. A later call of `time.Now` then never returns an earlier time, by the wall clock or by the monotonic clock. Two calls can return the same time. The report lists the assumption if the proof uses it. `UnixNano` and other numbers come from the wall clock, and a correction of the computer's clock can turn that back. Compare `time.Time` values if your code must not depend on that.
+
+The assumption is only about calls of `time.Now`, `time.Since` and `time.Until` themselves. It says nothing about times in the input, a clock behind an interface or a function, calls in a loop or after one, or rules with a loop.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.
@@ -667,8 +686,8 @@ A length can wrap around too, but only for a slice that no computer can hold. So
 - A rule can call code that [loops over an iterator](modules.md#loop-over-an-iterator) or [passes functions](modules.md#pass-a-function), also inside structs. Vergo proves such a rule about as well as one about the same code with ordinary loops. Many rules about `strings.SplitSeq`, and about loops over a map that a loop filled, stay `unproved`.
 - A rule can compare, add, subtract, multiply and divide [floating-point numbers](history/milestones/milestone-72.md), and convert between them and integers. The report states the assumption that Go rounds each result to the nearest value. `math.Round`, `math.Floor`, `math.Ceil` and `math.Trunc` work too ([details](history/milestones/milestone-108.md#rounding)). On ARM processors, such as in a Mac with Apple silicon, code with a product as well as a sum or difference is `blocked` ([why](history/milestones/milestone-72.md)). A conversion to an integer type that cannot hold the number counts as a panic, because Go returns an unpredictable value. The rule stays `unproved` when the proof needs a fact about a floating-point sum in a loop. A NaN or an infinity makes many rules false, so say which inputs the rule is about, as in `!(price >= 0 && price < 1e9) || ...`.
 - A rule can use `path.Clean`, `path.Join` and their relatives, also from `path/filepath` ([details](history/milestones/milestone-108.md#paths)). About `time.ParseDuration`, Vergo knows that it never panics, that the duration is 0 if there is an error, and what a constant such as `"1h30m"` stands for ([details](history/milestones/milestone-108.md#durations)).
-- A rule can use `url.Parse`, `url.QueryEscape`, `url.PathEscape` and the functions that undo them ([details](history/milestones/milestone-111.md)). About `url.Parse`, Vergo knows that it never panics, that it returns either a URL or an error, and what a constant address stands for. It does not know what is in the URL of an unknown text.
-- A rule can get [interfaces and functions whose code Vergo does not know](modules.md#calls-to-code-that-vergo-does-not-know), as in `func RuleFetch(s Store, id int) bool`, and your code can call `time.Now()`, `os.Getenv`, `os.LookupEnv` and functions such as `rand.IntN`. A proof holds whatever these calls return. It cannot use that two calls return the same, or that a clock only goes forward. A rule that passes its own type for such an interface is `blocked`, unless Vergo can follow the call to that type.
+- A rule can use `url.Parse`, `url.QueryEscape`, `url.PathEscape` and the functions that undo them ([details](history/milestones/milestone-111.md)). About `url.Parse`, Vergo knows that it never panics, that it returns either a URL or an error, and what a constant address stands for. It does not know what is in the URL of an unknown text. A rule that can call it more than once assumes that it gives the same answer for the same text, because Go's URL settings (GODEBUG) do not change while the program runs. The report says so. In such a rule, Vergo also knows that a text like `"https://" + host` has this scheme if it parses, that `"http://" + host` then parses too, and that both have the same host and path.
+- A rule can get [interfaces and functions whose code Vergo does not know](modules.md#calls-to-code-that-vergo-does-not-know), as in `func RuleFetch(s Store, id int) bool`, and your code can call `time.Now()`, `os.Getenv`, `os.LookupEnv` and functions such as `rand.IntN`. A proof holds whatever these calls return. It cannot use that two calls return the same. For `time.Now()`, a proof may need [a steady clock](#a-steady-clock). A rule that passes its own type for such an interface is `blocked`, unless Vergo can follow the call to that type.
 - A rule can take an error, and use `errors.Is`, `errors.As` and `err == ErrNotFound` ([details](modules.md#look-at-an-error)). The proof covers errors that your code has never seen. It can also say what [the message of an error](modules.md#read-the-message-of-an-error) is.
 - A rule and your code can compare a slice or a map with nil, as in `if change.Tags != nil`, where nil means something else than an empty list ([details](modules.md#nil-and-empty)).
 - A rule that calls a function that Vergo cannot model is `blocked`. `vergo try` still tests it.

@@ -68,6 +68,16 @@ type calleePath struct {
 }
 
 func calleePaths(p *core.Program, prefix string) []calleePath {
+	out := pathsBelow(p, prefix)
+	if prefix == "" {
+		if shared := core.SharedCopies(p); len(shared) != 0 {
+			out = slices.DeleteFunc(out, func(c calleePath) bool { return core.InSharedCopy(shared, c.ns) })
+		}
+	}
+	return out
+}
+
+func pathsBelow(p *core.Program, prefix string) []calleePath {
 	var out []calleePath
 	for i, q := range p.RenderedCallees() {
 		if q.Shortened() {
@@ -75,7 +85,7 @@ func calleePaths(p *core.Program, prefix string) []calleePath {
 		}
 		ns := prefix + core.CalleeNamespace(i)
 		out = append(out, calleePath{q, ns})
-		out = append(out, calleePaths(q, ns+".")...)
+		out = append(out, pathsBelow(q, ns+".")...)
 	}
 	return out
 }

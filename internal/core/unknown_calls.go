@@ -49,6 +49,9 @@ func unknownCallsAssumption(calls []string, inputs bool) string {
 	if contexts {
 		parts = append(parts, contextsText)
 	}
+	if steady := steadyNames(calls); len(steady) != 0 {
+		parts = append(parts, fmt.Sprintf(steadyText, strings.Join(steady, ", ")))
+	}
 	if inputs {
 		parts = append(parts, unknownInputsText)
 	}
@@ -79,6 +82,9 @@ func parseUnknownCalls(text string) (calls []string, inputs, ok bool) {
 	}
 	if rest, found := strings.CutPrefix(text, contextsText); found {
 		calls, text = append(calls, contextsUsed), strings.TrimSpace(rest)
+	}
+	for _, name := range names(steadyText) {
+		calls = append(calls, name+steadyMark)
 	}
 	if text != "" || len(calls) == 0 {
 		return nil, false, false
@@ -347,6 +353,14 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 			return nil, true, err
 		}
 		if name := cmp.Or(addressQuestion(f), environmentCall(f)); name != "" {
+			if addressQuestion(f) != "" && !hasHoles(l.f.Prog) && l.parsesAgain() {
+				name += steadyMark
+				key, err := l.steadyKey(env, c, name)
+				if err == nil {
+					env[c], err = l.unknownAnswer(c, name, c.Type(), key)
+				}
+				return nil, true, err
+			}
 			env[c], err = l.unknownAnswer(c, name, c.Type())
 			return nil, true, err
 		}
@@ -559,8 +573,9 @@ func (l *lowering) nextCall() int {
 	return l.graph.calls
 }
 
-// unknownAnswer makes the model of what a call returns. All its parts have the same key.
-func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr, error) {
+// unknownAnswer makes the model of what a call returns. All its parts have the same key,
+// which is the one in steady if the answer does not depend on the call.
+func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type, steady ...*Expr) (*Expr, error) {
 	holed := hasHoles(l.f.Prog)
 	l.p.holed = l.p.holed || holed
 	if !holed && (l.p.Writable || l.p.hasMemory() || l.store != nil) {
@@ -573,8 +588,14 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 	// Until threadWorld, the number only keeps what a path knows about one call
 	// apart from what it knows about the others.
 	key := &Expr{Op: worldOp, Type: "string", ID: l.nextCall()}
+	if timeCall(c.Call.StaticCallee()) != "" {
+		l.stamp(key, c)
+	}
 	if holed {
 		key.Args = []*Expr{{Op: "const", Type: "string"}} // threadWorld does not run.
+	}
+	if len(steady) != 0 {
+		key = steady[0]
 	}
 	next := 0
 	var part func(t string) *Expr
@@ -695,6 +716,7 @@ func (p *Program) threadWorld(root bool, done map[*Program]bool) error {
 		base = &Expr{Op: "arg", Type: "string", ID: len(p.Inputs)}
 		p.Inputs = append(p.Inputs, "string")
 	}
+	defer p.sortClock()
 	w := worldThread{p: p, owner: map[*Expr]*Expr{}, number: 1}
 	if p.Step != nil {
 		w.slot = len(p.Slots)
@@ -783,6 +805,7 @@ func (w *worldThread) expr(e, base *Expr) error {
 		e.Args = append(slices.Clone(e.Args), key)
 	}
 	key.ID, key.Args = w.number, []*Expr{base}
+	w.keyed(e, base, w.number)
 	w.number++
 	return nil
 }
@@ -803,7 +826,7 @@ func (b *bodyValidator) validateWorld() error {
 	if p.joined {
 		return nil // Both parts are valid on their own.
 	}
-	asks := visitExpressions(p, func(e *Expr) bool { return e.Op == worldOp || isAnswer(e) })
+	asks := visitExpressions(p, func(e *Expr) bool { return e.Op == worldOp || isAnswer(e) && !steadyAnswer(e) })
 	for _, q := range p.Callees {
 		if q.World == worldStart {
 			return fmt.Errorf("callee starts with a new world")
@@ -862,6 +885,10 @@ func (b *bodyValidator) validateWorld() error {
 		case isAnswer(e):
 			if !slices.Contains(p.Unknown, e.Value) {
 				return fmt.Errorf("answer of a call that is not listed")
+			}
+			if steadyAnswer(e) {
+				args = e.Args[0].Args
+				break
 			}
 			return key(e.Args[0], base, "answer "+e.Value)
 		case e.Op == "call" && p.callee(e.ID).World == worldInput:
@@ -945,11 +972,7 @@ func (p *Program) UnknownCalls() []string {
 // answerTerm renders a key or an answer. w is the term of its argument.
 func (v *view) answerTerm(e *Expr, w string) string {
 	if e.Op == worldOp {
-		var b strings.Builder
-		for _, x := range worldPrefix(e.ID) {
-			fmt.Fprintf(&b, "%d#8 :: ", x)
-		}
-		return par(b.String() + w)
+		return worldTerm(e.ID, w)
 	}
 	if e.Op == timePartOp && v.p.timeAnswers {
 		first, field := e.ID, v.records[timeRecord].projections[0]
@@ -1111,6 +1134,7 @@ func OnlyForRules(roots []*Program) error {
 	for _, p := range roots {
 		if calls := p.UnknownCalls(); len(calls) != 0 {
 			names, _, _ := calledNames(calls)
+			names = append(names, steadyNames(calls)...)
 			names = append(names, slices.DeleteFunc(calls, func(c string) bool { return !isRandom(c) })...)
 			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(names, ", "))
 		}

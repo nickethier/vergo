@@ -120,7 +120,7 @@ func shortNames(names []string) []string {
 func (r *RuleAssumptions) Full() []string {
 	lines := slices.Clone(r.lines)
 	if text := unknownCallsAssumption(slices.Compact(slices.Sorted(slices.Values(r.calls))), r.nonNil); text != "" {
-		if slices.Contains(r.calls, addressQuestions["vergoIsIPv4"]) {
+		if slices.ContainsFunc(r.calls, func(c string) bool { return strings.TrimSuffix(c, steadyMark) == addressQuestions["vergoIsIPv4"] }) {
 			text += " Separate proofs support this for netip.ParseAddr and Addr.Is4. The one for ParseAddr is about Go's own code with a few small changes."
 		}
 		lines = append(lines, text)

@@ -59,6 +59,9 @@ func withInside(p *core.Program, model, proof string, library libraries, another
 	if another && cutsInside(model) {
 		attempts = "    | within 150000 => inside_rule\n    | within 50000 => loop_rule\n"
 	}
+	if comparesCopies(model) {
+		proof, module = withTwins(library[0], proof)
+	}
 	proof = strings.Replace(proof, "\n    | loop_rule\n", "\n"+attempts, 1)
 	return proof, append(library[:len(library):len(library)], module)
 }

@@ -206,7 +206,10 @@ func RuleFindZero(s Store, id int) bool  { n, err := Find(s, id); return err == 
 func RuleFalseFind(s Store, id int) bool { _, err := Find(s, id); return err == nil }
 func RuleFalseFindSame(s Store, id int) bool { _, a := s.Balance(id); _, b := s.Balance(id); return errors.Is(a, ErrMissing) == errors.Is(b, ErrMissing) }
 func RuleFalseWindow(w Window) bool      { return w.Allow() == w.Allow() }
-func RuleFalseLater(n int) bool          { a := time.Now(); return !time.Now().Before(a) || n == 0 }
+
+// The clock is never turned back, see TestClockRules.
+func RuleLater(n int) bool               { a := time.Now(); return !time.Now().Before(a) || n == 0 }
+func RuleFalseLater(n int) bool          { a := time.Now(); return !a.Before(time.Now()) || n == 0 }
 func RuleFalseEpoch(n int) bool          { return time.Now().Unix() > 0 || n == 0 }
 
 // Two calls can return different things, even with the same arguments.
@@ -241,7 +244,8 @@ func RuleFalsePointer(s Store, id int) bool       { return s.Owner(id).Name != "
 
 func RuleFalseWrap(s Store) bool     { n := s.Count(); return n+1 > n }
 func RuleFalseText(s Store, id int) bool { return OwnerName(s, id) != "root" }
-func RuleFalseClock(n int) bool      { return !Newer(time.Now(), time.Now()) || n == 0 }
+func RuleClock(n int) bool           { return !Newer(time.Now(), time.Now()) || n == 0 }
+func RuleFalseClock(n int) bool      { b, a := time.Now(), time.Now(); return !Newer(a, b) || n == 0 }
 func RuleFalseToken(t Token) bool    { return !t.Valid() || t.Valid() }
 
 // The code itself leaves out what it calls. That is not an input.
