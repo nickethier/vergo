@@ -440,10 +440,29 @@ func TestGuideCacheStoresModel(t *testing.T) {
 	if key == other {
 		t.Fatal("cache key ignored the model")
 	}
-	storeGuide(key, "Fencing off accepts every write.", "openai/gpt-oss-20b")
+	storeGuide(key, "Fencing off accepts every write.", "openai/gpt-oss-20b", guideCall{FinishReason: "stop", PromptTokens: 11, CompletionTokens: 7, TotalTokens: 18})
 	answer, model, hit := cachedGuide(key)
 	if !hit || answer == "" || model != "openai/gpt-oss-20b" {
 		t.Fatalf("cached model %q answer %q hit %v", model, answer, hit)
+	}
+	var finish string
+	var promptTokens, completionTokens, totalTokens int
+	if err := guideDB.QueryRow(`SELECT finish_reason, prompt_tokens, completion_tokens, total_tokens FROM guide_cache WHERE key = ?`, key).Scan(&finish, &promptTokens, &completionTokens, &totalTokens); err != nil {
+		t.Fatal(err)
+	}
+	if finish != "stop" || promptTokens != 11 || completionTokens != 7 || totalTokens != 18 {
+		t.Fatalf("cached call finish=%q tokens=%d/%d/%d", finish, promptTokens, completionTokens, totalTokens)
+	}
+	refused := guideCacheKey("refused question", "0", "hash", guidePromptVersion, guideFilterVersion, "openai/gpt-oss-20b")
+	storeGuide(refused, guideRefusal+" [stop 0]", "openai/gpt-oss-20b", guideCall{FinishReason: "length", PromptTokens: 9, CompletionTokens: 1200, TotalTokens: 1209})
+	if _, _, hit := cachedGuide(refused); hit {
+		t.Fatal("a stored refusal was reused as a cached answer")
+	}
+	if err := guideDB.QueryRow(`SELECT finish_reason, completion_tokens FROM guide_cache WHERE key = ?`, refused).Scan(&finish, &completionTokens); err != nil {
+		t.Fatal(err)
+	}
+	if finish != "length" || completionTokens != 1200 {
+		t.Fatalf("refused call finish=%q completion=%d", finish, completionTokens)
 	}
 	if _, _, hit := cachedGuide(other); hit {
 		t.Fatal("other model reused the cached answer")

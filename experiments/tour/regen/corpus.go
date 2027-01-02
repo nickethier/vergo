@@ -178,13 +178,17 @@ type handChunk struct {
 // Each Source is a rendered stop anchor or a repository file path.
 func handWrittenChunks() []handChunk {
 	return []handChunk{
-		{"0", "stop 0 edit", "#stop-0", "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. Stop 3 checks the same Accept edit, which passes go test but fails the proof.", "#stop-0"},
+		{"0", "stop 0 edit", "#stop-0", "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. The edit is not limited to stop 3. Stop 3 records that the same Accept edit passes go test and fails the proof.", "#stop-0"},
 		{"0", "stop 0 fencing", "#stop-0", "Fencing accepts a write when the token is nonzero and greater than or equal to the high token. Equal tokens are accepted. Protect in fenced/lease.go calls kernel.Accept on every write, and the fencing switch belongs to the tour harness, which swaps in an accept-all handler when fencing is off.", "#stop-0; experiments/tour/artifact/fenced/lease.go; experiments/tour/artifact/harness.go"},
 		{"4", "stop 4 original Go", "#stop-4", "On the original Go replay, the delayed write at step 12 is rejected because token 1 is below the high token 2. Fencing accepts a write when the token is greater than or equal to the high token, so equal tokens are accepted. The original Go matched the Quint model on the delayed-write replay.", "#stop-4"},
 		{"4", "stop 4 buggy Go", "#stop-4", "On the buggy Go replay, Accept returns true for every token, so the delayed write at step 12 is accepted even though token 1 is below the high token 2.", "#stop-4"},
 		{"5", "stop 5 native prove", "#stop-5", "Stop 5 says that at this pin, vergo prove -policy native checks selected scalar rules that always return, and that this page checks only the recorded certificate bytes against the recorded obligation bytes. Stop 5 also says the page does not run vergo prove. Stop 6 shows the full command ./vergo prove -policy native -run '^RuleInverse64$' ./internal/proofbench/testdata/scalar. The live checker runs on recorded certificate bytes, not on vergo prove.", "#stop-5; #stop-6"},
 		{"6", "stop 6 install", "#stop-6", "go install github.com/nickethier/vergo/cmd/vergo@latest installs v0.5.0. v0.5.0 has no prove command and no --contracts flag. Native prove needs a clone of the pinned commit and go build.", "#stop-6"},
 		{"1", "stop 1 refund versions", "#stop-1", "Stop 1 has two refund versions. The wrapping return is the buggy version. Its counterexample is paid=1, refunded=1, amount=18446744073709551615. The fixed return is a different version. Both versions print the same go test output. The fixed return has no counterexample on this page. The recorded vergo verify result for the fixed return is proved.", "#stop-1; experiments/tour/artifact/data/bundle.json"},
+		{"6", "stop 6 prove policies", "#stop-6", "vergo prove requires -policy. The policy values are native, lean, both, and replay. native means Go checks each proof certificate. lean means Lean proves and audits each scalar goal. both means the two engines check independently. replay means Go checks each certificate and Lean reconstructs the exact derivation. lean is not the only policy that runs Lean. both and replay use Lean too.", "docs/commands.md; cmd/vergo/scalar_prove.go"},
+		{"6", "stop 6 v0.5.0 install", "#stop-6", "go install github.com/nickethier/vergo/cmd/vergo@latest installs v0.5.0. That install can run vergo verify, which proves rules with Lean. v0.5.0 has no prove command and no --contracts flag. vergo prove and vergo verify --contracts need a build from the pinned commit.", "#stop-6; docs/setup.md; README.md"},
+		{"6", "stop 6 lean for verify", "#stop-6", "Lean must be installed to run vergo verify. vergo setup installs Lean. vergo scan, vergo rules, and vergo try work without Lean.", "docs/setup.md; README.md"},
+		{"1", "stop 1 CanRefund wrapping return", "#stop-1", "The wrapping return is in CanRefund: return refunded+amount <= paid. RuleCanRefund is the rule that checks CanRefund. The wrapping return is not in RuleCanRefund.", "README.md; examples/rules/refund/README.md"},
 	}
 }
 
@@ -204,7 +208,7 @@ func checkHandSources(root string, hand []handChunk) error {
 			if regexp.MustCompile(`^#stop-[0-6]$`).MatchString(part) {
 				continue
 			}
-			if strings.Contains(part, "..") || filepath.IsAbs(part) || !strings.Contains(part, "/") {
+			if strings.Contains(part, "..") || filepath.IsAbs(part) || strings.ContainsAny(part, " \t") {
 				return fmt.Errorf("hand-written chunk %q source %q is not a file path or rendered stop anchor", h.Title, part)
 			}
 			if _, err := os.Stat(filepath.Join(root, part)); err != nil {

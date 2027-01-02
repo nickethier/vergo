@@ -1,6 +1,6 @@
 {
   "commit": "d1caf0091a11dda349a89ec8eedfdfc928aab7af",
-  "hash": "ce49a4a4a2d56da0bc7488dff34fef7aa454e00f979a844c290ddbc322691e28",
+  "hash": "025bd6fc817dbefdeec43eaa66c4f63c2fadba99aaadcf1c702a3df115760aee",
   "sources": [
     {
       "path": "README.md",
@@ -242,7 +242,7 @@
       "stop": "0",
       "title": "stop 0 edit",
       "url": "#stop-0",
-      "text": "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. Stop 3 checks the same Accept edit, which passes go test but fails the proof.",
+      "text": "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. The edit is not limited to stop 3. Stop 3 records that the same Accept edit passes go test and fails the proof.",
       "source": "#stop-0"
     },
     {
@@ -1496,6 +1496,38 @@
       "url": "#stop-1",
       "text": "Stop 1 has two refund versions. The wrapping return is the buggy version. Its counterexample is paid=1, refunded=1, amount=18446744073709551615. The fixed return is a different version. Both versions print the same go test output. The fixed return has no counterexample on this page. The recorded vergo verify result for the fixed return is proved.",
       "source": "#stop-1; experiments/tour/artifact/data/bundle.json"
+    },
+    {
+      "id": "6-prove-policies",
+      "stop": "6",
+      "title": "stop 6 prove policies",
+      "url": "#stop-6",
+      "text": "vergo prove requires -policy. The policy values are native, lean, both, and replay. native means Go checks each proof certificate. lean means Lean proves and audits each scalar goal. both means the two engines check independently. replay means Go checks each certificate and Lean reconstructs the exact derivation. lean is not the only policy that runs Lean. both and replay use Lean too.",
+      "source": "docs/commands.md; cmd/vergo/scalar_prove.go"
+    },
+    {
+      "id": "6-v050-install",
+      "stop": "6",
+      "title": "stop 6 v0.5.0 install",
+      "url": "#stop-6",
+      "text": "go install github.com/nickethier/vergo/cmd/vergo@latest installs v0.5.0. That install can run vergo verify, which proves rules with Lean. v0.5.0 has no prove command and no --contracts flag. vergo prove and vergo verify --contracts need a build from the pinned commit.",
+      "source": "#stop-6; docs/setup.md; README.md"
+    },
+    {
+      "id": "6-lean-verify",
+      "stop": "6",
+      "title": "stop 6 lean for verify",
+      "url": "#stop-6",
+      "text": "Lean must be installed to run vergo verify. vergo setup installs Lean. vergo scan, vergo rules, and vergo try work without Lean.",
+      "source": "docs/setup.md; README.md"
+    },
+    {
+      "id": "1-canrefund-wrap",
+      "stop": "1",
+      "title": "stop 1 CanRefund wrapping return",
+      "url": "#stop-1",
+      "text": "The wrapping return is in CanRefund: return refunded+amount \u003c= paid. RuleCanRefund is the rule that checks CanRefund. The wrapping return is not in RuleCanRefund.",
+      "source": "README.md; examples/rules/refund/README.md"
     }
   ]
 }

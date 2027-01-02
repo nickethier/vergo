@@ -35,7 +35,7 @@ const guideDeployed = true
 const guideModel = "anthropic/claude-haiku-5.5"
 
 const (
-	guidePromptVersion = "g15"
+	guidePromptVersion = "g16"
 	guideFilterVersion = "g5"
 	guideSaveBlocked   = false
 	guideQuestionCap   = 300
@@ -114,6 +114,10 @@ func loadGuide() {
 			model TEXT NOT NULL DEFAULT ''
 		)`)
 		_, _ = db.Exec(`ALTER TABLE guide_cache ADD COLUMN model TEXT NOT NULL DEFAULT ''`)
+		_, _ = db.Exec(`ALTER TABLE guide_cache ADD COLUMN finish_reason TEXT NOT NULL DEFAULT ''`)
+		_, _ = db.Exec(`ALTER TABLE guide_cache ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0`)
+		_, _ = db.Exec(`ALTER TABLE guide_cache ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0`)
+		_, _ = db.Exec(`ALTER TABLE guide_cache ADD COLUMN total_tokens INTEGER NOT NULL DEFAULT 0`)
 		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS guide_hour (
 			visitor TEXT NOT NULL,
 			hour TEXT NOT NULL,
@@ -428,14 +432,25 @@ func cachedGuide(key string) (string, string, bool) {
 	}
 	var answer, model string
 	err := guideDB.QueryRow(`SELECT answer, model FROM guide_cache WHERE key = ?`, key).Scan(&answer, &model)
-	return answer, model, err == nil
+	if err != nil || strings.HasPrefix(answer, guideRefusal) {
+		return "", "", false
+	}
+	return answer, model, true
 }
 
-func storeGuide(key, answer, model string) {
+type guideCall struct {
+	Text             string
+	FinishReason     string
+	PromptTokens     int
+	CompletionTokens int
+	TotalTokens      int
+}
+
+func storeGuide(key, answer, model string, call guideCall) {
 	if guideDB == nil {
 		return
 	}
-	_, _ = guideDB.Exec(`INSERT OR REPLACE INTO guide_cache(key, answer, model) VALUES(?, ?, ?)`, key, answer, model)
+	_, _ = guideDB.Exec(`INSERT OR REPLACE INTO guide_cache(key, answer, model, finish_reason, prompt_tokens, completion_tokens, total_tokens) VALUES(?, ?, ?, ?, ?, ?, ?)`, key, answer, model, call.FinishReason, call.PromptTokens, call.CompletionTokens, call.TotalTokens)
 }
 
 func pickGuideModel(ctx context.Context) (string, error) {
@@ -481,11 +496,11 @@ func pickGuideModel(ctx context.Context) (string, error) {
 	return best, nil
 }
 
-func callGuideModel(ctx context.Context, prompt string) (string, error) {
+func callGuideModel(ctx context.Context, prompt string) (guideCall, error) {
 	model, err := pickGuideModel(ctx)
 	if err != nil {
 		log.Printf("guide model error status=0")
-		return "", err
+		return guideCall{}, err
 	}
 	guideChosenModel = model
 	body, _ := json.Marshal(map[string]any{
@@ -499,32 +514,46 @@ func callGuideModel(ctx context.Context, prompt string) (string, error) {
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, guideAPI()+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return guideCall{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+guideToken())
 	res, err := guideClient.Do(req)
 	if err != nil {
 		log.Printf("guide model error status=0")
-		return "", err
+		return guideCall{}, err
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 200 {
 		log.Printf("guide model error status=%d", res.StatusCode)
-		return "", fmt.Errorf("inference failed")
+		return guideCall{}, fmt.Errorf("inference failed")
 	}
 	var out struct {
 		Choices []struct {
-			Message struct {
+			FinishReason string `json:"finish_reason"`
+			Message      struct {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+			TotalTokens      int `json:"total_tokens"`
+		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil || len(out.Choices) == 0 {
-		return "", fmt.Errorf("inference failed")
+		return guideCall{}, fmt.Errorf("inference failed")
 	}
-	return out.Choices[0].Message.Content, nil
+	call := guideCall{
+		Text:             out.Choices[0].Message.Content,
+		FinishReason:     out.Choices[0].FinishReason,
+		PromptTokens:     out.Usage.PromptTokens,
+		CompletionTokens: out.Usage.CompletionTokens,
+		TotalTokens:      out.Usage.TotalTokens,
+	}
+	log.Printf("guide call finish_reason=%s prompt_tokens=%d completion_tokens=%d total_tokens=%d", call.FinishReason, call.PromptTokens, call.CompletionTokens, call.TotalTokens)
+	return call, nil
 }
 
 func keepGuideAwake() {
@@ -686,13 +715,15 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 				}
 				prompt := assembleGuidePrompt(q, stop, chunks, "")
 				ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-				text, err := callGuideModel(ctx, prompt)
+				call, err := callGuideModel(ctx, prompt)
 				cancel()
+				text := call.Text
 				if err != nil || strings.TrimSpace(text) == "" {
 					answer = "The guide could not answer just now."
 				} else if tok, ok := groundedToken(text, stop, guideAskRecording(state, stop)); !ok || guideCountMismatch(text, guideAskRecording(state, stop)) || verdictConflict(text) || injectionAnswer(q, text) {
 					answer = guideRefusal + " [stop " + stop + "]"
 					saveBlockedGuide(picked, text)
+					storeGuide(key, answer, picked, call)
 					if !ok {
 						log.Printf("guide refused ungrounded=1 token=%q", tok)
 					} else {
@@ -700,7 +731,7 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 					}
 				} else {
 					answer = guideShownAnswer(text)
-					storeGuide(key, answer, picked)
+					storeGuide(key, answer, picked, call)
 				}
 			}
 		}
