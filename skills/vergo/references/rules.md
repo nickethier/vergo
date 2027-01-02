@@ -10,6 +10,8 @@ For binary parsers, start with the function that creates the reader from input b
 
 For a value receiver that clones a map field, check both the caller’s original entries and the result. Vergo can follow `s.M = maps.Clone(s.M)` immediately followed by `for k, v := range s.M { s.M[k] = v + 1 }`. Try nil and empty maps separately. A struct copy alone shares the map, and even a clone shares referenced values.
 
+For `strconv.ParseFloat(s, 64)`, write a rule about how the caller handles the value and checks `err == nil`. The reported `parse_float64` assumption allows any float64 on success and positive zero or either infinity on failure. Check for NaN, infinity and negative zero when they matter. Test syntax, rounding and detailed errors in Go. The model gives each call an independent answer, even for identical text.
+
 ## Shapes that work well
 
 For this code:

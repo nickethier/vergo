@@ -48,6 +48,8 @@ The axiom audit allows only `propext`, `Classical.choice` and `Quot.sound`. Lean
 
 Some library calls are assumed to match Go's documentation rather than translated. Current examples include `strings.Compare`, some string searches, `slices.Insert`, `slices.Compact`, and selected `time` and assembly paths. The report names each assumption. [Proofs about Go's own library](../stdlib/README.md) records which of those assumptions have a separate proof of the Go source.
 
+For [`strconv.ParseFloat(s, 64)`](modules.md#parse-a-number), the proof covers the caller's handling of independent results. The named `parse_float64` assumption allows every float64 on success and positive zero or either infinity on failure. Only error nilness is modeled. Syntax, exact conversion and agreement between repeated calls are outside the guarantee.
+
 ## Dates and time zones
 
 Vergo can model calendar operations and named time zones. A proof about a zone assumes that the zone gives the same answer for the same moment, without a panic. Published notes for older releases describe the limits of those releases. This page describes current behavior.

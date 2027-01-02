@@ -223,7 +223,7 @@ func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 					continue
 				}
 				kind, _ := standFor(callee)
-				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || environmentCall(callee) != "" || randomCall(callee) != "" || logMethod(callee) || isHole(callee) {
+				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || environmentCall(callee) != "" || randomCall(callee) != "" || parseFloatCall(callee) || logMethod(callee) || isHole(callee) {
 					if (asks || isHole(callee)) && !yield(c) {
 						return
 					}
@@ -363,6 +363,10 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 			}
 			env[c], err = l.unknownAnswer(c, name, c.Type())
 			return nil, true, err
+		}
+		if parseFloatCall(f) {
+			n, err := l.parseFloat(b, j, env, c, *checks, stores)
+			return n, true, err
 		}
 		if name := randomCall(f); name != "" {
 			n, err := l.randomNumber(b, j, env, c, name, checks, stores)
@@ -1018,6 +1022,11 @@ func moreTelling(f *ssa.Function, err, other error) error {
 		if _, parameter := c.Call.Value.(*ssa.Parameter); parameter && !c.Call.IsInvoke() && c.Parent() != f {
 			continue // The function can be a known one.
 		}
+		if parseFloatCall(c.Call.StaticCallee()) {
+			// The first attempt reaches unsafe code inside strconv. The
+			// second explains the unsupported width or use of the result.
+			return other
+		}
 		if ranges(c) {
 			continue // The code around it says why the iterator has no model.
 		}
@@ -1135,7 +1144,7 @@ func OnlyForRules(roots []*Program) error {
 		if calls := p.UnknownCalls(); len(calls) != 0 {
 			names, _, _ := calledNames(calls)
 			names = append(names, steadyNames(calls)...)
-			names = append(names, slices.DeleteFunc(calls, func(c string) bool { return !isRandom(c) })...)
+			names = append(names, slices.DeleteFunc(calls, func(c string) bool { return !isRandom(c) && c != parseFloatName })...)
 			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(names, ", "))
 		}
 		if p.hasNilPairs() {
@@ -1155,6 +1164,9 @@ func unknownCallsNote(calls []string, inputs bool) string {
 	text := unknownCallsAssumption(calls, inputs)
 	if slices.ContainsFunc(calls, isRandom) {
 		text = strings.TrimSpace(text + " " + RandomNumbersAssumption)
+	}
+	if slices.Contains(calls, parseFloatName) {
+		text = strings.TrimSpace(text + " " + ParseFloatAssumption)
 	}
 	return text
 }
