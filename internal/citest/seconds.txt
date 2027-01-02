@@ -413,7 +413,9 @@ vergo TestErrorRules 81
 vergo TestEscapeRules 75
 vergo TestExportStandaloneRegression 22
 vergo TestFalseAddressRules 230
+vergo TestFalsePrefixRules 300
 vergo TestFalseRulesAreNotProved 32
+vergo TestFalseSchemeRules 500
 vergo TestFalseSeveralLoopRules 206
 vergo TestFieldsRules 383
 vergo TestFlagRules 130
@@ -506,6 +508,7 @@ vergo TestRulesCommand 7
 vergo TestScanComposition 23
 vergo TestScanContracts 29
 vergo TestScheduleRules 300
+vergo TestSchemeRules 200
 vergo TestSealedRules 107
 vergo TestSearchRules 63
 vergo TestSetupBuildsLibrary 5

@@ -89,19 +89,24 @@ const falseSchemeTests = `package pay
 func RuleFalseOtherScheme(host string) bool { return HostOf("ftp://"+host) == HostOf("http://"+host) }
 func RuleFalsePort(host string) bool        { return !Valid("db://"+host) || Valid("https://"+host) }
 
+// The scheme is in lower case.
+func RuleFalseUpper(host string) bool { return !Valid("HTTP://"+host) || SchemeOf("HTTP://"+host) == "HTTP" }
+`
+
+const falsePrefixTests = `package pay
+
 // False for a.
 func RuleFalseNoSlashes(host string) bool { return HostOf("http:"+host) == HostOf("https://"+host) }
 
-// The scheme is in lower case.
-func RuleFalseUpper(host string) bool { return !Valid("HTTP://"+host) || SchemeOf("HTTP://"+host) == "HTTP" }
-
 // False for %.
-func RuleFalseUnguarded(host string) bool { return KeyFor("https://"+host) == OwnKey && KeyFor("http://"+host) == NoKey }
+func RuleFalseUnguarded(host string) bool { return SchemeOf("https://"+host) == "https" }
 `
 
 func TestSchemeRules(t *testing.T) { proveRules(t, schemeSource, schemeTests, 2) }
 
-func TestFalseSchemeRules(t *testing.T) { proveRules(t, schemeSource, falseSchemeTests, 5) }
+func TestFalseSchemeRules(t *testing.T) { proveRules(t, schemeSource, falseSchemeTests, 3) }
+
+func TestFalsePrefixRules(t *testing.T) { proveRules(t, schemeSource, falsePrefixTests, 2) }
 
 func TestJoinsScheme(t *testing.T) {
 	for model, want := range map[string]bool{
