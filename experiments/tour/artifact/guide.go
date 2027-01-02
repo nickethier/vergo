@@ -14,10 +14,10 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -561,7 +561,7 @@ func guideAsk(stop string, d pageData) template.HTML {
 	b.WriteString(`<p class="guide-label">` + html.EscapeString(label) + `</p>`)
 	b.WriteString(`<form method="post" action="/guide">`)
 	b.WriteString(`<input type="hidden" name="stop" value="` + stop + `">`)
-	b.WriteString(guideStateFields(d))
+	b.WriteString(guideStateFields(d.tourState))
 	b.WriteString(`<label for="guide-q-` + stop + `">Ask about this stop</label>`)
 	b.WriteString(`<input id="guide-q-` + stop + `" name="q" maxlength="300" required>`)
 	b.WriteString(`<button class="btn" type="submit">Ask</button>`)
@@ -586,7 +586,7 @@ func guideExplain(id string, d pageData) template.HTML {
 	var b strings.Builder
 	b.WriteString(`<form method="post" action="/guide/explain" class="guide-explain">`)
 	b.WriteString(`<input type="hidden" name="id" value="` + html.EscapeString(id) + `">`)
-	b.WriteString(guideStateFields(d))
+	b.WriteString(guideStateFields(d.tourState))
 	b.WriteString(`<button class="btn secondary" type="submit">Explain this output</button></form>`)
 	if d.HasGuide && d.Guide.Kind == id {
 		b.WriteString(`<div class="guide"><p class="guide-label">` + html.EscapeString(guideLabelFor(d.Guide.Model)) + `</p>`)
@@ -656,7 +656,8 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 		} else {
 			model = picked
 			guideChosenModel = picked
-			selection := guideVisibleSelection(r)
+			state := parseTourState(r.FormValue)
+			selection := guideVisibleSelection(state)
 			key := guideCacheKey(normalizeQuestion(q), stop, selection, guideData.Hash, guidePromptVersion, guideFilterVersion, picked)
 			if cached, cachedModel, hit := cachedGuide(key); hit {
 				answer = cached
@@ -678,7 +679,7 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 				cancel()
 				if err != nil || strings.TrimSpace(text) == "" {
 					answer = "The guide could not answer just now."
-				} else if tok, ok := groundedToken(text, stop, guideAskRecording(r, stop)); !ok || guideCountMismatch(text, guideAskRecording(r, stop)) || verdictConflict(text) || injectionAnswer(q, text) {
+				} else if tok, ok := groundedToken(text, stop, guideAskRecording(state, stop)); !ok || guideCountMismatch(text, guideAskRecording(state, stop)) || verdictConflict(text) || injectionAnswer(q, text) {
 					answer = guideRefusal + " [stop " + stop + "]"
 					saveBlockedGuide(picked, text)
 					if !ok {
@@ -700,22 +701,8 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 	loadGuide()
 	id := r.FormValue("id")
-	d := pageData{
-		B: tour, Refund: pick(r.FormValue("refund"), "wrap", "fixed"),
-		Fn: pick(r.FormValue("fn"), "accept", "next"), Ver: pick(r.FormValue("ver"), "orig", "bug", "miss"),
-		Cert: r.FormValue("cert"), Pause: pick(r.FormValue("pause"), "yes", "no"),
-		Acquire: pick(r.FormValue("acquire"), "yes", "no"), Fence: pick(r.FormValue("fence"), "on", "off"),
-		Edit: pick(r.FormValue("edit"), "orig", "miss"),
-	}
-	if d.Refund == "" {
-		d.Refund = "wrap"
-	}
-	if d.Fn == "" {
-		d.Fn = "accept"
-	}
-	if d.Ver == "" {
-		d.Ver = "orig"
-	}
+	state := parseTourState(r.FormValue)
+	d := pageData{B: tour, tourState: state}
 	d.Proof = findProof(d.Fn, d.Ver)
 	if d.Cert != "" {
 		d.Checked = true
@@ -738,7 +725,7 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 	if err == nil && picked != "" {
 		model = picked
 		guideChosenModel = picked
-		selection := guideVisibleSelection(r)
+		selection := guideVisibleSelection(state)
 		key := guideCacheKey(output, "explain", id, selection, guideData.Hash, guidePromptVersion, guideFilterVersion, picked)
 		if cached, cachedModel, hit := cachedGuide(key); hit {
 			answer = cached
@@ -789,53 +776,20 @@ func guideShownAnswer(text string) string {
 	return text
 }
 
-func guideVisibleSelection(r *http.Request) string {
-	_ = r.ParseForm()
-	refund := pick(r.FormValue("refund"), "wrap", "fixed")
-	if refund == "" {
-		refund = "wrap"
-	}
-	res := pick(r.FormValue("res"), "orig", "bug")
-	if res == "" {
-		res = "orig"
-	}
-	step := r.FormValue("step")
-	if step == "" {
-		step = "12"
-	}
-	fence := pick(r.FormValue("fence"), "on", "off")
-	if fence == "" {
-		fence = "on"
-	}
-	edit := pick(r.FormValue("edit"), "orig", "miss")
-	if edit == "" {
-		edit = "orig"
-	}
-	fn := pick(r.FormValue("fn"), "accept", "next")
-	if fn == "" {
-		fn = "accept"
-	}
-	ver := pick(r.FormValue("ver"), "orig", "bug", "miss")
-	if ver == "" {
-		ver = "orig"
-	}
-	stage := pick(r.FormValue("stage"), "go", "ssa", "lean", "result")
-	if stage == "" {
-		stage = "go"
-	}
-	cert := r.FormValue("cert")
+func guideVisibleSelection(s tourState) string {
+	cert := s.Cert
 	if cert == "" {
 		cert = "none"
 	}
 	return strings.Join([]string{
-		"refund=" + refund,
-		"fence=" + fence,
-		"edit=" + edit,
-		"fn=" + fn,
-		"ver=" + ver,
-		"stage=" + stage,
-		"res=" + res,
-		"step=" + step,
+		"refund=" + s.Refund,
+		"fence=" + s.Fence,
+		"edit=" + s.Edit,
+		"fn=" + s.Fn,
+		"ver=" + s.Ver,
+		"stage=" + s.Stage,
+		"res=" + s.Res,
+		"step=" + strconv.Itoa(s.Step),
 		"cert=" + cert,
 	}, "\n")
 }
@@ -851,23 +805,16 @@ func guideQuestion(r *http.Request) string {
 	return ""
 }
 
-func guideStateFields(d pageData) string {
+func guideStateFields(s tourState) string {
 	var b strings.Builder
-	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "stage"} {
-		val := map[string]string{"refund": d.Refund, "fn": d.Fn, "ver": d.Ver, "cert": d.Cert, "pause": d.Pause, "acquire": d.Acquire, "fence": d.Fence, "edit": d.Edit, "res": d.Res, "stage": d.Stage}[key]
-		b.WriteString(`<input type="hidden" name="` + key + `" value="` + html.EscapeString(val) + `">`)
+	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "stage", "step"} {
+		b.WriteString(`<input type="hidden" name="` + key + `" value="` + html.EscapeString(s.query().Get(key)) + `">`)
 	}
-	b.WriteString(`<input type="hidden" name="step" value="` + html.EscapeString(fmt.Sprint(d.Step)) + `">`)
 	return b.String()
 }
 
 func guideReturn(r *http.Request, id, anchor string) string {
-	q := url.Values{}
-	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "step", "stage"} {
-		if v := r.FormValue(key); v != "" {
-			q.Set(key, v)
-		}
-	}
+	q := parseTourState(r.FormValue).query()
 	q.Set("guide", id)
 	return "/?" + q.Encode() + "#" + anchor
 }
@@ -1501,17 +1448,8 @@ func guideSummaryLine(stop string, d pageData) string {
 	return ""
 }
 
-func guideAskRecording(r *http.Request, stop string) string {
-	d := pageData{
-		B: tour, Refund: pick(r.FormValue("refund"), "wrap", "fixed"),
-		Fn: pick(r.FormValue("fn"), "accept", "next"), Ver: pick(r.FormValue("ver"), "orig", "bug", "miss"),
-	}
-	if d.Fn == "" {
-		d.Fn = "accept"
-	}
-	if d.Ver == "" {
-		d.Ver = "orig"
-	}
+func guideAskRecording(s tourState, stop string) string {
+	d := pageData{B: tour, tourState: s}
 	d.Proof = findProof(d.Fn, d.Ver)
 	switch stop {
 	case "1":

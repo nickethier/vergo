@@ -195,17 +195,25 @@ type bundle struct {
 	Excerpts  []excerpt  `json:"excerpts"`
 }
 
+type tourState struct {
+	Refund  string
+	Stage   string
+	Fn      string
+	Ver     string
+	Res     string
+	Step    int
+	Cert    string
+	Pause   string
+	Acquire string
+	Fence   string
+	Edit    string
+}
+
 type pageData struct {
-	B            bundle
-	Refund       string
-	Stage        string
-	Fn           string
-	Ver          string
-	Res          string
-	Step         int
+	B bundle
+	tourState
 	ShowRecovery bool
 	ShowWAL      bool
-	Cert         string
 	ShowBytes    bool
 	CheckWord    string
 	CheckOK      bool
@@ -231,13 +239,9 @@ type pageData struct {
 	Recovery     []recoveryRow
 	Lease        leaseRun
 	LeaseErr     string
-	Pause        string
-	Acquire      string
-	Fence        string
 	LeaseSource  string
 	KernelSource string
 	MissKernel   string
-	Edit         string
 	GuideOn      bool
 	Guide        guideAnswer
 	HasGuide     bool
@@ -323,33 +327,12 @@ func index(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	d := pageData{
 		B:            tour,
-		Refund:       pick(q.Get("refund"), "wrap", "fixed"),
-		Stage:        pick(q.Get("stage"), "go", "ssa", "lean", "result"),
-		Fn:           pick(q.Get("fn"), "accept", "next"),
-		Ver:          pick(q.Get("ver"), "orig", "bug", "miss"),
-		Res:          pick(q.Get("res"), "orig", "bug"),
+		tourState:    parseTourState(q.Get),
 		ShowRecovery: q.Get("recovery") == "1",
 		ShowWAL:      q.Get("wal") == "1",
-		Cert:         q.Get("cert"),
 		ShowBytes:    q.Get("bytes") == "1",
-		Pause:        pick(q.Get("pause"), "yes", "no"),
-		Acquire:      pick(q.Get("acquire"), "yes", "no"),
-		Fence:        pick(q.Get("fence"), "on", "off"),
-		Edit:         pick(q.Get("edit"), "orig", "miss"),
 		Excerpt:      map[string]excerpt{},
 		CommitShort:  shortCommit(tour.Commit),
-	}
-	if d.Pause == "" {
-		d.Pause = "yes"
-	}
-	if d.Acquire == "" {
-		d.Acquire = "yes"
-	}
-	if d.Fence == "" {
-		d.Fence = "on"
-	}
-	if d.Edit == "" {
-		d.Edit = "orig"
 	}
 	d.LeaseSource = leaseSource
 	d.KernelSource = kernelSource
@@ -363,18 +346,6 @@ func index(w http.ResponseWriter, r *http.Request) {
 	if ans, ok := loadGuideAnswer(q.Get("guide")); ok {
 		d.Guide = ans
 		d.HasGuide = true
-	}
-	if d.Stage == "" {
-		d.Stage = "go"
-	}
-	if d.Fn == "" {
-		d.Fn = "accept"
-	}
-	if d.Ver == "" {
-		d.Ver = "orig"
-	}
-	if d.Res == "" {
-		d.Res = "orig"
 	}
 	for _, ex := range tour.Excerpts {
 		d.Excerpt[ex.ID] = ex
@@ -392,15 +363,6 @@ func index(w http.ResponseWriter, r *http.Request) {
 		d.Trace = tour.Messages.BuggyGo
 	} else {
 		d.Trace = tour.Messages.Original
-	}
-	maxStep := 0
-	if n := len(d.Trace.Steps); n > 0 {
-		maxStep = n - 1
-	}
-	if q.Get("step") == "" {
-		d.Step = clampStep(tour.Messages.FirstDiff, maxStep)
-	} else {
-		d.Step = clampStep(atoi(q.Get("step")), maxStep)
 	}
 	if d.Step < len(d.Trace.Steps) {
 		d.Cur = d.Trace.Steps[d.Step]
@@ -1018,6 +980,65 @@ func findProof(fn, ver string) proofCase {
 		}
 	}
 	return proofCase{}
+}
+
+func parseTourState(get func(string) string) tourState {
+	s := tourState{
+		Refund:  pick(get("refund"), "wrap", "fixed"),
+		Stage:   pick(get("stage"), "go", "ssa", "lean", "result"),
+		Fn:      pick(get("fn"), "accept", "next"),
+		Ver:     pick(get("ver"), "orig", "bug", "miss"),
+		Res:     pick(get("res"), "orig", "bug"),
+		Cert:    knownCert(get("cert")),
+		Pause:   pick(get("pause"), "yes", "no"),
+		Acquire: pick(get("acquire"), "yes", "no"),
+		Fence:   pick(get("fence"), "on", "off"),
+		Edit:    pick(get("edit"), "orig", "miss"),
+	}
+	steps := tour.Messages.Original.Steps
+	if s.Res == "bug" {
+		steps = tour.Messages.BuggyGo.Steps
+	}
+	maxStep := 0
+	if n := len(steps); n > 0 {
+		maxStep = n - 1
+	}
+	if get("step") == "" {
+		s.Step = clampStep(tour.Messages.FirstDiff, maxStep)
+	} else {
+		s.Step = clampStep(atoi(get("step")), maxStep)
+	}
+	return s
+}
+
+func knownCert(v string) string {
+	switch v {
+	case "", "valid", "damaged", "check", "restore":
+		return v
+	}
+	name := strings.TrimPrefix(v, "malformed:")
+	for _, m := range tour.Checker.Malformed {
+		if name == m.Name {
+			return "malformed:" + m.Name
+		}
+	}
+	return ""
+}
+
+func (s tourState) query() url.Values {
+	q := url.Values{}
+	q.Set("refund", s.Refund)
+	q.Set("stage", s.Stage)
+	q.Set("fn", s.Fn)
+	q.Set("ver", s.Ver)
+	q.Set("res", s.Res)
+	q.Set("step", strconv.Itoa(s.Step))
+	q.Set("cert", s.Cert)
+	q.Set("pause", s.Pause)
+	q.Set("acquire", s.Acquire)
+	q.Set("fence", s.Fence)
+	q.Set("edit", s.Edit)
+	return q
 }
 
 func pick(v string, allowed ...string) string {
