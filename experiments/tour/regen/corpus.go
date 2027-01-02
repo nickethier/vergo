@@ -63,7 +63,9 @@ func writeGuideCorpus(root, commit, out string) error {
 		add(stop, "stop "+stop, "#stop-"+stop, text)
 	}
 	add("0", "stop 0 edit", "#stop-0", "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. Stop 3 checks the same Accept edit, which passes go test but fails the proof.")
-	add("4", "stop 4 original Go", "#stop-4", "Go matched the model in all 12 steps. The original Go matched the Quint model on the delayed-write replay.")
+	add("0", "stop 0 fencing", "#stop-0", "Fencing accepts a write when the token is nonzero and greater than or equal to the high token. Equal tokens are accepted.")
+	add("4", "stop 4 original Go", "#stop-4", "On the original Go replay, the delayed write at step 12 is rejected because token 1 is below the high token 2. Fencing accepts a write when the token is greater than or equal to the high token, so equal tokens are accepted. The original Go matched the Quint model on the delayed-write replay.")
+	add("4", "stop 4 buggy Go", "#stop-4", "On the buggy Go replay, Accept returns true for every token, so the delayed write at step 12 is accepted even though token 1 is below the high token 2.")
 	add("6", "stop 6 install", "#stop-6", "go install github.com/nickethier/vergo/cmd/vergo@latest installs v0.5.0. v0.5.0 has no prove command and no --contracts flag. Native prove needs a clone of the pinned commit and go build.")
 	add("1", "stop 1 refund versions", "#stop-1", "Stop 1 has two refund versions. The wrapping return is the buggy version. Its counterexample is paid=1, refunded=1, amount=18446744073709551615. The fixed return is a different version. Both versions print the same go test output. The fixed return has no counterexample on this page. The recorded vergo verify result for the fixed return is proved.")
 	bundle, err := os.ReadFile(filepath.Join(out, "bundle.json"))

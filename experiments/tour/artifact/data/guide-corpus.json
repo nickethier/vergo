@@ -1,6 +1,6 @@
 {
   "commit": "d1caf0091a11dda349a89ec8eedfdfc928aab7af",
-  "hash": "72830d42b134c70cf75b965779e9b2aa7150b28ba85620db4f8bf9462207cc4b",
+  "hash": "d3049b45675088e2b1143c8e43abe4718df8fe0b98805976babe0f97d4a91c58",
   "sources": [
     {
       "path": "README.md",
@@ -245,11 +245,25 @@
       "text": "The Accept edit can be switched on in stop 0. It changes nothing in these schedules because the schedule never issues token 4. The edit rejects the valid pair token 4 and high 4. Stop 3 checks the same Accept edit, which passes go test but fails the proof."
     },
     {
+      "id": "0-fence",
+      "stop": "0",
+      "title": "stop 0 fencing",
+      "url": "#stop-0",
+      "text": "Fencing accepts a write when the token is nonzero and greater than or equal to the high token. Equal tokens are accepted."
+    },
+    {
       "id": "4-31",
       "stop": "4",
       "title": "stop 4 original Go",
       "url": "#stop-4",
-      "text": "Go matched the model in all 12 steps. The original Go matched the Quint model on the delayed-write replay."
+      "text": "On the original Go replay, the delayed write at step 12 is rejected because token 1 is below the high token 2. Fencing accepts a write when the token is greater than or equal to the high token, so equal tokens are accepted. The original Go matched the Quint model on the delayed-write replay."
+    },
+    {
+      "id": "4-bug",
+      "stop": "4",
+      "title": "stop 4 buggy Go",
+      "url": "#stop-4",
+      "text": "On the buggy Go replay, Accept returns true for every token, so the delayed write at step 12 is accepted even though token 1 is below the high token 2."
     },
     {
       "id": "6-32",

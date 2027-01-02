@@ -32,10 +32,10 @@ import (
 const guideDeployed = true
 
 // guideModel forces one model id. Empty means choose from the allowed list.
-const guideModel = "openai/gpt-oss-20b"
+const guideModel = "anthropic/claude-haiku-5.5"
 
 const (
-	guidePromptVersion = "g11"
+	guidePromptVersion = "g12"
 	guideFilterVersion = "g5"
 	guideSaveBlocked   = false
 	guideQuestionCap   = 300
@@ -373,14 +373,29 @@ func normalizeQuestion(q string) string {
 	return strings.Join(strings.Fields(strings.ToLower(q)), " ")
 }
 
-// visitorID uses the connection address. Miren documents X-Forwarded-For for
-// its own ingress logs, and does not document a client-address header that the
-// app should trust. A visitor can set X-Forwarded-For, so the rate limiter
-// ignores it.
+// visitorID identifies the visitor for the hourly limit.
+// On Miren the connection address is the platform proxy, observed as 127.0.0.1.
+// Fly-Client-IP and X-Forwarded-For carried the real client in that setup, and
+// a test request showed the platform discarding client-supplied values. That
+// behavior is observed, not documented. The headers are trusted only when
+// RemoteAddr is loopback. Otherwise the connection address is used.
 func visitorID(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || host == "" {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return host
+	}
+	if fly := net.ParseIP(strings.TrimSpace(r.Header.Get("Fly-Client-IP"))); fly != nil {
+		return fly.String()
+	}
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		parts := strings.Split(fwd, ",")
+		if hop := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); hop != nil {
+			return hop.String()
+		}
 	}
 	return host
 }
@@ -790,12 +805,21 @@ func guideVisibleSelection(s tourState) string {
 	}, "\n")
 }
 
+func stripGuideMarkers(q string) string {
+	for {
+		next := regexp.MustCompile(`<{3,}|>{3,}`).ReplaceAllString(q, "")
+		if next == q {
+			return q
+		}
+		q = next
+	}
+}
+
 func guideQuestion(r *http.Request) string {
 	_ = r.ParseForm()
 	for _, q := range r.Form["q"] {
 		q = strings.TrimSpace(q)
-		q = strings.ReplaceAll(q, "<<<QUESTION", "")
-		q = strings.ReplaceAll(q, "QUESTION>>>", "")
+		q = stripGuideMarkers(q)
 		q = strings.TrimSpace(q)
 		if q != "" {
 			return q
