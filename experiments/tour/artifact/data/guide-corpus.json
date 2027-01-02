@@ -1,6 +1,6 @@
 {
   "commit": "d1caf0091a11dda349a89ec8eedfdfc928aab7af",
-  "hash": "d3049b45675088e2b1143c8e43abe4718df8fe0b98805976babe0f97d4a91c58",
+  "hash": "48babeaed19613e351f6373c9ed74349e4f54e9ab0b424a492b9f52eaebb38e1",
   "sources": [
     {
       "path": "README.md",
@@ -264,6 +264,13 @@
       "title": "stop 4 buggy Go",
       "url": "#stop-4",
       "text": "On the buggy Go replay, Accept returns true for every token, so the delayed write at step 12 is accepted even though token 1 is below the high token 2."
+    },
+    {
+      "id": "5-native-prove",
+      "stop": "5",
+      "title": "stop 5 native prove",
+      "url": "#stop-5",
+      "text": "The page shows the vergo prove -policy native command and its recorded output, and the page's live checker does not run it."
     },
     {
       "id": "6-32",

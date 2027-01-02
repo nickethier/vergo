@@ -35,7 +35,7 @@ const guideDeployed = true
 const guideModel = "anthropic/claude-haiku-5.5"
 
 const (
-	guidePromptVersion = "g12"
+	guidePromptVersion = "g14"
 	guideFilterVersion = "g5"
 	guideSaveBlocked   = false
 	guideQuestionCap   = 300

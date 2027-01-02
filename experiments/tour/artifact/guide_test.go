@@ -835,11 +835,6 @@ func TestStaticExplanationsCoverPageCases(t *testing.T) {
 	}
 	for key := range guideExplanations {
 		if seen[key] == 0 {
-			// Next proof and lean cases are reviewable even when the page
-			// does not render that button.
-			if strings.HasPrefix(key, "stop3-proof|fn=next") || key == "stop3-lean|fn=next" || strings.HasPrefix(key, "stop3-proof|fn=accept|ver=orig") {
-				continue
-			}
 			t.Fatalf("explanation %s is not a page case", key)
 		}
 	}
