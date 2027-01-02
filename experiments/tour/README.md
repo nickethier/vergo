@@ -37,7 +37,7 @@ A replay `step` below 0 is shown as step 0. A `step` past the last recorded step
 
 The tour guide is AI. It may be wrong, and each answer is labeled that way.
 
-The guide model is `anthropic/claude-haiku-5.5`.
+The guide model is `anthropic/claude-haiku-5.5`. Only the question answers use a model. The Explain buttons show static, reviewed text.
 
 The hourly limit uses `Fly-Client-IP` when the connection address is loopback, then the rightmost `X-Forwarded-For` entry, then the connection address. Those headers are ignored when the connection address is not loopback. This relies on observed, undocumented Miren behavior: the app sees the platform proxy as `127.0.0.1`, and the platform supplied the client address in those headers.
 
@@ -45,7 +45,7 @@ Answers are grounded in the tour corpus. Before an answer is shown, it must pass
 
 The eval bar is now 3 consecutive runs. The numbers for that bar are not set yet.
 
-The filter still refuses some safe answers. Prose such as "vergo does" and "vergo uses" can be read as a command. A denial that puts `prove` in backticks can also be refused. Those refusals hide the answer. They do not show the refused text.
+The filter still refuses some safe answers. Prose such as "vergo does" and "vergo uses" can be read as a command. Those refusals hide the answer. They do not show the refused text.
 
 ## What is live
 

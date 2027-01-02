@@ -604,7 +604,7 @@ func guideExplain(id string, d pageData) template.HTML {
 	b.WriteString(guideStateFields(state))
 	b.WriteString(`<button class="btn secondary" type="submit">Explain this output</button></form>`)
 	if d.HasGuide && d.Guide.Kind == id {
-		b.WriteString(`<div class="guide"><p class="guide-label">` + html.EscapeString(guideLabelFor(d.Guide.Model)) + `</p>`)
+		b.WriteString(`<div class="guide"><p class="guide-label">Explanation</p>`)
 		b.WriteString(`<pre class="prose">` + html.EscapeString(d.Guide.Output) + `</pre>`)
 		if sum := guideSummaryFromOutput(d.Guide.Output); sum != "" {
 			b.WriteString(`<p class="guide-summary">` + html.EscapeString(sum) + `</p>`)
@@ -729,53 +729,12 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state.Stop = stop
-	answer := "The guide could not answer just now."
-	model := ""
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-	picked, err := pickGuideModel(ctx)
-	cancel()
-	if err == nil && picked != "" {
-		model = picked
-		guideChosenModel = picked
-		key := guideCacheKey(output, "explain", id, guideVisibleSelection(state), guideData.Hash, guidePromptVersion, guideFilterVersion, picked)
-		if cached, cachedModel, hit := cachedGuide(key); hit {
-			answer = cached
-			if cachedModel != "" {
-				model = cachedModel
-				guideChosenModel = cachedModel
-			}
-		} else if allowed, msg := guideAllow(visitorID(r)); !allowed {
-			answer = msg
-		} else {
-			keepGuideAwake()
-			chunks := retrieveGuide(output, stop, 4)
-			question := "Explain only the recorded output shown below. Do not describe anything that is not in it."
-			if id == "stop1-gotest" && d.Refund == "fixed" {
-				question += " This output is the fixed return. The wrapping return is a different version."
-			} else if id == "stop1-gotest" {
-				question += " This output is the wrapping return. The fixed return is a different version."
-			}
-			prompt := assembleGuidePrompt(question, state.Stop, chunks, output)
-			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-			text, err := callGuideModel(ctx, prompt)
-			cancel()
-			if err != nil || strings.TrimSpace(text) == "" {
-				log.Printf("guide model error status=explain")
-			} else if tok, ok := groundedToken(text, state.Stop, output); !ok || guideCountMismatch(text, output) || verdictConflict(text) {
-				answer = guideRefusal + " [stop " + state.Stop + "]"
-				saveBlockedGuide(picked, text)
-				if !ok {
-					log.Printf("guide refused ungrounded=1 token=%q", tok)
-				} else {
-					log.Printf("guide refused ungrounded=1")
-				}
-			} else {
-				answer = guideShownAnswer(text)
-				storeGuide(key, answer, picked)
-			}
-		}
+	answer, found := staticExplanation(id, state)
+	if !found {
+		http.Redirect(w, r, "/#stop-"+state.Stop, http.StatusSeeOther)
+		return
 	}
-	saved := saveGuideAnswer(state.Stop, renderGuideHTML(answer), output, id, model)
+	saved := saveGuideAnswer(state.Stop, renderGuideHTML(answer), output, id, "")
 	http.Redirect(w, r, guideReturn(r, saved, "explain-"+id), http.StatusSeeOther)
 }
 
@@ -1332,7 +1291,7 @@ func guideAllowedEntities() map[string]bool {
 }
 
 func guideDeniesLatestProve(low string) bool {
-	for _, phrase := range []string{"no prove", "has no prove", "without a prove", "does not include", "not include the prove"} {
+	for _, phrase := range []string{"no prove", "has no prove", "without a prove", "does not include", "not include the prove", "lacks", "doesn't have", "does not have", "isn't in", "is not in", "has no"} {
 		if strings.Contains(low, phrase) {
 			return true
 		}
