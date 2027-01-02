@@ -102,8 +102,14 @@ func (u *copyUnit) anyOrderBefore(x *ast.RangeStmt, sorted []types.Object) []ast
 	if out := c.copiesAll(); out != nil || !own && !u.c.more.orders {
 		return out // See map_range.go for the other loops over a parameter.
 	}
+	return u.byKeys(x, x.X, func() *ast.BlockStmt { return u.body(x.Body) })
+}
+
+// byKeys visits each key of from once. The caller checks that the order
+// makes no difference and that no iteration changes the source map.
+func (u *copyUnit) byKeys(x *ast.RangeStmt, fromExpr ast.Expr, body func() *ast.BlockStmt) []ast.Stmt {
 	info, pos := u.src.info, x.Pos()
-	from := u.expr(x.X)
+	from := u.expr(fromExpr)
 	t := u.typ(info.TypeOf(x.X), pos)
 	m := types.NewVar(pos, u.pkg.pkg, "entries", t)
 	before := append(u.take(), &ast.AssignStmt{Lhs: []ast.Expr{u.c.definition(m)}, TokPos: pos, Tok: token.DEFINE, Rhs: []ast.Expr{from}})
@@ -126,7 +132,7 @@ func (u *copyUnit) anyOrderBefore(x *ast.RangeStmt, sorted []types.Object) []ast
 		u.c.info.Types[read] = types.TypeAndValue{Type: v.Type()}
 		first = []ast.Stmt{&ast.AssignStmt{Lhs: []ast.Expr{u.c.definition(v)}, TokPos: pos, Tok: token.DEFINE, Rhs: []ast.Expr{read}}}
 	}
-	u.inner(true, func() { out.Body = u.body(x.Body) })
+	u.inner(true, func() { out.Body = body() })
 	out.Body.List = append(first, out.Body.List...)
 	return []ast.Stmt{&ast.BlockStmt{Lbrace: pos, List: append(before, out), Rbrace: x.End()}}
 }
