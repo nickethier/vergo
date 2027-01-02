@@ -81,6 +81,9 @@ func TestSteadyAnswers(t *testing.T) {
 		if err := core.Validate(p); err != nil {
 			t.Errorf("%s: %v", rule.Name, err)
 		}
+		if err := core.OnlyForRules([]*core.Program{p}); err == nil || !strings.Contains(err.Error(), "netip.ParseAddr with Addr.Is4") {
+			t.Errorf("%s: a Lean contract gives %v", rule.Name, err)
+		}
 		if _, _, err := core.RenderWithInterface(p, "auto"); err != nil {
 			t.Errorf("%s: %v", rule.Name, err)
 			continue

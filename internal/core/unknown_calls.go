@@ -1134,6 +1134,7 @@ func OnlyForRules(roots []*Program) error {
 	for _, p := range roots {
 		if calls := p.UnknownCalls(); len(calls) != 0 {
 			names, _, _ := calledNames(calls)
+			names = append(names, steadyNames(calls)...)
 			names = append(names, slices.DeleteFunc(calls, func(c string) bool { return !isRandom(c) })...)
 			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(names, ", "))
 		}
