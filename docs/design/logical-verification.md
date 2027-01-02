@@ -461,3 +461,55 @@ Run `VERGO_N8=1 go test -count=1 -v -run '^TestSessionEdits$' ./internal/increme
 | Unchanged after edit | 581 | 4153 | Yes | 1 |
 
 All paired verdicts and provenance matched. Changing the helper left one rule unresolved. Go process allocation deltas were about 60–61 MB on hits and 730–732 MB on misses and clean runs. Those figures exclude subprocesses and do not measure resident memory.
+
+### Shared proof paths and promotion criteria
+
+The native and modular pilots share the typed program, [logical builder](../../internal/condition/lower.go), canonical claims and [artifact checks](../../internal/incremental/verify.go). The following paths still make independent choices. Keep the acceptance conditions visible when sharing more code.
+
+| Boundary | Current behavior | Consolidation and regression check |
+|---|---|---|
+| Argument lowering | `scalarSort` resolves signedness and target width. [Modular frames](../../internal/condition/implementation.go) allocate inputs through a separate switch limited to bool, uint8 and uint64. | Use one representation mapping behind the explicit contract allowlist. Exercise signed high bits, 386 and amd64 widths and rejection of unsupported contracts. |
+| Closure traversal | `checkPlan` follows dependencies from selected roots. [checkModular](../../internal/incremental/modular.go) walks all entries in dependency order. [auditEntries](../../internal/modaudit/audit_modular.go) does a third walk with a separate Lean adapter and per-claim deadlines. | Share canonical lookup, deduplication and origin retention. Preserve the requested root set, total versus per-claim deadlines and policy. Test missing dependencies, duplicate origins and forged cache entries. |
+| Source freshness | [Scalar sessions](../../internal/incremental/session.go) compare graph snapshots before and after checking. Modular cache reuse requires a regenerated plan and binding. [CLI summaries](../../internal/modaudit/summary.go) validate the current plan before auditing local claims and bridges. | Require a stable source snapshot across discovery, checking and publication. Exercise edits that add a caller without changing a declaration. A transient edit restored between snapshots is outside the present guarantee. |
+
+Promotion would require all of the following for an explicitly named subset.
+
+1. Bind each supported source construct to a reviewed translation and audit the assumptions. Compare Go, the executable model and checked claims on positive and deliberately false cases. Include aliasing, panics and target widths. Any newly accepted false claim stops promotion.
+2. Require complete evidence for the selected policy. In particular, exercise replay rejection for unsupported bit-vector formats and independent Lean checking for both mode. Reject conflicts, missing roots, stale builds and malformed artifacts. Test fresh and reused paths after a timeout.
+3. For contracts require witnessed domains, a complete selection with explicit exported boundaries, and coverage of each reached requirement and unsafe operation claimed by the result. Review the connection between each summary bridge, the callee implementation and the caller substitution. Keep the [loop and storage models](../modular-contracts.md#loop-and-storage-models) separate until source correspondence and frame preservation are checked.
+4. Define and test production receipt issuance, freshness and revocation for that subset. Require agreement on the pinned regression corpus with no lost proofs or hidden assumptions before changing defaults. No experimental record can currently be imported as a production receipt.
+
+### Cross-engine coverage
+
+The following observations use the source at [#483](https://github.com/nickethier/vergo/pull/483) with the comparison protocol in [testing and CI](../testing-and-ci.md#comparing-verification-changes). One shared Linux amd64 host ran Go 1.26.12 and Lean 4.22.0 with `GOMAXPROCS=3` and `GOFLAGS=-buildvcs=false`. Timings include contention and use an existing Go build cache. These are diagnostic samples. They do not estimate cold installation cost or justify a speedup claim.
+
+| Native inventory | Ready | Lowered | Checked | Unknown | Model witness | Blocked |
+|---|---:|---:|---:|---:|---:|---:|
+| Shop | 661 | 10 | 7 | 2 | 1 | 651 |
+| Scalar controls | 6 | 6 | 5 | 0 | 1 | 0 |
+
+Run `go run ./internal/proofbench/inventory`. Each lowered goal has a one-second engine budget. Shop discovery took 157.0 s, the sum of goal preparation times was 4.49 s, native engine calls took 148 ms and independent certificate rechecks took 4.54 ms. The two unknowns hit resource limits in RuleShelfSlotsDiffer and RuleChecksumSeesByte. An independent temporary Go test confirmed the witness `!RuleRangeKeepsOrder(0, 1)`. [RangeOrder](../../testdata/rules/shop/ranges.go) normalizes that direction to zero. Inventory alone does not confirm a source violation.
+
+The [scalar admission check](../../internal/condition/plan.go) accounts for 638 blocks. This category combines failure of the total scalar predicate with the presence of model assumptions. The other blocks comprise five operations, four inputs, three checks and one signature. Split those 638 by effect and assumption before prioritizing new translations. More proof search cannot reach them.
+
+Run `VERGO_L8=1 go test -count=1 -v ./internal/proofbench/service` for the separate structured controls. All 234 Go observations matched the reviewed Lean models. State, Withdraw, Sum and Contains contributed 9, 81, 24 and 120 observations respectively. Only RuleClosedNotEditable also checked through scalar inventory. Do not add these four models to the scalar total. The comparison uses reviewed source snapshots, frame checks and induction schemas, without establishing an automatic source lowering for the other three.
+
+The five true scalar controls can be checked as a single batch with the following command. Run each policy in a fresh process and preserve timeouts. The budget applies to the whole plan.
+
+```sh
+go build -o /tmp/vergo ./cmd/vergo
+for policy in native lean both replay; do
+    /tmp/vergo prove --json -policy "$policy" \
+        -run '^Rule(Inverse|Max|Guarded|Inverse64|Flip)$' ./internal/proofbench/testdata/scalar
+done
+```
+
+With the default two-minute budget and no artifact directory, native checked all five in 11.95 s, independent Lean in 46.67 s and Lean replay of the native proofs in 89.68 s. The combined policy reached its deadline at RuleInverse after 120.83 s of process wall time. A second attempt with GOMAXPROCS=2 ended after 120.18 s with a killed worker build. Neither run supplied combined-policy evidence. Repeat under controlled load to isolate worker startup from proof search.
+
+Production `vergo verify ./internal/proofbench/testdata/scalar --json` with a fresh VERGO_HOME proved all five true rules and found the broken RuleOverflow in 188.86 s overall. Its budget is per rule and the run includes input sampling, so the elapsed time is not directly comparable with the five-rule batches. On this trusted fixture, `vergo prove --json -policy native -confirm-go -run '^RuleOverflow$' ./internal/proofbench/testdata/scalar` reproduced the violation at (255, 1) in Go. Both negative-control commands exited unsuccessfully as expected.
+
+For N8 the [session edit test](../../internal/incremental/session_test.go) checked six edits against fresh analysis. The unchanged selection reused its plan and rechecked two artifacts in 1.68 s, versus 19.28 s for a clean call. Editing an imported helper regenerated the plan, reused one artifact and left one rule unresolved in both paths.
+
+The [modular edit comparison](../modular-contracts.md#incremental-evidence-and-production-review) exercised seven paired inputs under the Lean policy. Warm unchanged verification took 1.52 s without the cache and 0.92 s with it. An unrelated edit took 0.99 s and 1.04 s respectively. Both hits rechecked four candidates. Target, declaration style, callee and predicate changes all missed. The latter two remained unresolved in both paths. A forged caller artifact failed validation.
+
+For `verify --contracts --safety ./internal/condition/testdata/divsafe`, both operation checks verified in 21.31 s. Implementation and caller status stayed unchecked. The [quota summary command](../modular-contracts.md#using-the-pilot) generated six local claims and four bridges. A killed worker build left both implementation and callers unproved after 108.08 s. Generating the bridges alone earns no credit.

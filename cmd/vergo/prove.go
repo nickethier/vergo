@@ -348,8 +348,13 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		return
 	}
 	var spent time.Duration
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], ruleRestrictions{strings: needsShortStrings(p, interfaces.Functions[0])}, &spent)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], initialRestrictions(p, interfaces.Functions[0]), &spent)
 	r.Seconds = spent.Round(10 * time.Millisecond).Seconds()
+}
+
+// Setup and verification must plan the same initial proof.
+func initialRestrictions(p *core.Program, root core.RenderInterface) ruleRestrictions {
+	return ruleRestrictions{strings: needsShortStrings(p, root)}
 }
 
 // detailedProof returns the proof that follows the quick one, and the libraries

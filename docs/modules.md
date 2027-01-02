@@ -314,6 +314,8 @@ func readSize(r io.Reader) (uint32, error) {
 | A method that appends to a slice in its struct | Yes |
 | `binary.Write`, `bufio.Reader` | No |
 
+When helpers share a `*bytes.Reader`, check the remaining length as well as the decoded value. For example, after a tag byte and a two-byte big-endian field, a four-byte message should have one byte left. A short field can consume the rest of the message even when `binary.Read` leaves its destination unchanged. In contrast, `io.ReadFull` writes the available prefix into the destination on a short read.
+
 A reader of bytes in memory is a `*bytes.Reader`, a `*strings.Reader`, an `*io.LimitedReader` of one, or a struct of yours whose `Read` method only calls one of these.
 
 - The rule has to call a function that takes the bytes, such as `Parse(data []byte)`. Vergo does not know the reader of `readSize` on its own.
@@ -570,6 +572,8 @@ func RuleSettingIntKept(n, fallback int64) bool { return SettingInt(n, fallback)
 ```
 
 The same works for a struct field that holds one of several types, as protobuf generates for a `oneof`, and for a field such as `r io.Reader` that the function only stores or compares with nil.
+
+A helper can call a known implementation with a request struct passed by value, even if some fields point to data. For example, `func use(s Service, r Request) uint8 { return s.Value(r) }` can forward a request with a `*uint8` field. The read-only pointer model preserves nil checks and reads through shared pointers. This case requires a known receiver on each path. A method that stores the request in a global or writes through the pointer cannot use this model.
 
 In Lean the interface is a structure with a field `Kind` and a field for each type that the code mentions. `Kind` is 0 for nil and n for the nth type. Any other `Kind` is a value of a type that the code does not mention, so a proof covers callers that pass one. The report explains the structure.
 

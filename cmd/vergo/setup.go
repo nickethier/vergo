@@ -106,6 +106,9 @@ type setupLibrary struct {
 	Status string `json:"status"`
 	Path   string `json:"path"`
 
+	Modules []string `json:"modules"`
+	BuildNS int64    `json:"build_ns,omitempty"`
+
 	parts libraries
 }
 
@@ -305,6 +308,11 @@ func planLibrary(l *setupLean) *setupLibrary {
 		return nil
 	}
 	out := &setupLibrary{Status: "planned", Path: dir, parts: parts}
+	for _, part := range parts.all() {
+		out.Modules = append(out.Modules, part.name)
+	}
+	slices.Sort(out.Modules)
+	out.Modules = slices.Compact(out.Modules)
 	if l.Status == "present" && parts.kept() {
 		out.Status = "present"
 	}
@@ -326,7 +334,9 @@ func (l *setupLibrary) build() error {
 	}
 	done := make(chan error)
 	go func() {
+		start := time.Now()
 		_, err := l.parts.compile(ctx)
+		l.BuildNS = time.Since(start).Nanoseconds()
 		done <- err
 	}()
 	tick := time.NewTicker(time.Second)
@@ -669,7 +679,7 @@ func (r *setupReport) plan() string {
 		}
 	}
 	if l := r.Library; l != nil && l.Status == "planned" {
-		fmt.Fprint(&out, "\n  Build Vergo's proof library with Lean, so that the first proof does not have to\n")
+		fmt.Fprint(&out, "\n  Build Vergo's proof library for common loops and the rules found here\n")
 		fmt.Fprintf(&out, "    Into      %s (about 70 MB)\n", l.Path)
 		fmt.Fprint(&out, "    This takes a minute or two.\n")
 	}
@@ -736,11 +746,15 @@ func (r *setupReport) doneLines() string {
 	if l := r.Library; l != nil {
 		switch l.Status {
 		case "built":
-			out += "Built the proof library in " + l.Path + "\n"
+			out += fmt.Sprintf("Built the proof library in %s (%s)\n", l.Path, time.Duration(l.BuildNS).Round(time.Millisecond))
 		case "missing":
 			out += "The proof library is not built yet. To build it now instead of with the first proof, run vergo setup -yes.\n"
 		case "failed":
 			out += "Did not build the proof library. vergo verify will try again when a rule needs it.\n"
+		}
+		if l.Status == "built" || l.Status == "present" {
+			out += "Prepared modules: " + strings.Join(l.Modules, ", ") + "\n"
+			out += "Other proof variants build on demand. To warm the cache in CI, run vergo setup -yes -guide=false inside the module after adding rules.\n"
 		}
 	}
 	if r.Quint != nil {

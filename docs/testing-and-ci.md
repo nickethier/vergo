@@ -46,6 +46,27 @@ To handle one:
 - **Never skip or weaken a test to get a green run.** An unstable test keeps its issue until it is stable.
 - **An open issue blocks a release.** The [release workflow](releasing.md) checks for them.
 
+## Comparing verification changes
+
+### Calls with shared state
+
+Reuse the existing typed lowering, frame bindings and effect checks. Resolve a concrete callee on each reachable path before using its effects. Keep pointer identity distinct from a snapshot of its contents, including through copies and helper calls. A typed nil inside an interface is distinct from a nil interface. Preserve the order of reads, writes, errors and panics.
+
+| Case | Required observation | Negative control |
+|---|---|---|
+| Reader shared by helpers | Return values, cursor, unread eligibility and destination bytes after each call, including short reads and EOF | A false claim about bytes consumed |
+| Request with pointer fields | Dynamic target, nil behavior and values visible through aliases before and after the call | An implementation that writes through an alias or retains the pointer |
+
+Unresolved targets, aliasing or escapes must block any optimization that depends on their absence. Use ordinary validated IR and existing assumption reporting. Compare native Go with the model and challenge each proof with a deliberately false variant. Distinguish a concrete counterexample from a refusal to translate or a timeout.
+
+### Timing and evidence
+
+Record the revision, Go and Lean versions, target, workload, policy, cache state, trial and budget with each result. Separate empty-cache setup, first verification and unchanged warm verification. Repeat default-budget and explicit retry runs on matching inputs. Include a false control for each workload.
+
+Use elapsed wall time in nanoseconds for machine-readable measurements. Report library compilation separately from proof time. Label overlapping intervals and leave unavailable phases absent. Never infer tactic time by subtracting import or process startup from a total. Use the existing proofbench results where applicable. Keep cold and warm outcomes, assumptions and audited evidence comparable before claiming a speedup.
+
+Inventory native lowering, checked derivations, witnesses, unresolved and unsupported cases separately. For modular checks distinguish caller coverage, implementation, safety and imported guarantees. A cached candidate must pass the current checker again. Neither experiment supplies a production verification receipt.
+
 ## Supported Go Releases
 
 Vergo supports the **two latest major Go releases** (`N-1` and `N`), currently **Go 1.26.12** and **Go 1.27.5**.
