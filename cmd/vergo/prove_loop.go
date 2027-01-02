@@ -51,6 +51,14 @@ var ruleNoSort string
 // a string return, runeModule how Go decodes a character, and sortModule what
 // rules say about sorted slices.
 var (
+	// Different loop variants import the same compiled parts. Share their
+	// build locks too, including when setup prepares several variants.
+	foldModule   = newLibrary("RuleFold", &ruleFold, textModule)
+	noFoldModule = newLibrary("RuleFold", &ruleNoFold, arithmeticModule)
+	trimModule   = newLibrary("RuleTrim", &ruleTrim, runeModule)
+	noTrimModule = newLibrary("RuleTrim", &ruleNoTrim, arithmeticModule)
+	noSortModule = newLibrary("RuleSort", &ruleNoSort, arithmeticModule)
+
 	textModule  = newLibrary("RuleText", &ruleText, arithmeticModule)
 	splitModule = newLibrary("RuleSplit", &ruleSplit, arithmeticModule)
 	runeModule  = newLibrary("RuleRune", &ruleRune, textModule)
@@ -70,15 +78,15 @@ func (n loopNeeds) module() *proofLibrary {
 	if m, ok := loopModules.Load(n); ok {
 		return m.(*proofLibrary)
 	}
-	fold := newLibrary("RuleFold", &ruleNoFold, arithmeticModule)
+	fold := noFoldModule
 	if n.fold {
-		fold = newLibrary("RuleFold", &ruleFold, textModule)
+		fold = foldModule
 	}
-	trim := newLibrary("RuleTrim", &ruleNoTrim, arithmeticModule)
+	trim := noTrimModule
 	if n.trim {
-		trim = newLibrary("RuleTrim", &ruleTrim, runeModule)
+		trim = trimModule
 	}
-	sorts := newLibrary("RuleSort", &ruleNoSort, arithmeticModule)
+	sorts := noSortModule
 	if n.sort {
 		sorts = sortModule
 	}

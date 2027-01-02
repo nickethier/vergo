@@ -112,7 +112,7 @@ func (p *ruleProgress) tick(now time.Time) {
 
 // libraryNote explains the longest wait of all, which otherwise looks as if
 // Vergo hangs.
-const libraryNote = "Building Vergo's proof library. This happens once for each version of Vergo, and takes a minute or two. It does not count towards the time limit of a rule."
+const libraryNote = "Building Vergo's proof library. New parts can take several minutes. To prebuild every part, run vergo setup -yes -all-libraries. It does not count towards the time limit of a rule."
 
 func (p *ruleProgress) status(now time.Time) string {
 	seconds := func(since time.Time) string { return shortDuration(now.Sub(since).Round(time.Second)) }

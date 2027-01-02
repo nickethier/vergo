@@ -16,10 +16,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/lean"
 	"github.com/nickethier/vergo/internal/testutil"
 	"github.com/nickethier/vergo/skills"
@@ -99,7 +101,7 @@ func setupFixture(t *testing.T, input string) (messages *bytes.Buffer, downloads
 func noLibrary(t *testing.T) {
 	old := setupLibraries
 	t.Cleanup(func() { setupLibraries = old })
-	setupLibraries = func() libraries { return nil }
+	setupLibraries = func(bool) libraries { return nil }
 }
 
 func writeSetupFile(t *testing.T, name, text string) {
@@ -416,12 +418,12 @@ func TestSetupBuildsLibrary(t *testing.T) {
 		base := generatedLibrary("Base", func() string { return source })
 		top = generatedLibrary("Top", func() string { return "import Base\ntheorem two : 1 = 1 := one\n" }, base)
 	}
-	setupLibraries = func() libraries { return libraries{top} }
+	setupLibraries = func(bool) libraries { return libraries{top} }
 	messages := new(bytes.Buffer)
 	old := setupStderr
 	t.Cleanup(func() { setupStderr = old })
 	setupStderr = messages
-	setup := func(want string, args ...string) {
+	setup := func(t *testing.T, want string, args ...string) {
 		t.Helper()
 		fresh()
 		messages.Reset()
@@ -442,16 +444,83 @@ func TestSetupBuildsLibrary(t *testing.T) {
 		if got != want {
 			t.Errorf("library %q, want %q\n%s", got, want, messages)
 		}
+		if want == "built" && (report.Library.Elapsed <= 0 || !slices.Equal(report.Library.Misses, []string{"Base", "Top"})) {
+			t.Errorf("cold build: %+v", report.Library)
+		}
+		if want == "present" && (report.Library.Elapsed != 0 || len(report.Library.Misses) != 0) {
+			t.Errorf("warm build: %+v", report.Library)
+		}
 		if asked := strings.Contains(messages.String(), "Build Vergo's proof library"); asked != (want == "built" || want == "failed") {
 			t.Errorf("the plan names the library: %v\n%s", asked, messages)
 		}
 	}
-	setup("", "-library=false")
-	setup("missing")
-	setup("built", "-yes")
-	setup("present")
+	setup(t, "", "-library=false")
+	setup(t, "missing")
+	setup(t, "built", "-yes")
+	setup(t, "present", "-all-libraries")
+	// Exercise the same demand loader that verify calls, with fresh graphs
+	// so that only on-disk reuse can satisfy the second verification.
+	verify := func(want ...string) {
+		t.Helper()
+		fresh()
+		extra := generatedLibrary("Extra", func() string { return "import Base\ntheorem three : 1 = 1 := one\n" }, top.imports[0])
+		build := libraryProgress.measure()
+		c, err := (libraries{top, extra}).compile(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := build(); !slices.Equal(got.Misses, want) || (got.Elapsed > 0) != (len(want) > 0) {
+			t.Fatalf("library build %+v, want %v", got, want)
+		}
+		if _, err := check.Compile(check.Module{Name: "Use", Source: "import Top\nimport Extra\nexample : 1 = 1 := three\n"}, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verify("Extra")
+	verify()
+	t.Run("other Lean build", func(t *testing.T) {
+		// Change just the build identity within the pinned Lean release.
+		// Still compile and check every module with the real Lean binary.
+		exe, err := exec.LookPath("lean")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		t.Setenv("ORIGINAL_LEAN", exe)
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		script := `#!/bin/sh
+if [ "$1" = "--version" ]; then
+	echo 'Lean (version ` + lean.Version + `, different build)'
+	exit 0
+fi
+exec "$ORIGINAL_LEAN" "$@"
+`
+		if err := os.WriteFile(filepath.Join(dir, "lean"), []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+		setup(t, "built", "-yes", "-all-libraries")
+		setup(t, "present")
+	})
+	setup(t, "present")
 	source = "theorem one : 1 = 1 := by rfl\n"
-	setup("built", "-yes") // another version of Vergo
+	setup(t, "built", "-yes") // another version of Vergo
 	source = "theorem one : 1 = 2 := rfl\n"
-	setup("failed", "-yes")
+	setup(t, "failed", "-yes")
+	fresh()
+	moduleJSON(t, "setup_failed", "setup", "-yes", "-guide=false", "-all-libraries")
+}
+
+func TestSetupAllLibraries(t *testing.T) {
+	for _, flag := range []string{"-lean=false", "-library=false"} {
+		moduleJSON(t, "invalid_arguments", "setup", "-all-libraries", flag)
+	}
+	l := &setupLibrary{Status: "present", Parts: 9}
+	r := setupReport{Library: l}
+	if s := r.doneLines(); !strings.Contains(s, "on demand") || !strings.Contains(s, "-all-libraries") {
+		t.Fatal(s)
+	}
+	l.Full = true
+	if s := r.doneLines(); !strings.Contains(s, "All 9") || strings.Contains(s, "on demand") {
+		t.Fatal(s)
+	}
 }
