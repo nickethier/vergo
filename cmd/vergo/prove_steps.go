@@ -59,7 +59,11 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
 		if readsMessages(model) {
 			steps += "    | run_past_loops [" + strings.Join(values, ", ") + "]\n"
 		}
-		proof = strings.Replace(proof, "\n  first\n", "\n  first\n"+steps, 1)
+		if strings.Contains(proof, twinAttempt) {
+			proof = strings.Replace(proof, twinAttempt, twinAttempt+steps, 1)
+		} else {
+			proof = strings.Replace(proof, "\n  first\n", "\n  first\n"+steps, 1)
+		}
 	} else {
 		names := unfolding.FindStringSubmatch(proof)
 		if names == nil {

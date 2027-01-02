@@ -105,7 +105,7 @@ func TestAllLibraryVariants(t *testing.T) {
 		for _, trim := range []bool{false, true} {
 			for _, sort := range []bool{false, true} {
 				loop := loopNeeds{fold, trim, sort}.module()
-				for _, l := range (libraries{loop, insideModule(loop), endsModule(loop), recursionModule(loop)}) {
+				for _, l := range (libraries{loop, insideModule(loop), twinsModule(loop), endsModule(loop), recursionModule(loop)}) {
 					if !slices.Contains(all, l) {
 						t.Errorf("missing %s for %v", l.name, loopNeeds{fold, trim, sort})
 					}

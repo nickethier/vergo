@@ -278,7 +278,8 @@ def runText (text : String) : MetaM Unit := do
   | .ok stx => liftCommandElabM do
     let before := (← get).messages
     modify fun s => { s with messages := {} }
-    elabCommand stx
+    -- Otherwise an error in a proof would only show up later.
+    withScope (fun s => { s with opts := s.opts.setBool `Elab.async false, currNamespace := .anonymous }) <| elabCommand stx
     let now := (← get).messages
     modify fun s => { s with messages := before }
     if now.hasErrors then
@@ -597,7 +598,7 @@ def copies? (old : Name) (i : Nat) : MetaM (Option (Name × Name)) := do
         cases h; rfl
   have e : {ns}.run s b {state "(-1)" "s" "(s.length : Int)"} = .done r := h
   refine all b (-1) (by omega) (by omega) ?_
-  rw [← RuleTwins.copy_start]; exact e"
+  rw [show ((-1 : Int) + 1).toNat = 0 from rfl, ← RuleTwins.copy_start]; exact e"
   return some (g, thm)
 
 /-- The conditions about inputs and the calls that only depend on inputs, deep in the code that `e` runs. -/

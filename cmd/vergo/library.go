@@ -138,7 +138,7 @@ func allLibraries() libraries {
 	}
 	for i := range 8 {
 		loop := loopNeeds{fold: i&1 != 0, trim: i&2 != 0, sort: i&4 != 0}.module()
-		out = append(out, insideModule(loop), endsModule(loop), recursionModule(loop))
+		out = append(out, insideModule(loop), twinsModule(loop), endsModule(loop), recursionModule(loop))
 	}
 	return out
 }
