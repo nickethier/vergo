@@ -567,6 +567,20 @@ func RuleSameItems(items []Item, x Item) bool {
 
 A loop over the result, `slices.IsSorted` and `slices.IsSortedFunc` work too. So do rules about the first element, and about the first few elements as in `out[:n]`. Vergo [trusts Go's sort functions](modules.md#sort-a-slice), and the report says so.
 
+For `[]float64`, `slices.Sort` puts NaNs first. A NaN is never `<=` another value, even itself. Check the earlier value before comparing two positions. If it is a number, so is every value after it.
+
+```go
+func RuleOrder(xs []float64, i, j int) bool {
+	if i < 0 || i > j || j >= len(xs) {
+		return true
+	}
+	ys := Ordered(xs) // clones xs and calls slices.Sort
+	return math.IsNaN(ys[i]) || ys[i] <= ys[j]
+}
+```
+
+The indices can be equal. Infinities compare in the usual order. Positive and negative zero compare equal, so the rule says nothing about which zero comes first.
+
 A rule about elements that compare as equal stays `unproved` after `sort.Slice` and `slices.SortFunc`, because Go can put them in any order. If their order matters, compare a second field, or use a stable sort.
 
 ### Rules about lists, trees and recursion
