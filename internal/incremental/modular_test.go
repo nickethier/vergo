@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/internal/condition"
 	"github.com/nickethier/vergo/internal/engine"
 	"github.com/nickethier/vergo/internal/leanengine"
+	"github.com/nickethier/vergo/internal/logic"
 	mc "github.com/nickethier/vergo/internal/modcontract"
 	"github.com/nickethier/vergo/internal/testutil"
 )
@@ -29,19 +31,17 @@ func TestModularPolicy(t *testing.T) {
 	}
 }
 
-// Compare independent searches and cached candidates under the same Lean
-// policy. This checks experimental plan evidence only, never a receipt.
-func TestModularEdits(t *testing.T) {
-	if os.Getenv("VERGO_MC8") != "1" {
-		t.Skip("set VERGO_MC8=1 for Lean 4.22.0")
-	}
+const editsProd = `package edits
+func Inc(x uint8)(r uint8) { return x+1 }
+func Safe(x uint8) uint8 { if x<255 { return Inc(x) }; return x }
+func Unused() uint8 { return 2 }
+`
+
+// Both tests load the same standalone module without a workspace fallback.
+func editsModule(t *testing.T) (string, func(string, string)) {
+	t.Helper()
 	t.Setenv("GOWORK", "off")
-	adapter, err := leanengine.New(t.Context(), leanengine.Persistent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer adapter.Close()
-	dir, cache := t.TempDir(), t.TempDir()
+	dir := t.TempDir()
 	write := func(file, body string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
@@ -53,15 +53,80 @@ func TestModularEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("go.mod", strings.TrimSpace(testutil.GoMod("example.org/edits"))+".0\n\nrequire github.com/nickethier/vergo/pkg v0.0.0\nreplace github.com/nickethier/vergo/pkg => "+fmt.Sprintf("%q", filepath.ToSlash(root))+"\n")
-	const prod = `package edits
-func Inc(x uint8)(r uint8) { return x+1 }
-func Safe(x uint8) uint8 { if x<255 { return Inc(x) }; return x }
-func Unused() uint8 { return 2 }
-`
+
 	const external = `package edits
 import "github.com/nickethier/vergo/pkg/contract"
 func ContractInc(c contract.C,x,r uint8) { c.Requires(x<255); c.Ensures(r==x+1) }
 `
+	write("edits.go", editsProd)
+	write("edits_test.go", external)
+	return dir, write
+}
+
+// Catch module resolution and stale caller plans even on builders without Lean.
+// Regenerate the edited plan too so an import failure cannot pass for rejection.
+func TestModularSourceEdits(t *testing.T) {
+	dir, write := editsModule(t)
+	sel := mc.Selection{Patterns: []string{"."}}
+	impl, err := condition.Implementations(t.Context(), dir, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(impl.Roots) != 3 {
+		t.Fatalf("got %d implementation roots, want 3", len(impl.Roots))
+	}
+	before, err := condition.Callers(t.Context(), dir, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.Roots) != 1 {
+		t.Fatalf("got %d caller roots, want 1", len(before.Roots))
+	}
+	write("edits.go", editsProd+"func Bad() uint8 { return Inc(255) }\n")
+	after, err := condition.Callers(t.Context(), dir, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Roots) != 2 {
+		t.Fatalf("got %d caller roots after adding Bad, want 2", len(after.Roots))
+	}
+	if err := after.Validate(t.Context(), dir, sel); err != nil {
+		t.Fatal(err)
+	}
+	if err := before.Validate(t.Context(), dir, sel); err == nil {
+		t.Fatal("accepted a plan missing the new caller")
+	}
+	closure, err := logic.NewClosure(after.Entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range after.Roots {
+		if root.Owner.Name == "Bad" {
+			goal, _ := closure.Lookup(root.Claim)
+			if goal == nil {
+				t.Fatal("missing claim for Bad")
+			}
+			if ok, err := goal.Eval(nil); err != nil || ok {
+				t.Fatalf("Inc(255) requires x < 255, got %v, %v", ok, err)
+			}
+			return
+		}
+	}
+	t.Fatal("missing requirement for Bad")
+}
+
+// Compare independent searches and cached candidates under the same Lean
+// policy. This checks experimental plan evidence only, never a receipt.
+func TestModularEdits(t *testing.T) {
+	if os.Getenv("VERGO_MC8") != "1" {
+		t.Skip("set VERGO_MC8=1 for Lean 4.22.0")
+	}
+	adapter, err := leanengine.New(t.Context(), leanengine.Persistent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adapter.Close()
+	dir, write := editsModule(t)
 	const inline = `package edits
 import "github.com/nickethier/vergo/pkg/contract"
 func Inc(x uint8)(r uint8) {
@@ -71,6 +136,8 @@ func Inc(x uint8)(r uint8) {
 func Safe(x uint8) uint8 { if x<255 { return Inc(x) }; return x }
 func Unused() uint8 { return 2 }
 `
+
+	cache := t.TempDir()
 	sel := mc.Selection{Patterns: []string{"."}}
 	opts := Options{Policy: engine.RequireLean, Lean: adapter, Budget: 2 * time.Minute, CacheDir: cache}
 	seen := map[string]bool{}
@@ -128,8 +195,6 @@ func Unused() uint8 { return 2 }
 		return reports[1]
 	}
 
-	write("edits.go", prod)
-	write("edits_test.go", external)
 	first := run("external", Checked, false)
 	if err := os.Remove(filepath.Join(dir, "edits_test.go")); err != nil {
 		t.Fatal(err)
@@ -163,7 +228,7 @@ func Unused() uint8 { return 2 }
 	if r := run("predicate", Unresolved, false); r.Binding == warm.Binding {
 		t.Fatal("stale precondition")
 	}
-	write("edits.go", prod)
+	write("edits.go", editsProd)
 	if r, err := VerifyModular(t.Context(), dir, sel, opts); err == nil || r.Decision != Unresolved {
 		t.Fatalf("declaration removed: %s %v", r.Decision, err)
 	}
