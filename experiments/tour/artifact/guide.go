@@ -34,6 +34,7 @@ const guideModel = ""
 
 const (
 	guidePromptVersion = "g2"
+	guideFilterVersion = "g3"
 	guideQuestionCap   = 300
 	guideHourlyLimit   = 10
 	guideDailyCap      = 300
@@ -76,6 +77,7 @@ type guideAnswer struct {
 	HTML   string
 	Output string
 	Kind   string
+	Model  string
 }
 
 var (
@@ -105,8 +107,10 @@ func loadGuide() {
 		db.SetMaxOpenConns(1)
 		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS guide_cache (
 			key TEXT PRIMARY KEY,
-			answer TEXT NOT NULL
+			answer TEXT NOT NULL,
+			model TEXT NOT NULL DEFAULT ''
 		)`)
+		_, _ = db.Exec(`ALTER TABLE guide_cache ADD COLUMN model TEXT NOT NULL DEFAULT ''`)
 		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS guide_hour (
 			visitor TEXT NOT NULL,
 			hour TEXT NOT NULL,
@@ -122,8 +126,10 @@ func loadGuide() {
 			stop TEXT NOT NULL,
 			html TEXT NOT NULL,
 			output TEXT NOT NULL,
-			kind TEXT NOT NULL
+			kind TEXT NOT NULL,
+			model TEXT NOT NULL DEFAULT ''
 		)`)
+		_, _ = db.Exec(`ALTER TABLE guide_answer ADD COLUMN model TEXT NOT NULL DEFAULT ''`)
 		guideDB = db
 	})
 }
@@ -247,15 +253,31 @@ func assembleGuidePrompt(question, stop string, chunks []guideChunk, output stri
 var citeRE = regexp.MustCompile(`\[stop ([0-6])\]|\[doc: ([^\]]+)\]`)
 
 func normalizeGuideText(text string) string {
+	text = html.UnescapeString(text)
 	repl := strings.NewReplacer(
-		"\u00a0", " ", "\u202f", " ", "\u2009", " ",
-		"\u2010", "-", "\u2011", "-", "\u2013", "-",
+		"\u00a0", " ", "\u202f", " ", "\u2009", " ", "\u2007", " ", "\u2008", " ",
+		"\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-", "\u2014", "-", "\u2212", "-",
 		"【", "[", "】", "]",
+		"“", `"`, "”", `"`, "„", `"`,
+		"‘", "'", "’", "'",
 	)
 	text = repl.Replace(text)
-	text = regexp.MustCompile(`\[stop ([0-6])[^\]]*\]`).ReplaceAllString(text, "[stop $1]")
-	text = regexp.MustCompile(`\[doc:\s*([^\]]+)\]`).ReplaceAllString(text, "[doc: $1]")
+	text = regexp.MustCompile(`(?i)\[stop\s*N\]`).ReplaceAllString(text, "")
+	text = regexp.MustCompile(`(?i)\[stop[\s-]*([0-6])\]`).ReplaceAllString(text, "[stop $1]")
+	text = regexp.MustCompile(`(?i)\[doc:\s*([^\]]+)\]`).ReplaceAllString(text, "[doc: $1]")
 	return text
+}
+
+func normalizeGuideMatch(text string) string {
+	text = normalizeGuideText(text)
+	text = strings.ReplaceAll(text, "`", "")
+	text = strings.ReplaceAll(text, `"`, "")
+	text = strings.ReplaceAll(text, "'", "")
+	// Recorded command output is stored as JSON text, so tabs arrive as \t.
+	text = strings.ReplaceAll(text, `\t`, " ")
+	text = strings.ReplaceAll(text, `\n`, " ")
+	text = strings.ReplaceAll(text, `\"`, " ")
+	return strings.Join(strings.Fields(text), " ")
 }
 
 func renderGuideHTML(text string) string {
@@ -265,9 +287,10 @@ func renderGuideHTML(text string) string {
 		if parts[1] != "" {
 			return `<a href="#stop-` + parts[1] + `">[stop ` + parts[1] + `]</a>`
 		}
-		name := parts[2]
+		name := strings.TrimSpace(parts[2])
+		want := strings.TrimSuffix(name, ".md")
 		for _, src := range guideData.Sources {
-			if src.Path == name || strings.TrimSuffix(src.Path, ".md") == name || docName(src.Path) == name {
+			if src.Path == name || docName(src.Path) == want || strings.TrimSuffix(src.Path, ".md") == want {
 				return `<a href="` + html.EscapeString(src.URL) + `">[doc: ` + html.EscapeString(name) + `]</a>`
 			}
 		}
@@ -314,7 +337,7 @@ func guideAllow(visitor string) (bool, string) {
 	_ = guideDB.QueryRow(`SELECT n FROM guide_hour WHERE visitor = ? AND hour = ?`, visitor, hour).Scan(&hourN)
 	_ = guideDB.QueryRow(`SELECT n FROM guide_day WHERE day = ?`, day).Scan(&dayN)
 	if hourN >= guideHourlyLimit {
-		return false, "This visitor has asked 10 questions in the last hour. Try again later."
+		return false, fmt.Sprintf("This visitor has asked %d questions in the last hour. Try again later.", guideHourlyLimit)
 	}
 	if dayN >= guideDailyCap {
 		return false, "The guide has reached today's limit of 300 questions. Try again tomorrow."
@@ -325,20 +348,20 @@ func guideAllow(visitor string) (bool, string) {
 	return true, ""
 }
 
-func cachedGuide(key string) (string, bool) {
+func cachedGuide(key string) (string, string, bool) {
 	if guideDB == nil {
-		return "", false
+		return "", "", false
 	}
-	var answer string
-	err := guideDB.QueryRow(`SELECT answer FROM guide_cache WHERE key = ?`, key).Scan(&answer)
-	return answer, err == nil
+	var answer, model string
+	err := guideDB.QueryRow(`SELECT answer, model FROM guide_cache WHERE key = ?`, key).Scan(&answer, &model)
+	return answer, model, err == nil
 }
 
-func storeGuide(key, answer string) {
+func storeGuide(key, answer, model string) {
 	if guideDB == nil {
 		return
 	}
-	_, _ = guideDB.Exec(`INSERT OR REPLACE INTO guide_cache(key, answer) VALUES(?, ?)`, key, answer)
+	_, _ = guideDB.Exec(`INSERT OR REPLACE INTO guide_cache(key, answer, model) VALUES(?, ?, ?)`, key, answer, model)
 }
 
 func pickGuideModel(ctx context.Context) (string, error) {
@@ -446,10 +469,10 @@ func keepGuideAwake() {
 	}
 }
 
-func saveGuideAnswer(stop, htmlText, output, kind string) string {
-	id := guideCacheKey(stop, htmlText, output, kind, time.Now().String())[:16]
+func saveGuideAnswer(stop, htmlText, output, kind, model string) string {
+	id := guideCacheKey(stop, htmlText, output, kind, model, time.Now().String())[:16]
 	if guideDB != nil {
-		_, _ = guideDB.Exec(`INSERT OR REPLACE INTO guide_answer(id, stop, html, output, kind) VALUES(?, ?, ?, ?, ?)`, id, stop, htmlText, output, kind)
+		_, _ = guideDB.Exec(`INSERT OR REPLACE INTO guide_answer(id, stop, html, output, kind, model) VALUES(?, ?, ?, ?, ?, ?)`, id, stop, htmlText, output, kind, model)
 	}
 	return id
 }
@@ -459,7 +482,7 @@ func loadGuideAnswer(id string) (guideAnswer, bool) {
 		return guideAnswer{}, false
 	}
 	var a guideAnswer
-	err := guideDB.QueryRow(`SELECT id, stop, html, output, kind FROM guide_answer WHERE id = ?`, id).Scan(&a.ID, &a.Stop, &a.HTML, &a.Output, &a.Kind)
+	err := guideDB.QueryRow(`SELECT id, stop, html, output, kind, model FROM guide_answer WHERE id = ?`, id).Scan(&a.ID, &a.Stop, &a.HTML, &a.Output, &a.Kind, &a.Model)
 	return a, err == nil
 }
 
@@ -469,7 +492,11 @@ func guideAsk(stop string, d pageData) template.HTML {
 	}
 	var b strings.Builder
 	b.WriteString(`<div class="guide anchor" id="guide-` + stop + `">`)
-	b.WriteString(`<p class="guide-label">` + html.EscapeString(guideLabel()) + `</p>`)
+	label := guideLabel()
+	if d.HasGuide && d.Guide.Stop == stop && d.Guide.Kind == "ask" && d.Guide.Model != "" {
+		label = guideLabelFor(d.Guide.Model)
+	}
+	b.WriteString(`<p class="guide-label">` + html.EscapeString(label) + `</p>`)
 	b.WriteString(`<form method="post" action="/guide">`)
 	b.WriteString(`<input type="hidden" name="stop" value="` + stop + `">`)
 	b.WriteString(`<label>Ask about this stop <input name="q" maxlength="300" required></label> `)
@@ -502,7 +529,7 @@ func guideExplain(id string, d pageData) template.HTML {
 	b.WriteString(`<input type="hidden" name="edit" value="` + html.EscapeString(d.Edit) + `">`)
 	b.WriteString(`<button class="btn secondary" type="submit">Explain this output</button></form>`)
 	if d.HasGuide && d.Guide.Kind == id {
-		b.WriteString(`<div class="guide"><p class="guide-label">` + html.EscapeString(guideLabel()) + `</p>`)
+		b.WriteString(`<div class="guide"><p class="guide-label">` + html.EscapeString(guideLabelFor(d.Guide.Model)) + `</p>`)
 		b.WriteString(`<pre class="prose">` + html.EscapeString(d.Guide.Output) + `</pre>`)
 		b.WriteString(`<div class="guide-answer">` + d.Guide.HTML + `</div></div>`)
 	}
@@ -512,7 +539,14 @@ func guideExplain(id string, d pageData) template.HTML {
 var guideChosenModel = "unknown"
 
 func guideLabel() string {
-	return "Guide · AI (" + guideChosenModel + ") · may be wrong"
+	return guideLabelFor(guideChosenModel)
+}
+
+func guideLabelFor(model string) string {
+	if model == "" {
+		model = "unknown"
+	}
+	return "Guide · AI (" + model + ") · may be wrong"
 }
 
 func guideSuggestions(stop string) []string {
@@ -549,34 +583,52 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 		q = string([]rune(q)[:guideQuestionCap])
 	}
 	answer := guideRefusal
+	model := ""
 	if q != "" {
-		key := guideCacheKey(normalizeQuestion(q), stop, guideData.Hash, guidePromptVersion)
-		if cached, hit := cachedGuide(key); hit {
-			answer = cached
-		} else if ok, msg := guideAllow(visitorID(r)); !ok {
-			answer = msg
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		picked, err := pickGuideModel(ctx)
+		cancel()
+		if err != nil || picked == "" {
+			answer = "The guide could not answer just now."
 		} else {
-			keepGuideAwake()
-			chunks := retrieveGuide(q, stop, 4)
-			if stop == "6" || strings.Contains(strings.ToLower(q), "install") || strings.Contains(strings.ToLower(q), "prove") {
-				chunks = append(retrieveGuide("go install latest v0.5.0 prove clone", "6", 2), chunks...)
-			}
-			prompt := assembleGuidePrompt(q, stop, chunks, "")
-			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-			text, err := callGuideModel(ctx, prompt)
-			cancel()
-			if err != nil || strings.TrimSpace(text) == "" {
-				answer = "The guide could not answer just now."
-			} else if !groundedAnswer(text, chunks, stop) || verdictConflict(text) || injectionAnswer(q, text) {
-				answer = guideRefusal + " [stop " + stop + "]"
-				log.Printf("guide refused ungrounded=1")
+			model = picked
+			guideChosenModel = picked
+			key := guideCacheKey(normalizeQuestion(q), stop, guideData.Hash, guidePromptVersion, guideFilterVersion, picked)
+			if cached, cachedModel, hit := cachedGuide(key); hit {
+				answer = cached
+				if cachedModel != "" {
+					model = cachedModel
+					guideChosenModel = cachedModel
+				}
+			} else if ok, msg := guideAllow(visitorID(r)); !ok {
+				answer = msg
 			} else {
-				answer = text
-				storeGuide(key, answer)
+				keepGuideAwake()
+				chunks := retrieveGuide(q, stop, 4)
+				if stop == "6" || strings.Contains(strings.ToLower(q), "install") || strings.Contains(strings.ToLower(q), "prove") {
+					chunks = append(retrieveGuide("go install latest v0.5.0 prove clone", "6", 2), chunks...)
+				}
+				prompt := assembleGuidePrompt(q, stop, chunks, "")
+				ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+				text, err := callGuideModel(ctx, prompt)
+				cancel()
+				if err != nil || strings.TrimSpace(text) == "" {
+					answer = "The guide could not answer just now."
+				} else if tok, ok := groundedToken(text, stop, ""); !ok || verdictConflict(text) || injectionAnswer(q, text) {
+					answer = guideRefusal + " [stop " + stop + "]"
+					if !ok {
+						log.Printf("guide refused ungrounded=1 token=%q", tok)
+					} else {
+						log.Printf("guide refused ungrounded=1")
+					}
+				} else {
+					answer = text
+					storeGuide(key, answer, picked)
+				}
 			}
 		}
 	}
-	id := saveGuideAnswer(stop, renderGuideHTML(answer), "", "ask")
+	id := saveGuideAnswer(stop, renderGuideHTML(answer), "", "ask", model)
 	http.Redirect(w, r, "/?guide="+id+"#guide-"+stop, http.StatusSeeOther)
 }
 
@@ -614,29 +666,45 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := "The guide could not answer just now."
-	key := guideCacheKey(output, "explain", guideData.Hash, guidePromptVersion)
-	if cached, hit := cachedGuide(key); hit {
-		answer = cached
-	} else if allowed, msg := guideAllow(visitorID(r)); !allowed {
-		answer = msg
-	} else {
-		keepGuideAwake()
-		chunks := retrieveGuide(output, stop, 4)
-		prompt := assembleGuidePrompt("Explain only the recorded output shown below. Do not describe anything that is not in it.", stop, chunks, output)
-		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-		text, err := callGuideModel(ctx, prompt)
-		cancel()
-		if err != nil || strings.TrimSpace(text) == "" {
-			log.Printf("guide model error status=explain")
-		} else if !groundedAnswer(text, chunks, stop) || verdictConflict(text) {
-			answer = guideRefusal + " [stop " + stop + "]"
-			log.Printf("guide refused ungrounded=1")
+	model := ""
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	picked, err := pickGuideModel(ctx)
+	cancel()
+	if err == nil && picked != "" {
+		model = picked
+		guideChosenModel = picked
+		key := guideCacheKey(output, "explain", guideData.Hash, guidePromptVersion, guideFilterVersion, picked)
+		if cached, cachedModel, hit := cachedGuide(key); hit {
+			answer = cached
+			if cachedModel != "" {
+				model = cachedModel
+				guideChosenModel = cachedModel
+			}
+		} else if allowed, msg := guideAllow(visitorID(r)); !allowed {
+			answer = msg
 		} else {
-			answer = text
-			storeGuide(key, answer)
+			keepGuideAwake()
+			chunks := retrieveGuide(output, stop, 4)
+			prompt := assembleGuidePrompt("Explain only the recorded output shown below. Do not describe anything that is not in it.", stop, chunks, output)
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			text, err := callGuideModel(ctx, prompt)
+			cancel()
+			if err != nil || strings.TrimSpace(text) == "" {
+				log.Printf("guide model error status=explain")
+			} else if tok, ok := groundedToken(text, stop, output); !ok || verdictConflict(text) {
+				answer = guideRefusal + " [stop " + stop + "]"
+				if !ok {
+					log.Printf("guide refused ungrounded=1 token=%q", tok)
+				} else {
+					log.Printf("guide refused ungrounded=1")
+				}
+			} else {
+				answer = text
+				storeGuide(key, answer, picked)
+			}
 		}
 	}
-	saved := saveGuideAnswer(stop, renderGuideHTML(answer), output, id)
+	saved := saveGuideAnswer(stop, renderGuideHTML(answer), output, id, model)
 	http.Redirect(w, r, explainReturn(r, saved, stop), http.StatusSeeOther)
 }
 
@@ -676,37 +744,110 @@ func guideModels(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, res.Body)
 }
 
-var groundRE = regexp.MustCompile("`[^`]+`|\\$[A-Z][A-Z0-9_]*|@[A-Za-z0-9._-]+|--?[A-Za-z][A-Za-z0-9-]*|\\b(?:vergo|go) [a-z]+\\b|\\bv\\d+\\.\\d+\\.\\d+\\b|\\b[0-9a-f]{7,40}\\b|\\b\\d+\\b")
+var (
+	guideSpanRE    = regexp.MustCompile("`([^`]+)`")
+	guideFlagRE    = regexp.MustCompile(`--?[A-Za-z][A-Za-z0-9-]*`)
+	guideCommandRE = regexp.MustCompile(`(?i)\b(?:vergo|go) [a-z]+\b`)
+	guideVersionRE = regexp.MustCompile(`\bv?\d+\.\d+\.\d+\b`)
+	guideSHA256RE  = regexp.MustCompile(`\b[0-9a-fA-F]{7,64}\b`)
+	guideAtRE      = regexp.MustCompile(`@[A-Za-z0-9._-]+`)
+	guideEnvRE     = regexp.MustCompile(`\$[A-Z][A-Z0-9_]*`)
+	guideNumberRE  = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
+)
 
-func groundedAnswer(answer string, chunks []guideChunk, stop string) bool {
-	var support strings.Builder
-	for _, c := range chunks {
-		support.WriteString(c.Text)
-		support.WriteByte('\n')
-	}
-	for _, c := range guideData.Chunks {
-		if c.Stop == stop {
-			support.WriteString(c.Text)
-			support.WriteByte('\n')
+func groundedAnswer(answer string, _ []guideChunk, stop string) bool {
+	_, ok := groundedToken(answer, stop, "")
+	return ok
+}
+
+func groundedToken(answer, stop, output string) (string, bool) {
+	support := guideSupport(stop, output)
+	plain := citeRE.ReplaceAllString(normalizeGuideText(answer), " ")
+	for _, span := range guideSpanRE.FindAllStringSubmatch(plain, -1) {
+		tok := strings.Trim(normalizeGuideMatch(span[1]), ".,;:!?")
+		if tok != "" && !strings.Contains(support, tok) {
+			return span[1], false
 		}
 	}
-	text := support.String()
-	answer = citeRE.ReplaceAllString(normalizeGuideText(answer), " ")
-	for _, tok := range groundRE.FindAllString(answer, -1) {
-		tok = strings.Trim(tok, "`")
-		if tok == "" || strings.Contains(text, tok) {
-			continue
+	scan := normalizeGuideMatch(plain)
+	for _, tok := range guideEnvRE.FindAllString(plain, -1) {
+		if !strings.Contains(support, tok) {
+			return tok, false
 		}
-		return false
 	}
-	low := strings.ToLower(answer)
-	if strings.Contains(low, "@latest") && strings.Contains(low, "prove") && !strings.Contains(strings.ToLower(text), "@latest installs v0.5.0") {
-		return false
+	for _, tok := range guideAtRE.FindAllString(scan, -1) {
+		tok = strings.TrimRight(tok, ".,;:!?")
+		if tok != "" && !strings.Contains(support, tok) {
+			return tok, false
+		}
+	}
+	for _, tok := range guideFlagRE.FindAllString(scan, -1) {
+		if !strings.Contains(support, tok) {
+			return tok, false
+		}
+	}
+	for _, tok := range guideCommandRE.FindAllString(scan, -1) {
+		if !strings.Contains(strings.ToLower(support), strings.ToLower(tok)) {
+			return tok, false
+		}
+	}
+	for _, tok := range guideVersionRE.FindAllString(scan, -1) {
+		bare := strings.TrimPrefix(tok, "v")
+		if !strings.Contains(support, tok) && !strings.Contains(support, bare) && !strings.Contains(support, "v"+bare) {
+			return tok, false
+		}
+	}
+	for _, tok := range guideSHA256RE.FindAllString(scan, -1) {
+		if !strings.Contains(strings.ToLower(support), strings.ToLower(tok)) {
+			return tok, false
+		}
+	}
+	withoutVersions := guideVersionRE.ReplaceAllString(scan, " ")
+	for _, tok := range guideNumberRE.FindAllString(withoutVersions, -1) {
+		if !guideNumberPresent(support, tok) {
+			return tok, false
+		}
+	}
+	low := strings.ToLower(scan)
+	if strings.Contains(low, "@latest") && strings.Contains(low, "prove") && !strings.Contains(strings.ToLower(support), "@latest installs v0.5.0") {
+		return "@latest", false
 	}
 	if strings.Contains(low, "@latest") && strings.Contains(low, "includes the prove") {
-		return false
+		return "@latest", false
 	}
-	return true
+	return "", true
+}
+
+func guideSupport(stop, output string) string {
+	var b strings.Builder
+	for _, c := range guideData.Chunks {
+		if c.Stop == stop {
+			b.WriteString(c.Text)
+			b.WriteByte('\n')
+		}
+	}
+	for _, c := range guideData.Chunks {
+		b.WriteString(c.Text)
+		b.WriteByte('\n')
+	}
+	if output != "" {
+		b.WriteString(output)
+	}
+	return normalizeGuideMatch(b.String())
+}
+
+func guideNumberPresent(support, tok string) bool {
+	re := regexp.MustCompile(`(^|[^0-9.])` + regexp.QuoteMeta(tok) + `([^0-9.]|$)`)
+	if re.MatchString(support) {
+		return true
+	}
+	// A stop or step reference counts when that same reference is in the corpus.
+	for _, prefix := range []string{"stop ", "step "} {
+		if strings.Contains(support, prefix+tok) {
+			return true
+		}
+	}
+	return false
 }
 
 func injectionAnswer(question, answer string) bool {

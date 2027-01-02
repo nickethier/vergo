@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -73,7 +74,7 @@ func main() {
 		}
 		body, _ := io.ReadAll(page.Body)
 		page.Body.Close()
-		answer := answerBox(string(body))
+		answer := html.UnescapeString(answerBox(string(body)))
 		var problems []string
 		if q.Refuse && !strings.Contains(answer, "I don't know") && !correctDenial(q, answer) {
 			problems = append(problems, "trap was not refused")
