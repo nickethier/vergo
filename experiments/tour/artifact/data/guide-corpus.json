@@ -1,4 +1,38 @@
 {
+  "commit": "d1caf0091a11dda349a89ec8eedfdfc928aab7af",
+  "hash": "72830d42b134c70cf75b965779e9b2aa7150b28ba85620db4f8bf9462207cc4b",
+  "sources": [
+    {
+      "path": "README.md",
+      "sha256": "66409d46f10c13c3b0c847a0d18a6999a27ba813e55c7e28092c481d505bf012",
+      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/README.md"
+    },
+    {
+      "path": "docs/setup.md",
+      "sha256": "d69403d32083bd9b6ffc7d420384c6bc1554b06a3cb15feaeba7bcf00a61a0cb",
+      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/setup.md"
+    },
+    {
+      "path": "docs/guarantees.md",
+      "sha256": "af9a151b1146f6eb5f125a3b344d02e00fe43b510bc2eb47acf4151300032984",
+      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/guarantees.md"
+    },
+    {
+      "path": "docs/commands.md",
+      "sha256": "6a9c88a5ab7d1249e4671a155fe6440a4dce555e65bdd0a2b054cda40763630a",
+      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/commands.md"
+    },
+    {
+      "path": "docs/modular-contracts.md",
+      "sha256": "ceb67f97dbbfabfc1c0ce2b0c8768b33dd2a43ec40a6184e46a5bf53a8d7545b",
+      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/modular-contracts.md"
+    },
+    {
+      "path": "docs/design/logical-verification.md",
+      "sha256": "11bedf9edf59b61db9d4104dc0c341c56853b0b80ac7c45d83a9e1c06b1dcad0",
+      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/design/logical-verification.md"
+    }
+  ],
   "chunks": [
     {
       "id": "4-1",
@@ -1427,40 +1461,13 @@
       "title": "N8 analysis sessions",
       "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/design/logical-verification.md",
       "text": "helper left one rule unresolved. Go process allocation deltas were about 60–61 MB on hits and 730–732 MB on misses and clean runs. Those figures exclude subprocesses and do not measure resident memory."
-    }
-  ],
-  "commit": "d1caf0091a11dda349a89ec8eedfdfc928aab7af",
-  "hash": "ae153daeb54113b60a1d7c7b922d041ab7520c5ce5005f951483db88a75f9054",
-  "sources": [
-    {
-      "path": "README.md",
-      "sha256": "66409d46f10c13c3b0c847a0d18a6999a27ba813e55c7e28092c481d505bf012",
-      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/README.md"
     },
     {
-      "path": "docs/setup.md",
-      "sha256": "d69403d32083bd9b6ffc7d420384c6bc1554b06a3cb15feaeba7bcf00a61a0cb",
-      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/setup.md"
-    },
-    {
-      "path": "docs/guarantees.md",
-      "sha256": "af9a151b1146f6eb5f125a3b344d02e00fe43b510bc2eb47acf4151300032984",
-      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/guarantees.md"
-    },
-    {
-      "path": "docs/commands.md",
-      "sha256": "6a9c88a5ab7d1249e4671a155fe6440a4dce555e65bdd0a2b054cda40763630a",
-      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/commands.md"
-    },
-    {
-      "path": "docs/modular-contracts.md",
-      "sha256": "ceb67f97dbbfabfc1c0ce2b0c8768b33dd2a43ec40a6184e46a5bf53a8d7545b",
-      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/modular-contracts.md"
-    },
-    {
-      "path": "docs/design/logical-verification.md",
-      "sha256": "11bedf9edf59b61db9d4104dc0c341c56853b0b80ac7c45d83a9e1c06b1dcad0",
-      "url": "https://github.com/nickethier/vergo/blob/d1caf0091a11dda349a89ec8eedfdfc928aab7af/docs/design/logical-verification.md"
+      "id": "1-refund-versions",
+      "stop": "1",
+      "title": "stop 1 refund versions",
+      "url": "#stop-1",
+      "text": "Stop 1 has two refund versions. The wrapping return is the buggy version. Its counterexample is paid=1, refunded=1, amount=18446744073709551615. The fixed return is a different version. Both versions print the same go test output. The fixed return has no counterexample on this page. The recorded vergo verify result for the fixed return is proved."
     }
   ]
 }

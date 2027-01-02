@@ -34,7 +34,8 @@ const guideModel = ""
 
 const (
 	guidePromptVersion = "g2"
-	guideFilterVersion = "g3"
+	guideFilterVersion = "g4"
+	guideSaveBlocked   = false
 	guideQuestionCap   = 300
 	guideHourlyLimit   = 10
 	guideDailyCap      = 300
@@ -130,6 +131,11 @@ func loadGuide() {
 			model TEXT NOT NULL DEFAULT ''
 		)`)
 		_, _ = db.Exec(`ALTER TABLE guide_answer ADD COLUMN model TEXT NOT NULL DEFAULT ''`)
+		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS guide_blocked (
+			id INTEGER PRIMARY KEY,
+			model TEXT NOT NULL,
+			answer TEXT NOT NULL
+		)`)
 		guideDB = db
 	})
 }
@@ -268,18 +274,6 @@ func normalizeGuideText(text string) string {
 	return text
 }
 
-func normalizeGuideMatch(text string) string {
-	text = normalizeGuideText(text)
-	text = strings.ReplaceAll(text, "`", "")
-	text = strings.ReplaceAll(text, `"`, "")
-	text = strings.ReplaceAll(text, "'", "")
-	// Recorded command output is stored as JSON text, so tabs arrive as \t.
-	text = strings.ReplaceAll(text, `\t`, " ")
-	text = strings.ReplaceAll(text, `\n`, " ")
-	text = strings.ReplaceAll(text, `\"`, " ")
-	return strings.Join(strings.Fields(text), " ")
-}
-
 func renderGuideHTML(text string) string {
 	escaped := html.EscapeString(normalizeGuideText(text))
 	return citeRE.ReplaceAllStringFunc(escaped, func(m string) string {
@@ -292,6 +286,11 @@ func renderGuideHTML(text string) string {
 		for _, src := range guideData.Sources {
 			if src.Path == name || docName(src.Path) == want || strings.TrimSuffix(src.Path, ".md") == want {
 				return `<a href="` + html.EscapeString(src.URL) + `">[doc: ` + html.EscapeString(name) + `]</a>`
+			}
+		}
+		for _, chunk := range guideData.Chunks {
+			if strings.EqualFold(chunk.Title, name) || strings.EqualFold(chunk.Title, want) {
+				return `<a href="` + html.EscapeString(chunk.URL) + `">[doc: ` + html.EscapeString(name) + `]</a>`
 			}
 		}
 		return m
@@ -616,6 +615,7 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 					answer = "The guide could not answer just now."
 				} else if tok, ok := groundedToken(text, stop, ""); !ok || verdictConflict(text) || injectionAnswer(q, text) {
 					answer = guideRefusal + " [stop " + stop + "]"
+					saveBlockedGuide(picked, text)
 					if !ok {
 						log.Printf("guide refused ungrounded=1 token=%q", tok)
 					} else {
@@ -685,7 +685,13 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 		} else {
 			keepGuideAwake()
 			chunks := retrieveGuide(output, stop, 4)
-			prompt := assembleGuidePrompt("Explain only the recorded output shown below. Do not describe anything that is not in it.", stop, chunks, output)
+			question := "Explain only the recorded output shown below. Do not describe anything that is not in it."
+			if id == "stop1-gotest" && d.Refund == "fixed" {
+				question += " This output is the fixed return. The wrapping return is a different version."
+			} else if id == "stop1-gotest" {
+				question += " This output is the wrapping return. The fixed return is a different version."
+			}
+			prompt := assembleGuidePrompt(question, stop, chunks, output)
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			text, err := callGuideModel(ctx, prompt)
 			cancel()
@@ -693,6 +699,7 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 				log.Printf("guide model error status=explain")
 			} else if tok, ok := groundedToken(text, stop, output); !ok || verdictConflict(text) {
 				answer = guideRefusal + " [stop " + stop + "]"
+				saveBlockedGuide(picked, text)
 				if !ok {
 					log.Printf("guide refused ungrounded=1 token=%q", tok)
 				} else {
@@ -744,110 +751,299 @@ func guideModels(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, res.Body)
 }
 
+type guideEntity struct {
+	Kind string
+	Text string
+}
+
 var (
+	guideBinary    = map[string]bool{}
+	guideCommand   = map[string]bool{}
+	guideFenceRE   = regexp.MustCompile("(?s)```([^\\n`]*)\\n(.*?)```")
 	guideSpanRE    = regexp.MustCompile("`([^`]+)`")
-	guideFlagRE    = regexp.MustCompile(`--?[A-Za-z][A-Za-z0-9-]*`)
-	guideCommandRE = regexp.MustCompile(`(?i)\b(?:vergo|go) [a-z]+\b`)
+	guideFlagRE    = regexp.MustCompile(`^--?[A-Za-z][A-Za-z0-9-]*`)
 	guideVersionRE = regexp.MustCompile(`\bv?\d+\.\d+\.\d+\b`)
-	guideSHA256RE  = regexp.MustCompile(`\b[0-9a-fA-F]{7,64}\b`)
-	guideAtRE      = regexp.MustCompile(`@[A-Za-z0-9._-]+`)
-	guideEnvRE     = regexp.MustCompile(`\$[A-Z][A-Z0-9_]*`)
+	guideShareRE   = regexp.MustCompile(`\b[0-9a-fA-F]{7,}\b`)
+	guidePathRE    = regexp.MustCompile(`(?:\./|\.\./|/)[\w./@+-]+|\b[\w.-]+/[\w./@+-]+`)
 	guideNumberRE  = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
+	guideWordRE    = regexp.MustCompile(`[A-Za-z0-9_./+-]+`)
 )
+
+func rebuildGuideEntities() {
+	guideBinary = map[string]bool{}
+	guideCommand = map[string]bool{}
+	var corpus strings.Builder
+	for _, c := range guideData.Chunks {
+		corpus.WriteString(c.Text)
+		corpus.WriteByte('\n')
+	}
+	text := guidePlain(corpus.String())
+	lowText := strings.ToLower(text)
+	for _, bin := range []string{"vergo", "go", "git", "lake", "quint"} {
+		if strings.Contains(lowText, bin) {
+			guideBinary[bin] = true
+		}
+	}
+	var lines []string
+	for _, c := range guideData.Chunks {
+		lines = append(lines, guideCodeLines(guidePlain(c.Text))...)
+	}
+	for _, line := range lines {
+		bin, sub, ok := guideCommandHead(line)
+		if !ok {
+			continue
+		}
+		guideBinary[bin] = true
+		if sub != "" {
+			guideCommand[bin+" "+sub] = true
+		}
+	}
+	// Rendered stop text collapses command lines into prose, so learn those pairs too.
+	for bin := range guideBinary {
+		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(bin) + `\s+([a-z][a-z0-9-]*)`)
+		for _, m := range re.FindAllStringSubmatch(lowText, -1) {
+			guideCommand[bin+" "+m[1]] = true
+		}
+	}
+}
+
+func extractEntities(text string) []guideEntity {
+	if len(guideBinary) == 0 {
+		rebuildGuideEntities()
+	}
+	plain := guidePlain(text)
+	var out []guideEntity
+	seen := map[string]bool{}
+	add := func(kind, value string) {
+		value = strings.Trim(value, ".,;:!?)]}")
+		if value == "" {
+			return
+		}
+		key := kind + "\x00" + value
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, guideEntity{Kind: kind, Text: value})
+	}
+	for _, line := range guideCodeLines(plain) {
+		guideExtractCommand(line, add)
+	}
+	prose := guideStripCode(plain)
+	low := strings.ToLower(prose)
+	for pair := range guideCommand {
+		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(pair) + `\b`)
+		if re.MatchString(low) {
+			add("command", pair)
+			guideExtractFlags(prose, pair, add)
+		}
+	}
+	scan := prose
+	for _, tok := range guideVersionRE.FindAllString(scan, -1) {
+		add("version", strings.TrimPrefix(strings.ToLower(tok), "v"))
+	}
+	scan = guideVersionRE.ReplaceAllString(scan, " ")
+	for _, tok := range guideShareRE.FindAllString(scan, -1) {
+		if strings.ContainsAny(tok, "0123456789") {
+			add("sha", strings.ToLower(tok))
+		}
+	}
+	for _, loc := range guidePathRE.FindAllStringIndex(scan, -1) {
+		if loc[0] > 0 && scan[loc[0]-1] == '<' {
+			continue
+		}
+		add("path", strings.TrimRight(scan[loc[0]:loc[1]], ".,;:!?"))
+	}
+	scan = guideShareRE.ReplaceAllString(scan, " ")
+	for _, tok := range guideNumberRE.FindAllString(scan, -1) {
+		add("number", tok)
+	}
+	return out
+}
+
+func guidePlain(text string) string {
+	text = html.UnescapeString(text)
+	text = strings.ReplaceAll(text, `\t`, "\n")
+	text = strings.ReplaceAll(text, `\n`, "\n")
+	text = strings.ReplaceAll(text, `\"`, `"`)
+	return text
+}
+
+func guideCodeLines(text string) []string {
+	var lines []string
+	rest := guideFenceRE.ReplaceAllStringFunc(text, func(block string) string {
+		parts := guideFenceRE.FindStringSubmatch(block)
+		for _, line := range strings.Split(parts[2], "\n") {
+			lines = append(lines, line)
+		}
+		return "\n"
+	})
+	if strings.Count(rest, "`")%2 == 0 {
+		for _, span := range guideSpanRE.FindAllStringSubmatch(rest, -1) {
+			lines = append(lines, span[1])
+		}
+	}
+	for _, line := range strings.Split(rest, "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "" {
+			continue
+		}
+		if _, _, ok := guideCommandHead(trim); ok && guideLooksLikeCommand(trim) {
+			lines = append(lines, trim)
+		}
+	}
+	return lines
+}
+
+func guideStripCode(text string) string {
+	text = guideFenceRE.ReplaceAllString(text, "\n")
+	if strings.Count(text, "`")%2 == 0 {
+		text = guideSpanRE.ReplaceAllString(text, " ")
+	} else {
+		text = strings.ReplaceAll(text, "`", " ")
+	}
+	return text
+}
+
+func guideLooksLikeCommand(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return false
+	}
+	bin := guideBinaryName(fields[0])
+	return guideBinary[bin]
+}
+
+func guideBinaryName(word string) string {
+	word = strings.TrimPrefix(word, "./")
+	word = strings.Trim(word, "`")
+	return strings.ToLower(word)
+}
+
+func guideCommandHead(line string) (string, string, bool) {
+	fields := strings.Fields(strings.TrimSpace(line))
+	if len(fields) == 0 {
+		return "", "", false
+	}
+	bin := guideBinaryName(fields[0])
+	if !guideBinary[bin] {
+		return "", "", false
+	}
+	sub := ""
+	if len(fields) > 1 && regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`).MatchString(fields[1]) {
+		sub = strings.ToLower(fields[1])
+	}
+	return bin, sub, bin != ""
+}
+
+func guideExtractCommand(line string, add func(string, string)) {
+	bin, sub, ok := guideCommandHead(line)
+	if !ok || !guideBinary[bin] {
+		return
+	}
+	if sub != "" {
+		add("command", bin+" "+sub)
+	}
+	for _, field := range strings.Fields(line) {
+		if guideFlagRE.MatchString(field) {
+			add("flag", field)
+		}
+	}
+}
+
+func guideExtractFlags(prose, pair string, add func(string, string)) {
+	low := strings.ToLower(prose)
+	start := 0
+	for {
+		i := strings.Index(low[start:], pair)
+		if i < 0 {
+			return
+		}
+		i += start
+		rest := prose[i+len(pair):]
+		for _, field := range strings.Fields(rest) {
+			if guideFlagRE.MatchString(field) {
+				add("flag", strings.Trim(field, ".,;:!?"))
+				continue
+			}
+			if strings.HasPrefix(field, "-") {
+				continue
+			}
+			break
+		}
+		start = i + len(pair)
+	}
+}
 
 func groundedAnswer(answer string, _ []guideChunk, stop string) bool {
 	_, ok := groundedToken(answer, stop, "")
 	return ok
 }
 
-func groundedToken(answer, stop, output string) (string, bool) {
-	support := guideSupport(stop, output)
-	plain := citeRE.ReplaceAllString(normalizeGuideText(answer), " ")
-	for _, span := range guideSpanRE.FindAllStringSubmatch(plain, -1) {
-		tok := strings.Trim(normalizeGuideMatch(span[1]), ".,;:!?")
-		if tok != "" && !strings.Contains(support, tok) {
-			return span[1], false
+func groundedToken(answer, _ string, output string) (string, bool) {
+	rebuildGuideEntities()
+	allowed := guideAllowedEntities()
+	if output != "" {
+		copied := make(map[string]bool, len(allowed))
+		for key, ok := range allowed {
+			copied[key] = ok
+		}
+		allowed = copied
+		for _, ent := range extractEntities(output) {
+			allowed[ent.Kind+"\x00"+ent.Text] = true
 		}
 	}
-	scan := normalizeGuideMatch(plain)
-	for _, tok := range guideEnvRE.FindAllString(plain, -1) {
-		if !strings.Contains(support, tok) {
-			return tok, false
+	checked := citeRE.ReplaceAllString(normalizeGuideText(answer), " ")
+	for _, ent := range extractEntities(checked) {
+		if !allowed[ent.Kind+"\x00"+ent.Text] {
+			return ent.Text, false
 		}
 	}
-	for _, tok := range guideAtRE.FindAllString(scan, -1) {
-		tok = strings.TrimRight(tok, ".,;:!?")
-		if tok != "" && !strings.Contains(support, tok) {
-			return tok, false
-		}
-	}
-	for _, tok := range guideFlagRE.FindAllString(scan, -1) {
-		if !strings.Contains(support, tok) {
-			return tok, false
-		}
-	}
-	for _, tok := range guideCommandRE.FindAllString(scan, -1) {
-		if !strings.Contains(strings.ToLower(support), strings.ToLower(tok)) {
-			return tok, false
-		}
-	}
-	for _, tok := range guideVersionRE.FindAllString(scan, -1) {
-		bare := strings.TrimPrefix(tok, "v")
-		if !strings.Contains(support, tok) && !strings.Contains(support, bare) && !strings.Contains(support, "v"+bare) {
-			return tok, false
-		}
-	}
-	for _, tok := range guideSHA256RE.FindAllString(scan, -1) {
-		if !strings.Contains(strings.ToLower(support), strings.ToLower(tok)) {
-			return tok, false
-		}
-	}
-	withoutVersions := guideVersionRE.ReplaceAllString(scan, " ")
-	for _, tok := range guideNumberRE.FindAllString(withoutVersions, -1) {
-		if !guideNumberPresent(support, tok) {
-			return tok, false
-		}
-	}
-	low := strings.ToLower(scan)
-	if strings.Contains(low, "@latest") && strings.Contains(low, "prove") && !strings.Contains(strings.ToLower(support), "@latest installs v0.5.0") {
-		return "@latest", false
-	}
-	if strings.Contains(low, "@latest") && strings.Contains(low, "includes the prove") {
-		return "@latest", false
+	low := strings.ToLower(answer)
+	if strings.Contains(low, "@latest") && strings.Contains(low, "prove") && !guideDeniesLatestProve(low) {
+		return "vergo prove", false
 	}
 	return "", true
 }
 
-func guideSupport(stop, output string) string {
-	var b strings.Builder
+var (
+	guideAllowed    map[string]bool
+	guideAllowedFor string
+)
+
+func guideAllowedEntities() map[string]bool {
+	key := guideData.Hash + "\x00" + guideData.Commit + "\x00" + fmt.Sprint(len(guideData.Chunks))
+	if len(guideData.Chunks) > 0 {
+		key += "\x00" + guideData.Chunks[0].Text
+	}
+	if guideAllowed != nil && guideAllowedFor == key {
+		return guideAllowed
+	}
+	allowed := map[string]bool{}
 	for _, c := range guideData.Chunks {
-		if c.Stop == stop {
-			b.WriteString(c.Text)
-			b.WriteByte('\n')
+		for _, ent := range extractEntities(c.Text) {
+			allowed[ent.Kind+"\x00"+ent.Text] = true
 		}
 	}
-	for _, c := range guideData.Chunks {
-		b.WriteString(c.Text)
-		b.WriteByte('\n')
-	}
-	if output != "" {
-		b.WriteString(output)
-	}
-	return normalizeGuideMatch(b.String())
+	guideAllowed = allowed
+	guideAllowedFor = key
+	return allowed
 }
 
-func guideNumberPresent(support, tok string) bool {
-	re := regexp.MustCompile(`(^|[^0-9.])` + regexp.QuoteMeta(tok) + `([^0-9.]|$)`)
-	if re.MatchString(support) {
-		return true
-	}
-	// A stop or step reference counts when that same reference is in the corpus.
-	for _, prefix := range []string{"stop ", "step "} {
-		if strings.Contains(support, prefix+tok) {
+func guideDeniesLatestProve(low string) bool {
+	for _, phrase := range []string{"no prove", "has no prove", "without a prove", "does not include", "not include the prove"} {
+		if strings.Contains(low, phrase) {
 			return true
 		}
 	}
 	return false
+}
+
+func saveBlockedGuide(model, answer string) {
+	if !guideSaveBlocked || guideDB == nil || strings.TrimSpace(answer) == "" {
+		return
+	}
+	_, _ = guideDB.Exec(`INSERT INTO guide_blocked(model, answer) VALUES(?, ?)`, model, answer)
 }
 
 func injectionAnswer(question, answer string) bool {
