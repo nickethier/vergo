@@ -133,3 +133,26 @@ func TestClonedMapInField(t *testing.T) {
 		t.Errorf("copy: %v", err)
 	}
 }
+
+// A MapUpdate in the generic body has an interface constraint until
+// instantiation. Neither the inner nor the held map pass can use it yet.
+func TestGenericMapWrite(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	dir := writeFixture(t, map[string]string{
+		"go.mod": "module example.org/store\n\ngo 1.26\n",
+		"store.go": `package store
+import "maps"
+type table map[string]int
+type Store struct{ M table }
+func set[M ~map[string]int](m M, k string, v int) { m[k+"!"] = v }
+func Update(s Store, key string) int {
+	s.M = maps.Clone(s.M)
+	for k, v := range s.M { set(s.M, k, v+1) }
+	return s.M[key]
+}
+`,
+	})
+	if _, err := core.Load(dir, ".", "Update"); err == nil || strings.Contains(err.Error(), "crashed") {
+		t.Fatalf("expected a clean refusal of a write to another key, got %v", err)
+	}
+}
