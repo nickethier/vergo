@@ -21,7 +21,9 @@ theorem index_after {p h : Text} {c : BitVec 8} (no : c ∉ p) :
 theorem cut_known (s : Text) (size : s.length < 72057594037927936) :
     NS.Callee0.implementation s = .done (if Vergo.indexByte s 35 = -1 then (s, [], false) else (s.take (Vergo.indexByte s 35).toNat, s.drop (Vergo.indexByte s 35 + 1).toNat, true)) := by
   have at_ := index_known s 35
-  have e : NS.Callee0.Callee0.Callee0.implementation s = Vergo.indexByte s 35 := Vergo.indexByte_self s 35
+  -- Go 1.26 searches directly. Go 1.27 checks for a one-byte match first.
+  have e : NS.Callee0.Callee0.Callee0.implementation s = Vergo.indexByte s 35 := by
+    first | rfl | exact Vergo.indexByte_self s 35
   unfold NS.Callee0.implementation NS.Callee0.Callee0.implementation
   simp only [e]
   generalize Vergo.indexByte s 35 = i at *
