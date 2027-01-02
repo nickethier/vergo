@@ -81,7 +81,9 @@ The [shared corpus and measurements](../internal/proofbench/README.md) cover the
 
 ### Reliability and consolidation
 
-The [work list](https://github.com/nickethier/vergo/issues/382) puts reliability and consolidation ahead of new features. Open items include the [replay watchdog](https://github.com/nickethier/vergo/issues/385), [Protobuf rule](https://github.com/nickethier/vergo/issues/369) reporting, and [compiler cleanup](https://github.com/nickethier/vergo/issues/386).
+The [evaluation tracker](https://github.com/nickethier/vergo/issues/382) records the completed consolidation and scan changes. Next, measure cold setup and warm verification [#371](https://github.com/nickethier/vergo/issues/371) alongside the retry workloads [#379](https://github.com/nickethier/vergo/issues/379). Establish a baseline before changing proof search or budgets.
+
+The reader [#372](https://github.com/nickethier/vergo/issues/372) and interface [#373](https://github.com/nickethier/vergo/issues/373) changes share the [call and measurement contracts](testing-and-ci.md#comparing-verification-changes). Review native and modular proof coverage independently on the same base revision. Experimental results remain separate from production receipts.
 
 ### Standard-library coverage
 
