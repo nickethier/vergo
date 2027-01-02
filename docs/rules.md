@@ -496,6 +496,8 @@ Here `Slug` returns `strings.ReplaceAll(strings.ToLower(s), " ", "-")`.
 
 Go panics when an `int` cannot hold the size of the result, or the memory that it asks for. So these rules are not true for a string that is almost as long as an `int` can count. If Vergo finds no proof for every length, it tries again and assumes that strings are shorter than 2<sup>56</sup> bytes, which is far more than a computer can hold. `vergo verify` then says so.
 
+A rule can also say that upper or lower case makes no difference to a function that splits a text into parts, as in `IsUnder(name, Upper(name))`. Here `Upper` is your own function with a loop that changes single bytes of a copy, and `IsUnder` finds where the parts start and compares them from the end. The loops have to run over the whole text in the same way for both texts, so the change must not make or remove a separator. Such a proof can take a minute.
+
 Two kinds of rules still have to limit the length. For `strings.Join` of a slice, limit the number of elements and the length of each one, because a slice can hold one long string many times. For `strings.Repeat`, limit the count. Any limit that is small enough works.
 
 `strings.ToLower` keeps the length of ASCII text only. Some other letters become longer or shorter: the Kelvin sign takes three bytes, and its lower case is the ASCII letter k.

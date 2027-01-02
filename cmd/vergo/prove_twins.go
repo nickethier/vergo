@@ -24,8 +24,8 @@ func twinsModule(loop *proofLibrary) *proofLibrary {
 var changesBytes = regexp.MustCompile(`(?m)^  \| next [^\n]*\(s\d+ : List \(BitVec 8\)\)[^\n]*\n  \| done \(r : List \(BitVec 8\)\)\n(?:[^\n]*\n){1,6}?def step \(\w+ : List \(BitVec 8\)\) [^\n]*\n[^\n]*\.set \(BitVec\.ofInt`)
 
 // growsNumbers finds a loop that builds a list of numbers from what another
-// function returns.
-var growsNumbers = regexp.MustCompile(`\.next \(s\d+ \+\+ \(\[bound\d+(?:\.\d)?\] : List \(Int\)\)\)`)
+// function returns, in the same pass or in the one before.
+var growsNumbers = regexp.MustCompile(`\.next \(s\d+ \+\+ \(\[(?:bound\d+(?:\.\d)?\] : List \(Int\)\)\)|s\d+\] : List \(Int\)\)\) bound\d)`)
 
 // comparesCopies reports whether a model changes a copy of a text, and some
 // function cuts a text at places that it has calculated before.
