@@ -770,13 +770,32 @@ p.phone-diagram { padding-left: 0; }
 .verdict-panel { margin-top: 1rem; padding: 1rem; border: 2px solid #1de8e4; border-radius: 12px; }
 .verdict-panel.corrupt { border-color: #ff7a66; }
 .lease-now { margin: .6rem 0 0; }
+body:not(:has(.stops a[aria-current="true"])):has(#guide-answer-0:target) .stops a[href="#stop-0"],
+body:not(:has(.stops a[aria-current="true"])):has(#guide-answer-1:target) .stops a[href="#stop-1"],
+body:not(:has(.stops a[aria-current="true"])):has(#guide-answer-2:target) .stops a[href="#stop-2"],
+body:not(:has(.stops a[aria-current="true"])):has(#guide-answer-3:target) .stops a[href="#stop-3"],
+body:not(:has(.stops a[aria-current="true"])):has(#guide-answer-4:target) .stops a[href="#stop-4"],
+body:not(:has(.stops a[aria-current="true"])):has(#guide-answer-5:target) .stops a[href="#stop-5"],
+body:not(:has(.stops a[aria-current="true"])):has(#guide-answer-6:target) .stops a[href="#stop-6"] { color: var(--ink); }
 .guide { margin-top: 1rem; padding: .8rem 1rem; border: 1px dashed var(--line); border-radius: 12px; }
+.stop-4 .guide, .stop-6 .guide { border-color: #c5cce8; }
 .stop-4 .guide label, .stop-6 .guide label { color: var(--on-navy); }
+.guide label { display: block; }
+.guide input[name="q"], .guide .btn, .guide-explain .btn { min-height: 44px; }
+.guide input[name="q"] { width: min(100%, 28rem); padding: .4rem .6rem; }
+.guide-answer code, .guide-answer pre { font-family: var(--mono); }
+.guide-answer p { margin: .4rem 0; }
+.stop-4 .seq .lane { stroke: #d5dcf5; stroke-opacity: 1; }
+.stop-4 .seq .delay, .stop-4 .roles line.delay { stroke: #ffb4a2; }
 .guide-label { font-weight: 700; }
 .guide-answer { margin-top: .6rem; white-space: pre-wrap; }
 .lease-switches .btn { padding-left: 10px; padding-right: 10px; }
 .verdict-panel p { color: #fef5e4; }
 .prompt a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+@media (max-width: 640px) {
+  .guide input[name="q"], .guide .btn, .guide-explain .btn { width: 100%; }
+  .guide .btn { margin-top: .4rem; }
+}
 @media (min-width: 800px) {
   .lease-play { grid-template-columns: minmax(280px, 420px) 1fr; align-items: start; }
   .switch-grid .row { flex-wrap: nowrap; }

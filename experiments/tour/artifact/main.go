@@ -268,18 +268,22 @@ func main() {
 	}
 	loadGuide()
 	page = template.Must(template.New("page").Funcs(template.FuncMap{
-		"short":       shortCommit,
-		"add":         func(a, b int) int { return a + b },
-		"sub":         func(a, b int) int { return a - b },
-		"stepLabel":   stepLabel,
-		"tint":        tint,
-		"tintChanged": tintChanged,
-		"guideAsk":    guideAsk,
+		"short":        shortCommit,
+		"add":          func(a, b int) int { return a + b },
+		"sub":          func(a, b int) int { return a - b },
+		"stepLabel":    stepLabel,
+		"tint":         tint,
+		"tintChanged":  tintChanged,
+		"guideAsk":     guideAsk,
 		"guideExplain": guideExplain,
 	}).Parse(pageHTML))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", index)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte("ok\n"))
+	})
 	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Write(css)
@@ -1411,7 +1415,7 @@ const pageHTML = `<!doctype html>
 <li><strong>client B</strong> gets token 2 after A's lease expires, then writes.</li>
 <li><strong>resource</strong> keeps the highest token and rejects older writes.</li>
 </ol>
-<p>A contract is the reviewed statement the Go function must satisfy. Step through the four stages vergo runs on <span class="mono">kernel.Accept</span>. Here <span class="mono">kernel</span> is the package name.</p>
+<p>A contract is the reviewed statement the Go function must satisfy. The next stages use two names. SSA is the simplified control-flow form that Go's type checker builds. IR is vergo's JSON version of that function, with types, branches, and integer widths written out. Step through the four stages vergo runs on <span class="mono">kernel.Accept</span>. Here <span class="mono">kernel</span> is the package name.</p>
 <div class="pipe anchor" id="pipeline">
 <a class="pipe-step {{if eq .Stage "go"}}on{{end}}" {{if eq .Stage "go"}}aria-current="true"{{end}} href="/?stage=go#pipeline"><strong>1 Go</strong><span>kernel.go</span></a>
 <span class="arrow" aria-hidden="true">→</span>
@@ -1446,7 +1450,7 @@ const pageHTML = `<!doctype html>
 <details><summary>Show the Lean contract</summary><figure class="code lean"><figcaption><span class="lang">Lean</span> · Accept contract</figcaption><pre>{{tint .B.Proofs.AcceptContract "lean"}}</pre></figure>{{guideExplain "stop3-lean" .}}</details>
 <div class="annot small">
 <p><span class="status ok"><i class="ring"></i>translation_validated</span> — the generated Lean model agrees with the extracted IR on the checked interface. This checks the translation, not the contract.</p>
-<p><span class="status ok"><i class="ring"></i>model_proved</span> — Lean accepted the proof and the axiom audit passed. The axiom audit checks which starting facts the proof used. The allowed ones are propext, Classical.choice, and Quot.sound: three standard axioms of Lean's logic. A proof that used anything else would not count.</p>
+<p><span class="status ok"><i class="ring"></i>model_proved</span> — Lean accepted the proof and the axiom audit passed. The two checks that matter are above: the Lean model matches the extracted function, and the model satisfies the reviewed contract. The audit also lists the starting facts the proof used. Those names are propext, Classical.choice, and Quot.sound. They are Lean's usual logic rules: replacing a statement with an equivalent one, choosing a witness, and treating equal descriptions as the same value. A proof that used any other starting fact would not count.</p>
 </div>
 <p><span class="prov"><i class="mark mark-rec"></i>recorded at commit {{.CommitShort}}</span></p>
 {{end}}
@@ -1596,6 +1600,7 @@ const pageHTML = `<!doctype html>
 {{if lt .Step (sub (len .Trace.Steps) 1)}}<a class="btn secondary" href="/?res={{.Res}}&amp;step={{add .Step 1}}#timeline">Next</a>{{end}}
 <a class="btn secondary" href="/?res={{.Res}}&amp;step=12#timeline">Jump to step 12 (delayed write arrives)</a>
 </p>
+<p class="small">{{if ge .Step 12}}{{if and (eq .Res "bug") (not .RowsMatch)}}This step is the payoff: the delayed write arrived, and the buggy Go accepted it.{{else}}This step is the payoff: the delayed write arrived, and the original Go rejected it.{{end}}{{else}}Jump to step 12 to see whether the delayed write is accepted or rejected.{{end}}</p>
 <button class="btn secondary replay" type="button" data-replay="timeline" aria-label="Replay message timeline">Replay message timeline</button>
 {{.Diagram}}
 <p class="phone-diagram">Step {{.Step}}: {{stepLabel .Step}}.</p>
@@ -1689,7 +1694,7 @@ const pageHTML = `<!doctype html>
 <div class="stop-head"><span class="stop-num" aria-hidden="true">5</span><div><p class="eyebrow">Stop 5 · checker</p>
 <h2>Recheck a proof in Go</h2></div></div>
 <p>Stop 3's proofs were checked by Lean. This stop asks whether a small Go program can recheck a proof. The demo uses one arithmetic fact, Add64(x, y) - y == x, because this page does not emit certificates for Accept or Next. Lean remains the production check.</p>
-<p>At this pin, <span class="mono">vergo prove -policy native</span> checks selected scalar rules that always return, using the Go kernel. This page checks only the recorded certificate bytes against the recorded obligation bytes. It does not derive that obligation from the Go source. See <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/commands.md">commands at the pinned commit</a>.</p>
+<p>An obligation is the statement to be proved. A certificate is the list of proof steps for that statement. Both are stored as bytes. Native policy means this check uses the Go kernel, not Lean. At this pin, <span class="mono">vergo prove -policy native</span> checks selected scalar rules that always return. This page checks only the recorded certificate bytes against the recorded obligation bytes. It does not derive that obligation from the Go source. See <a href="https://github.com/nickethier/vergo/blob/{{.B.Commit}}/docs/commands.md">commands at the pinned commit</a>.</p>
 <pre>{{tint (index .Excerpt "add64").Text "go"}}
 {{tint (index .Excerpt "rule-inverse64").Text "go"}}</pre>
 <p class="small"><span class="prov"><i class="mark mark-main"></i>on main</span> These two lines are the pinned example on plain integers (no slices, structs or pointers). The certificate was generated from that example.</p>
@@ -1733,7 +1738,7 @@ const pageHTML = `<!doctype html>
 <li>Obligation: the statement to be proved.</li>
 {{if .OtherGoal}}<li>This case uses a different recorded statement from the default certificate.</li>{{end}}
 {{range .Steps}}
-<li class="{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}}damaged{{end}}">Step {{.Index}}: {{.Words}}{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}} This damaged step is the one the checker rejected.{{end}}</li>
+<li class="{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}}damaged{{end}}">Step {{.Index}}: {{if and $.Checked (not $.CheckOK) (eq $.Cert "damaged") (eq .Index 1)}}This step still names step 0, but the checker rejected step 0, so this equality was not accepted.{{else}}{{.Words}}{{end}}{{if and $.Checked (not $.CheckOK) (eq .Index 0) (eq $.Cert "damaged")}} This damaged step is the one the checker rejected.{{end}}</li>
 {{end}}
 <li>Conclusion: the checker {{if not .Checked}}has not run yet{{else if .CheckOK}}accepted the certificate{{else}}rejected the certificate{{end}}.</li>
 </ol>
@@ -1854,15 +1859,19 @@ go build -o ./vergo ./cmd/vergo
     if (left < bar.scrollLeft) bar.scrollLeft = left - 8;
     else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth + 8;
   };
-  const nav = new IntersectionObserver(es => {
-    for (const e of es) if (e.isIntersecting) {
-      links.forEach(a => a.removeAttribute('aria-current'));
-      const a = links.get(e.target.id);
-      a?.setAttribute('aria-current', 'true');
-      show(a);
+  const mark = () => {
+    const sections = [...document.querySelectorAll('section[id]')];
+    let current = sections[0];
+    for (const section of sections) {
+      if (section.getBoundingClientRect().top <= 96) current = section;
     }
-  }, { rootMargin: '-40% 0px -55% 0px' });
-  document.querySelectorAll('section[id]').forEach(s => nav.observe(s));
+    links.forEach(a => a.removeAttribute('aria-current'));
+    const a = current && links.get(current.id);
+    a?.setAttribute('aria-current', 'true');
+    show(a);
+  };
+  mark();
+  addEventListener('scroll', mark, { passive: true });
   document.querySelectorAll('.stops a').forEach(a => a.addEventListener('click', () => root.classList.add('smooth')));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const start = el => { el.classList.remove('seen'); el.getBoundingClientRect(); el.classList.add('seen'); };

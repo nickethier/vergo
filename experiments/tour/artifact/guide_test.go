@@ -73,7 +73,7 @@ func TestGuidePromptCacheLimitsAndEscaping(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	loc := rec.Header().Get("Location")
-	if !strings.Contains(loc, "#guide-0") {
+	if !strings.Contains(loc, "#guide-answer-0") {
 		t.Fatalf("redirect %s", loc)
 	}
 	id := strings.TrimPrefix(strings.Split(loc, "#")[0], "/?guide=")

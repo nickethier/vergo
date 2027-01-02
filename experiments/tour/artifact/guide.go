@@ -14,6 +14,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -276,6 +277,7 @@ func normalizeGuideText(text string) string {
 
 func renderGuideHTML(text string) string {
 	escaped := html.EscapeString(normalizeGuideText(text))
+	escaped = renderGuideMarkdown(escaped)
 	return citeRE.ReplaceAllStringFunc(escaped, func(m string) string {
 		parts := citeRE.FindStringSubmatch(m)
 		if parts[1] != "" {
@@ -295,6 +297,46 @@ func renderGuideHTML(text string) string {
 		}
 		return m
 	})
+}
+
+func renderGuideMarkdown(escaped string) string {
+	escaped = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\n?(.*?)```").ReplaceAllString(escaped, "<pre><code>$1</code></pre>")
+	escaped = regexp.MustCompile("`([^`]+)`").ReplaceAllString(escaped, "<code>$1</code>")
+	escaped = regexp.MustCompile(`\*\*([^*]+)\*\*`).ReplaceAllString(escaped, "<strong>$1</strong>")
+	lines := strings.Split(escaped, "\n")
+	var b strings.Builder
+	inList := false
+	for _, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "- ") || strings.HasPrefix(trim, "* ") {
+			if !inList {
+				b.WriteString("<ul>")
+				inList = true
+			}
+			b.WriteString("<li>")
+			b.WriteString(strings.TrimSpace(trim[2:]))
+			b.WriteString("</li>")
+			continue
+		}
+		if inList {
+			b.WriteString("</ul>")
+			inList = false
+		}
+		if trim == "" {
+			continue
+		}
+		if strings.HasPrefix(trim, "<pre>") {
+			b.WriteString(trim)
+			continue
+		}
+		b.WriteString("<p>")
+		b.WriteString(trim)
+		b.WriteString("</p>")
+	}
+	if inList {
+		b.WriteString("</ul>")
+	}
+	return b.String()
 }
 
 func docName(path string) string {
@@ -336,7 +378,7 @@ func guideAllow(visitor string) (bool, string) {
 	_ = guideDB.QueryRow(`SELECT n FROM guide_hour WHERE visitor = ? AND hour = ?`, visitor, hour).Scan(&hourN)
 	_ = guideDB.QueryRow(`SELECT n FROM guide_day WHERE day = ?`, day).Scan(&dayN)
 	if hourN >= guideHourlyLimit {
-		return false, fmt.Sprintf("This visitor has asked %d questions in the last hour. Try again later.", guideHourlyLimit)
+		return false, fmt.Sprintf("This visitor has asked %d questions in this UTC hour. The count resets at the start of the next UTC hour.", guideHourlyLimit)
 	}
 	if dayN >= guideDailyCap {
 		return false, fmt.Sprintf("The guide has reached today's limit of %d questions. Try again tomorrow.", guideDailyCap)
@@ -498,21 +540,19 @@ func guideAsk(stop string, d pageData) template.HTML {
 	b.WriteString(`<p class="guide-label">` + html.EscapeString(label) + `</p>`)
 	b.WriteString(`<form method="post" action="/guide">`)
 	b.WriteString(`<input type="hidden" name="stop" value="` + stop + `">`)
-	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit"} {
-		val := map[string]string{"refund": d.Refund, "fn": d.Fn, "ver": d.Ver, "cert": d.Cert, "pause": d.Pause, "acquire": d.Acquire, "fence": d.Fence, "edit": d.Edit}[key]
-		b.WriteString(`<input type="hidden" name="` + key + `" value="` + html.EscapeString(val) + `">`)
-	}
-	b.WriteString(`<label>Ask about this stop <input name="q" maxlength="300" required></label> `)
+	b.WriteString(guideStateFields(d))
+	b.WriteString(`<label for="guide-q-` + stop + `">Ask about this stop</label>`)
+	b.WriteString(`<input id="guide-q-` + stop + `" name="q" maxlength="300" required>`)
 	b.WriteString(`<button class="btn" type="submit">Ask</button>`)
 	for _, q := range guideSuggestions(stop) {
-		b.WriteString(` <button class="btn secondary" type="submit" name="q" value="` + html.EscapeString(q) + `">` + html.EscapeString(q) + `</button>`)
+		b.WriteString(` <button class="btn secondary" type="submit" name="q" value="` + html.EscapeString(q) + `" formnovalidate>` + html.EscapeString(q) + `</button>`)
 	}
 	b.WriteString(`</form>`)
 	if d.HasGuide && d.Guide.Stop == stop && d.Guide.Kind == "ask" {
 		if sum := guideSummaryLine(stop, d); sum != "" {
 			b.WriteString(`<p class="guide-summary">` + html.EscapeString(sum) + `</p>`)
 		}
-		b.WriteString(`<div class="guide-answer">` + d.Guide.HTML + `</div>`)
+		b.WriteString(`<div class="guide-answer" id="guide-answer-` + stop + `" aria-live="polite">` + d.Guide.HTML + `</div>`)
 	}
 	b.WriteString(`</div>`)
 	return template.HTML(b.String())
@@ -533,6 +573,7 @@ func guideExplain(id string, d pageData) template.HTML {
 	b.WriteString(`<input type="hidden" name="acquire" value="` + html.EscapeString(d.Acquire) + `">`)
 	b.WriteString(`<input type="hidden" name="fence" value="` + html.EscapeString(d.Fence) + `">`)
 	b.WriteString(`<input type="hidden" name="edit" value="` + html.EscapeString(d.Edit) + `">`)
+	b.WriteString(guideStateFields(d))
 	b.WriteString(`<button class="btn secondary" type="submit">Explain this output</button></form>`)
 	if d.HasGuide && d.Guide.Kind == id {
 		b.WriteString(`<div class="guide"><p class="guide-label">` + html.EscapeString(guideLabelFor(d.Guide.Model)) + `</p>`)
@@ -540,7 +581,7 @@ func guideExplain(id string, d pageData) template.HTML {
 		if sum := guideSummaryFromOutput(d.Guide.Output); sum != "" {
 			b.WriteString(`<p class="guide-summary">` + html.EscapeString(sum) + `</p>`)
 		}
-		b.WriteString(`<div class="guide-answer">` + d.Guide.HTML + `</div></div>`)
+		b.WriteString(`<div class="guide-answer" id="explain-` + html.EscapeString(id) + `" aria-live="polite">` + d.Guide.HTML + `</div></div>`)
 	}
 	return template.HTML(b.String())
 }
@@ -587,7 +628,7 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/#stop-"+stop, http.StatusSeeOther)
 		return
 	}
-	q := strings.TrimSpace(r.FormValue("q"))
+	q := guideQuestion(r)
 	if len([]rune(q)) > guideQuestionCap {
 		q = string([]rune(q)[:guideQuestionCap])
 	}
@@ -632,14 +673,14 @@ func guideAskPost(w http.ResponseWriter, r *http.Request) {
 						log.Printf("guide refused ungrounded=1")
 					}
 				} else {
-					answer = text
+					answer = guideShownAnswer(text)
 					storeGuide(key, answer, picked)
 				}
 			}
 		}
 	}
 	id := saveGuideAnswer(stop, renderGuideHTML(answer), "", "ask", model)
-	http.Redirect(w, r, "/?guide="+id+"#guide-"+stop, http.StatusSeeOther)
+	http.Redirect(w, r, guideReturn(r, id, "guide-answer-"+stop), http.StatusSeeOther)
 }
 
 func guideExplainPost(w http.ResponseWriter, r *http.Request) {
@@ -716,24 +757,53 @@ func guideExplainPost(w http.ResponseWriter, r *http.Request) {
 					log.Printf("guide refused ungrounded=1")
 				}
 			} else {
-				answer = text
+				answer = guideShownAnswer(text)
 				storeGuide(key, answer, picked)
 			}
 		}
 	}
 	saved := saveGuideAnswer(stop, renderGuideHTML(answer), output, id, model)
-	http.Redirect(w, r, explainReturn(r, saved, stop), http.StatusSeeOther)
+	http.Redirect(w, r, guideReturn(r, saved, "explain-"+id), http.StatusSeeOther)
 }
 
-func explainReturn(r *http.Request, id, stop string) string {
-	q := r.URL.Query()
-	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "step"} {
+func guideShownAnswer(text string) string {
+	low := strings.ToLower(strings.TrimSpace(text))
+	if strings.Contains(low, "i cannot confirm") || strings.Contains(low, "i can't confirm") {
+		return guideRefusal
+	}
+	return text
+}
+
+func guideQuestion(r *http.Request) string {
+	_ = r.ParseForm()
+	for _, q := range r.Form["q"] {
+		q = strings.TrimSpace(q)
+		if q != "" {
+			return q
+		}
+	}
+	return ""
+}
+
+func guideStateFields(d pageData) string {
+	var b strings.Builder
+	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "stage"} {
+		val := map[string]string{"refund": d.Refund, "fn": d.Fn, "ver": d.Ver, "cert": d.Cert, "pause": d.Pause, "acquire": d.Acquire, "fence": d.Fence, "edit": d.Edit, "res": d.Res, "stage": d.Stage}[key]
+		b.WriteString(`<input type="hidden" name="` + key + `" value="` + html.EscapeString(val) + `">`)
+	}
+	b.WriteString(`<input type="hidden" name="step" value="` + html.EscapeString(fmt.Sprint(d.Step)) + `">`)
+	return b.String()
+}
+
+func guideReturn(r *http.Request, id, anchor string) string {
+	q := url.Values{}
+	for _, key := range []string{"refund", "fn", "ver", "cert", "pause", "acquire", "fence", "edit", "res", "step", "stage"} {
 		if v := r.FormValue(key); v != "" {
 			q.Set(key, v)
 		}
 	}
 	q.Set("guide", id)
-	return "/?" + q.Encode() + "#guide-" + stop
+	return "/?" + q.Encode() + "#" + anchor
 }
 
 func guideModels(w http.ResponseWriter, r *http.Request) {
